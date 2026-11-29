@@ -4,10 +4,13 @@ import com.huynqb.laundrylocker.locker.model.MaintenanceInspectionLog;
 import org.springframework.data.jpa.repository.JpaRepository;
 
 import java.util.List;
+import java.util.Optional;
 
 public interface MaintenanceInspectionLogRepository extends JpaRepository<MaintenanceInspectionLog, Long> {
 
     List<MaintenanceInspectionLog> findByScheduleIdOrderByCreatedAtDesc(Long scheduleId);
+
+    Optional<MaintenanceInspectionLog> findFirstByScheduleIdOrderByCreatedAtDesc(Long scheduleId);
 
     List<MaintenanceInspectionLog> findByLockerIdOrderByCreatedAtDesc(Long lockerId);
 
