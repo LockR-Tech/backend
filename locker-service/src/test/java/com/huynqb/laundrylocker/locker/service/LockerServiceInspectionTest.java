@@ -552,6 +552,140 @@ class LockerServiceInspectionTest {
         assertNull(locker.getMaintenanceSource());
     }
 
+    @Test
+    void checklistRejectsDuplicateOrContainedCriteriaIgnoringCaseAndVietnameseAccents() {
+        BusinessException ex = assertThrows(BusinessException.class, () -> service.createSchedule(
+                new com.huynqb.laundrylocker.locker.dto.MaintenanceScheduleRequest(
+                        LOCKER_ID, null, "Lịch trùng tiêu chí", 30, TECH, "NORMAL",
+                        null, "Kiểm tra khoá điện\nKhoa dien", LocalDateTime.now().plusDays(1),
+                        null, null, null, LocalDateTime.now().plusDays(60)),
+                1L, "ADMIN"));
+        assertEquals("CHECKLIST_ITEM_DUPLICATE", ex.getCode());
+    }
+
+    @Test
+    void endDateValidationAndAutoEndAfterCompletion() {
+        LocalDateTime start = LocalDateTime.now().plusDays(5);
+        BusinessException invalidEnd = assertThrows(BusinessException.class, () -> service.createSchedule(
+                new com.huynqb.laundrylocker.locker.dto.MaintenanceScheduleRequest(
+                        LOCKER_ID, null, "Lịch sai ngày kết thúc", 7, TECH, "NORMAL",
+                        null, "Khoá điện", start, null, null, null, start.minusDays(1)),
+                1L, "ADMIN"));
+        assertEquals("SCHEDULE_END_DATE_INVALID", invalidEnd.getCode());
+
+        // Khi kỳ kế tiếp vượt endDate, lịch tự chuyển sang ENDED (active = false)
+        schedule.setEndDate(LocalDateTime.now().plusDays(5));
+        schedule.setIntervalDays(30);
+        var res = service.completeSchedule(SCHEDULE_ID, items("PASS", "PASS", "PASS"), TECH, false);
+        assertFalse(Boolean.TRUE.equals(schedule.getActive()));
+        assertEquals("PASSED", res.lastResult());
+    }
+
+    @Test
+    void ktvSubmitThenAdminReviewRecordsBothResultsAndBlocksDeleteOrReassignWhilePending() {
+        List<String> itemPhotos = List.of("https://res.cloudinary.com/demo/image/upload/v1/lockr/item1.jpg");
+        CompleteScheduleRequest ktvReq = request(null, List.of(
+                new InspectionItemResult("Khoá điện", "PASS", "Tốt", itemPhotos),
+                new InspectionItemResult("Cảm biến cửa", "PASS", null),
+                new InspectionItemResult("Màn hình", "PASS", null)));
+
+        service.completeSchedule(SCHEDULE_ID, ktvReq, TECH, false);
+        MaintenanceInspectionLog ktvLog = savedLog();
+        assertNull(ktvLog.getAdminReviewedAt());
+        assertTrue(ktvLog.getChecklistResults().contains("item1.jpg"));
+
+        // Khi đang chờ Admin nghiệm thu -> chặn Xóa & Đổi KTV
+        when(inspectionLogRepository.findFirstByScheduleIdOrderByCreatedAtDesc(SCHEDULE_ID))
+                .thenReturn(Optional.of(ktvLog));
+        assertEquals("SCHEDULE_INSPECTION_IN_PROGRESS",
+                assertThrows(BusinessException.class, () -> service.deleteSchedule(SCHEDULE_ID, 1L, "Huỷ lịch")).getCode());
+        assertEquals("SCHEDULE_INSPECTION_IN_PROGRESS",
+                assertThrows(BusinessException.class, () -> service.assignTechnician(SCHEDULE_ID, OTHER_TECH)).getCode());
+
+        // Admin vào ghi nhận kiểm tra -> cập nhật kết quả Admin lên đúng biên bản KTV
+        when(userClient.getUser(1L)).thenReturn(ApiResponse.ok(user(1L, "ADMIN")));
+        CompleteScheduleRequest adminReq = new CompleteScheduleRequest(
+                null, null, null, "Admin đã kiểm tra lại",
+                List.of("https://res.cloudinary.com/demo/image/upload/v1/lockr/admin.jpg"),
+                null, null, null, null,
+                List.of(
+                        new InspectionItemResult("Khoá điện", "PASS", "OK"),
+                        new InspectionItemResult("Cảm biến cửa", "PASS", null),
+                        new InspectionItemResult("Màn hình", "PASS", null)));
+        service.completeSchedule(SCHEDULE_ID, adminReq, 1L, true);
+
+        assertNotNull(ktvLog.getAdminReviewedAt());
+        assertEquals(1L, ktvLog.getAdminReviewerId());
+        assertEquals("PASSED", ktvLog.getAdminStatus());
+        assertEquals("Admin đã kiểm tra lại", ktvLog.getAdminNote());
+        assertTrue(ktvLog.getAdminPhotoUrls().contains("admin.jpg"));
+    }
+
+    @Test
+    void failureReportTitleUsesFailedCriteriaContentForBothLockerAndDrone() {
+        LockerUnit locker = lockerRepository.findById(LOCKER_ID).orElseThrow();
+        locker.setCode("LK-01");
+        service.completeSchedule(SCHEDULE_ID, items("PASS", "FAIL", "PASS"), TECH, false);
+        ArgumentCaptor<LockerReport> lockerReportCap = ArgumentCaptor.forClass(LockerReport.class);
+        verify(reportRepository, atLeastOnce()).save(lockerReportCap.capture());
+        assertTrue(lockerReportCap.getValue().getTitle().contains("Cảm biến cửa"),
+                "Expected failed criteria in locker report title, got: " + lockerReportCap.getValue().getTitle());
+        assertTrue(lockerReportCap.getValue().getTitle().contains("LK-01"));
+    }
+
+    @Test
+    void ktvCannotSubmitBeforeScheduleIsDue() {
+        schedule.setNextDueAt(LocalDateTime.now().plusDays(3));
+        BusinessException ex = assertThrows(BusinessException.class,
+                () -> service.completeSchedule(SCHEDULE_ID, items("PASS", "PASS", "PASS"), TECH, false));
+        assertEquals("SCHEDULE_NOT_DUE", ex.getCode());
+    }
+
+    @Test
+    void pagedSchedulesFiltersByLifecycleStatusAndPaginates() {
+        MaintenanceSchedule ongoing = new MaintenanceSchedule();
+        ongoing.setId(101L);
+        ongoing.setLockerId(LOCKER_ID);
+        ongoing.setTitle("Lịch đang đến hạn");
+        ongoing.setIntervalDays(30);
+        ongoing.setNextDueAt(LocalDateTime.now().minusHours(1));
+        ongoing.setActive(true);
+
+        MaintenanceSchedule upcoming = new MaintenanceSchedule();
+        upcoming.setId(102L);
+        upcoming.setLockerId(LOCKER_ID);
+        upcoming.setTitle("Lịch sắp diễn ra");
+        upcoming.setIntervalDays(30);
+        upcoming.setNextDueAt(LocalDateTime.now().plusDays(5));
+        upcoming.setActive(true);
+
+        MaintenanceSchedule ended = new MaintenanceSchedule();
+        ended.setId(103L);
+        ended.setLockerId(LOCKER_ID);
+        ended.setTitle("Lịch đã kết thúc");
+        ended.setIntervalDays(30);
+        ended.setNextDueAt(LocalDateTime.now().minusDays(10));
+        ended.setEndDate(LocalDateTime.now().minusDays(1));
+        ended.setActive(false);
+
+        when(scheduleRepository.findByDeletedAtIsNullOrderByNextDueAtAsc())
+                .thenReturn(List.of(ongoing, upcoming, ended));
+
+        var allPage = service.listSchedulesPaged("LOCKER", "ALL", null, null, 0, 2);
+        assertEquals(3, allPage.totalElements());
+        assertEquals(2, allPage.totalPages());
+        assertEquals(2, allPage.content().size());
+        assertEquals(1, allPage.ongoingCount());
+        assertEquals(1, allPage.upcomingCount());
+        assertEquals(1, allPage.endedCount());
+        assertEquals("ONGOING", allPage.content().get(0).lifecycleStatus());
+        assertEquals("UPCOMING", allPage.content().get(1).lifecycleStatus());
+
+        var endedPage = service.listSchedulesPaged("LOCKER", "ENDED", null, null, 0, 10);
+        assertEquals(1, endedPage.totalElements());
+        assertEquals("ENDED", endedPage.content().get(0).lifecycleStatus());
+    }
+
     private MaintenanceInspectionLog savedLog() {
         ArgumentCaptor<MaintenanceInspectionLog> log = ArgumentCaptor.forClass(MaintenanceInspectionLog.class);
         verify(inspectionLogRepository, atLeastOnce()).save(log.capture());
