@@ -56,6 +56,10 @@ public class MaintenanceSchedule {
     @Column(name = "next_due_at", nullable = false)
     private LocalDateTime nextDueAt;
 
+    /// Ngày kết thúc kế hoạch kiểm tra định kỳ (nullable: không giới hạn).
+    @Column(name = "end_date")
+    private LocalDateTime endDate;
+
     @Column(nullable = false)
     private Boolean active = true;
 
