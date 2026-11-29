@@ -21,7 +21,8 @@ public record MaintenanceScheduleRequest(
         LocalDateTime firstDueDate,
         String locationNote,
         String scheduledTimeSlot,
-        Boolean putInMaintenance) {
+        Boolean putInMaintenance,
+        LocalDateTime endDate) {
 
     public MaintenanceScheduleRequest(
             Long lockerId,
@@ -34,7 +35,7 @@ public record MaintenanceScheduleRequest(
             String checklist,
             LocalDateTime firstDueDate) {
         this(lockerId, droneUnitId, title, intervalDays, assignedTechnicianId, priority,
-                description, checklist, firstDueDate, null, null, null);
+                description, checklist, firstDueDate, null, null, null, null);
     }
 
     public MaintenanceScheduleRequest(
@@ -50,7 +51,24 @@ public record MaintenanceScheduleRequest(
             String locationNote,
             String scheduledTimeSlot) {
         this(lockerId, droneUnitId, title, intervalDays, assignedTechnicianId, priority,
-                description, checklist, firstDueDate, locationNote, scheduledTimeSlot, null);
+                description, checklist, firstDueDate, locationNote, scheduledTimeSlot, null, null);
+    }
+
+    public MaintenanceScheduleRequest(
+            Long lockerId,
+            Long droneUnitId,
+            String title,
+            Integer intervalDays,
+            Long assignedTechnicianId,
+            String priority,
+            String description,
+            String checklist,
+            LocalDateTime firstDueDate,
+            String locationNote,
+            String scheduledTimeSlot,
+            Boolean putInMaintenance) {
+        this(lockerId, droneUnitId, title, intervalDays, assignedTechnicianId, priority,
+                description, checklist, firstDueDate, locationNote, scheduledTimeSlot, putInMaintenance, null);
     }
 }
 
