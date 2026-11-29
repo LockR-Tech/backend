@@ -88,6 +88,10 @@ public class LockerUnit implements AuditTracked {
     @Transient
     private java.util.Map<String, String> auditBaseline;
 
+    /// Ghi chú tạm thời cho lần cập nhật (vd lý do đổi trạng thái bãi đáp) — đọc bởi {@link ActionAuditListener}.
+    @Transient
+    private String auditNote;
+
     @Override
     public java.util.Map<String, String> auditFields() {
         java.util.Map<String, String> fields = new java.util.HashMap<>();

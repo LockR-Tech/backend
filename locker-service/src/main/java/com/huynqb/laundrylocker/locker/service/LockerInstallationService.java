@@ -2,6 +2,8 @@ package com.huynqb.laundrylocker.locker.service;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.huynqb.laundrylocker.common.audit.ActionLog;
+import com.huynqb.laundrylocker.common.audit.RequestActor;
 import com.huynqb.laundrylocker.common.event.DomainEventNames;
 import com.huynqb.laundrylocker.common.exception.BusinessException;
 import com.huynqb.laundrylocker.common.exception.NotFoundException;
@@ -29,6 +31,8 @@ import com.huynqb.laundrylocker.locker.repository.LockerInstallationRepository;
 import com.huynqb.laundrylocker.locker.repository.LockerUnitRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -92,6 +96,21 @@ public class LockerInstallationService {
     private final IotClient iotClient;
     private final CloudinaryMediaStorage mediaStorage;
     private final ObjectMapper objectMapper;
+
+    @Autowired(required = false)
+    private ObjectProvider<ActionLog> actionLog;
+
+    private void audit(ActionLog.Entry entry, Long actorId, boolean admin) {
+        ActionLog logger = actionLog == null ? null : actionLog.getIfAvailable();
+        if (logger == null || entry == null) {
+            return;
+        }
+        RequestActor actor = RequestActor.current();
+        if (actor == null && actorId != null) {
+            actor = new RequestActor(actorId, admin ? "ADMIN" : null);
+        }
+        logger.record(entry, actor);
+    }
 
     // ─── Admin ───────────────────────────────────────────────────────────────────────────────────────────
 
@@ -295,6 +314,9 @@ public class LockerInstallationService {
         installation.setStartedAt(LocalDateTime.now());
         LockerInstallation saved = installations.save(installation);
         lockerService.applyInstallationStatus(saved.getLockerId(), IN_PROGRESS.lockerStatus());
+        audit(ActionLog.Entry.of("INSTALLATION_STARTED", "INSTALLATION", saved.getId(), "INS-" + saved.getId())
+                .locker(saved.getLockerId())
+                .change("SCHEDULED", "IN_PROGRESS"), actorId, admin);
         IotClient.CommissioningStatus status = refreshAuto(saved);
         return toResponse(saved, status, status != null);
     }
@@ -328,12 +350,18 @@ public class LockerInstallationService {
                     "Chụp ít nhất 1 ảnh cho bước \"" + item.label() + "\" trước khi xác nhận");
         }
         LockerInstallationCheck check = checksOf(installation.getId()).get(item);
+        String previousCheckStatus = check.getStatus();
         check.setStatus(status);
         check.setNote(note);
         check.setVerifiedBy(PENDING.equals(status) ? null : VERIFIED_BY_TECHNICIAN);
         check.setCheckedBy(PENDING.equals(status) ? null : actorId);
         check.setCheckedAt(PENDING.equals(status) ? null : LocalDateTime.now());
         checks.save(check);
+        audit(ActionLog.Entry.of("INSTALLATION_CHECK_UPDATED", "INSTALLATION", installation.getId(),
+                        "INS-" + installation.getId())
+                .locker(installation.getLockerId())
+                .change(previousCheckStatus, status)
+                .note(item.label() + (note != null ? " — " + note : "")), actorId, admin);
         return openView(installation);
     }
 
@@ -377,6 +405,11 @@ public class LockerInstallationService {
             rows.add(photo);
         }
         photos.saveAll(rows);
+        audit(ActionLog.Entry.of("INSTALLATION_PHOTOS_ADDED", "INSTALLATION", installation.getId(),
+                        "INS-" + installation.getId())
+                .locker(installation.getLockerId())
+                .change(null, rows.size() + " ảnh")
+                .note(item != null ? item.label() : "Ảnh hiện trường"), actorId, admin);
         return openView(installation);
     }
 
@@ -399,6 +432,10 @@ public class LockerInstallationService {
         photos.delete(photo);
         mediaStorage.deleteAfterCommit(photo.getPublicId());
         InstallationCheckItem item = photo.getItem();
+        audit(ActionLog.Entry.of("INSTALLATION_PHOTO_DELETED", "INSTALLATION", installation.getId(),
+                        "INS-" + installation.getId())
+                .locker(installation.getLockerId())
+                .note(item != null ? item.label() : "Ảnh hiện trường"), actorId, admin);
         if (item != null && item.photoRequired() && photoCount(id, item) == 0) {
             // Bước bắt buộc ảnh không còn ảnh ⇒ không còn được tính là đạt.
             LockerInstallationCheck check = checksOf(id).get(item);
@@ -432,6 +469,9 @@ public class LockerInstallationService {
         installation.setReturnReason(null);
         LockerInstallation saved = installations.save(installation);
         lockerService.applyInstallationStatus(saved.getLockerId(), SUBMITTED.lockerStatus());
+        audit(ActionLog.Entry.of("INSTALLATION_SUBMITTED", "INSTALLATION", saved.getId(), "INS-" + saved.getId())
+                .locker(saved.getLockerId())
+                .change("IN_PROGRESS", "SUBMITTED"), actorId, admin);
         return toResponse(saved, status, true);
     }
 

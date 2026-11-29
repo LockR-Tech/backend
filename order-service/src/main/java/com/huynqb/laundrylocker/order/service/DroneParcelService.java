@@ -1,5 +1,6 @@
 package com.huynqb.laundrylocker.order.service;
 
+import com.huynqb.laundrylocker.common.audit.ActionLog;
 import com.huynqb.laundrylocker.common.dto.NotificationRequest;
 import com.huynqb.laundrylocker.common.dto.UserSummary;
 import com.huynqb.laundrylocker.common.exception.BusinessException;
@@ -14,6 +15,8 @@ import com.huynqb.laundrylocker.order.repository.DroneMissionRepository;
 import com.huynqb.laundrylocker.order.repository.LockerOrderRepository;
 import com.huynqb.laundrylocker.order.repository.OrderStatusHistoryRepository;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
@@ -43,6 +46,9 @@ public class DroneParcelService {
     private final NotificationClient notificationClient;
     private final UserClient userClient;
     private final com.huynqb.laundrylocker.order.repository.DronePickupRepository pickupRepository;
+
+    @Autowired(required = false)
+    private ObjectProvider<ActionLog> actionLog;
 
     /// Người đặt xác nhận đã bỏ kiện vào ô gửi. Gọi lại nhiều lần không đổi mốc đã ghi.
     @Transactional
@@ -122,6 +128,8 @@ public class DroneParcelService {
             }
         }
         addHistory(order, userId, "Đã trả kiện cho người gửi" + (trimmed == null ? "" : " · " + trimmed));
+        OrderActionAudit.recordOrder(
+                actionLog, "DRONE_PARCEL_RETURNED", order, order.getDeliveryStage(), "RETURNED", trimmed, userId);
         try {
             notificationClient.requestNotification(
                     new NotificationRequest(

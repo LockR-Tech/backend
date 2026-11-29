@@ -1,5 +1,7 @@
 package com.huynqb.laundrylocker.locker.service;
 
+import com.huynqb.laundrylocker.common.audit.ActionLog;
+import com.huynqb.laundrylocker.common.audit.RequestActor;
 import com.huynqb.laundrylocker.common.exception.BusinessException;
 import com.huynqb.laundrylocker.common.exception.NotFoundException;
 import com.huynqb.laundrylocker.common.media.CloudinaryMediaStorage;
@@ -16,6 +18,8 @@ import com.huynqb.laundrylocker.locker.repository.RepairLogRepository;
 import com.huynqb.laundrylocker.locker.repository.ReportAttachmentRepository;
 import com.huynqb.laundrylocker.locker.settings.LockerRules;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -45,6 +49,21 @@ public class ReportAttachmentService {
     private final CloudinaryMediaStorage mediaStorage;
     /// Giới hạn số ảnh mỗi lần gửi / mỗi phiếu do admin cấu hình (ADR-0005).
     private final LockerRules rules;
+
+    @Autowired(required = false)
+    private ObjectProvider<ActionLog> actionLog;
+
+    private void audit(ActionLog.Entry entry, Long actorUserId, boolean admin) {
+        ActionLog logger = actionLog == null ? null : actionLog.getIfAvailable();
+        if (logger == null || entry == null) {
+            return;
+        }
+        RequestActor actor = RequestActor.current();
+        if (actor == null && actorUserId != null) {
+            actor = new RequestActor(actorUserId, admin ? "ADMIN" : null);
+        }
+        logger.record(entry, actor);
+    }
 
     // ---- Dùng bên trong transaction của LockerService ----
 
@@ -287,7 +306,13 @@ public class ReportAttachmentService {
             log.setNote(note.trim());
             repairLogId = repairLogRepository.save(log).getId();
         }
-        return attach(report, parsed, requests, actorUserId, repairLogId, rules.reportPhotosPerRequestStaff());
+        List<ReportAttachmentResponse> saved = attach(
+                report, parsed, requests, actorUserId, repairLogId, rules.reportPhotosPerRequestStaff());
+        audit(ActionLog.Entry.of("REPORT_PHOTOS_ADDED", "REPORT", report.getId(), "RPT-" + report.getId())
+                .locker(report.getLockerId())
+                .change(null, parsed.name() + " (" + saved.size() + " ảnh)")
+                .note(StringUtils.hasText(note) ? note.trim() : null), actorUserId, admin);
+        return saved;
     }
 
     /// Người upload xoá được khi phiếu chưa đóng; ADMIN xoá được mọi lúc (ảnh nhạy cảm, nhầm phiếu).
@@ -308,6 +333,10 @@ public class ReportAttachmentService {
         }
         attachmentRepository.delete(attachment);
         mediaStorage.deleteAfterCommit(attachment.getPublicId());
+        audit(ActionLog.Entry.of("REPORT_PHOTO_DELETED", "REPORT", report.getId(), "RPT-" + report.getId())
+                .locker(report.getLockerId())
+                .change(attachment.getStage() == null ? null : attachment.getStage().name(), null)
+                .note(attachment.getCaption()), actorUserId, admin);
     }
 
     private static boolean isClosedReport(String status) {

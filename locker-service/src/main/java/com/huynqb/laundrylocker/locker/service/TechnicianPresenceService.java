@@ -1,5 +1,7 @@
 package com.huynqb.laundrylocker.locker.service;
 
+import com.huynqb.laundrylocker.common.audit.ActionLog;
+import com.huynqb.laundrylocker.common.audit.RequestActor;
 import com.huynqb.laundrylocker.common.event.DomainEvent;
 import com.huynqb.laundrylocker.common.event.DomainEventNames;
 import com.huynqb.laundrylocker.common.exception.BusinessException;
@@ -12,6 +14,8 @@ import com.huynqb.laundrylocker.locker.repository.TechnicianPresenceRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -32,6 +36,9 @@ public class TechnicianPresenceService {
     private final UserClient userClient;
     private final RabbitTemplate rabbitTemplate;
 
+    @Autowired(required = false)
+    private ObjectProvider<ActionLog> actionLog;
+
     @Transactional
     public TechnicianPresenceResponse updatePresence(Long userId, String roles, TechnicianPresenceRequest request) {
         if (userId == null) {
@@ -50,9 +57,13 @@ public class TechnicianPresenceService {
 
         presence.setTechnicianType(technicianType);
 
+        Boolean previousOnDuty = null;
         if (request.onDuty() != null) {
             boolean wasOnDuty = Boolean.TRUE.equals(presence.getOnDuty());
             boolean nowOnDuty = Boolean.TRUE.equals(request.onDuty());
+            if (wasOnDuty != nowOnDuty) {
+                previousOnDuty = wasOnDuty;
+            }
             if (!wasOnDuty && nowOnDuty) {
                 presence.setShiftStartedAt(LocalDateTime.now());
             } else if (wasOnDuty && !nowOnDuty) {
@@ -82,7 +93,32 @@ public class TechnicianPresenceService {
         TechnicianPresence saved = presenceRepository.save(presence);
         TechnicianPresenceResponse resp = toResponse(saved);
         publishPresenceUpdated(resp);
+        if (previousOnDuty != null) {
+            recordShiftAudit(saved, resp, previousOnDuty, roles);
+        }
         return resp;
+    }
+
+    private void recordShiftAudit(
+            TechnicianPresence saved, TechnicianPresenceResponse resp, boolean wasOnDuty, String roles) {
+        ActionLog logger = actionLog == null ? null : actionLog.getIfAvailable();
+        if (logger == null) {
+            return;
+        }
+        boolean nowOnDuty = Boolean.TRUE.equals(saved.getOnDuty());
+        String action = nowOnDuty ? "TECHNICIAN_SHIFT_STARTED" : "TECHNICIAN_SHIFT_ENDED";
+        String coords = saved.getLatitude() != null && saved.getLongitude() != null
+                ? String.format(java.util.Locale.ROOT, "GPS: %.5f, %.5f", saved.getLatitude(), saved.getLongitude())
+                : null;
+        RequestActor actor = RequestActor.current();
+        if (actor == null) {
+            actor = new RequestActor(saved.getUserId(), roles);
+        }
+        logger.record(
+                ActionLog.Entry.of(action, "USER", saved.getUserId(), resp.userName())
+                        .change(wasOnDuty ? "ON_DUTY" : "OFF_DUTY", nowOnDuty ? "ON_DUTY" : "OFF_DUTY")
+                        .note(coords),
+                actor);
     }
 
     private void publishPresenceUpdated(TechnicianPresenceResponse resp) {

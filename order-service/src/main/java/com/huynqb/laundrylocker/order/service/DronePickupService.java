@@ -1,5 +1,6 @@
 package com.huynqb.laundrylocker.order.service;
 
+import com.huynqb.laundrylocker.common.audit.ActionLog;
 import com.huynqb.laundrylocker.common.dto.NotificationRequest;
 import com.huynqb.laundrylocker.common.exception.BusinessException;
 import com.huynqb.laundrylocker.common.exception.NotFoundException;
@@ -24,6 +25,8 @@ import com.huynqb.laundrylocker.order.repository.OrderStatusHistoryRepository;
 import com.huynqb.laundrylocker.order.settings.OrderRules;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
@@ -75,6 +78,9 @@ public class DronePickupService {
     private final OrderRules rules;
     private final CloudinaryMediaStorage mediaStorage;
 
+    @Autowired(required = false)
+    private ObjectProvider<ActionLog> actionLog;
+
     // ------------------------------------------------------------------ presence
 
     /// Trạng thái ca và vị trí KTV drone, kèm việc họ có đang rảnh không.
@@ -98,6 +104,8 @@ public class DronePickupService {
             created.setUserId(technicianId);
             return created;
         });
+        boolean dutyChanged = false;
+        boolean previousDuty = presence.isOnDuty();
         LocalDateTime now = LocalDateTime.now();
         if (latitude != null && longitude != null) {
             if (latitude < -90 || latitude > 90 || longitude < -180 || longitude > 180) {
@@ -108,6 +116,7 @@ public class DronePickupService {
             presence.setLocationAt(now);
         }
         if (onDuty != null && onDuty != presence.isOnDuty()) {
+            dutyChanged = true;
             if (onDuty) {
                 if (presence.getLatitude() == null || presence.getLongitude() == null) {
                     throw new BusinessException(
@@ -133,6 +142,22 @@ public class DronePickupService {
             presence.setDutyChangedAt(now);
         }
         presenceRepository.save(presence);
+        if (dutyChanged) {
+            String gpsNote = presence.getLatitude() != null && presence.getLongitude() != null
+                    ? String.format(java.util.Locale.ROOT, "%.5f, %.5f", presence.getLatitude(), presence.getLongitude())
+                    : null;
+            OrderActionAudit.record(
+                    actionLog,
+                    ActionLog.Entry.of(
+                                    Boolean.TRUE.equals(onDuty) ? "DRONE_SHIFT_STARTED" : "DRONE_SHIFT_ENDED",
+                                    "USER",
+                                    technicianId,
+                                    "KTV #" + technicianId)
+                            .change(previousDuty ? "ON_DUTY" : "OFF_DUTY", Boolean.TRUE.equals(onDuty) ? "ON_DUTY" : "OFF_DUTY")
+                            .note(gpsNote),
+                    technicianId,
+                    "DRONE_TECHNICIAN");
+        }
         if (presence.isOnDuty()) {
             // Có người vừa vào ca/vừa báo vị trí: các kiện đang chờ có thể mời được ngay.
             offerPending(now);
@@ -405,8 +430,17 @@ public class DronePickupService {
         pickup.setAcceptedAt(now);
         pickup.setOfferExpiresAt(null);
         pickupRepository.save(pickup);
+        String previousStage = order.getDeliveryStage();
         assign(order, technicianId, "Kỹ thuật viên nhận lấy hàng, cách điểm lấy "
                 + distanceLabel(pickup.getTechnicianDistanceMeters()));
+        OrderActionAudit.recordOrder(
+                actionLog,
+                "DRONE_PICKUP_ACCEPTED",
+                order,
+                previousStage,
+                "PICKUP_ASSIGNED",
+                distanceLabel(pickup.getTechnicianDistanceMeters()),
+                technicianId);
     }
 
     @Transactional
@@ -422,6 +456,14 @@ public class DronePickupService {
         backToSearching(pickup);
         addHistory(order, order.getDeliveryStage(), order.getDeliveryStage(), technicianId,
                 "Kỹ thuật viên được mời " + why + " — mời người kế tiếp");
+        OrderActionAudit.recordOrder(
+                actionLog,
+                "DRONE_PICKUP_DECLINED",
+                order,
+                order.getDeliveryStage(),
+                order.getDeliveryStage(),
+                why,
+                technicianId);
         escalateIfNobodyTakesIt(order, pickup);
         offerNext(order, pickup, now);
     }
@@ -471,6 +513,8 @@ public class DronePickupService {
         addHistory(order, "PICKUP_ASSIGNED", "PICKED_UP", technicianId,
                 "Đã lấy hàng tại " + order.getPickupAddress() + " — mang tới drone để nạp trực tiếp, không bỏ vào ô tủ bay"
                         + (pickup.getPickupNote() == null ? "" : " · " + pickup.getPickupNote()));
+        OrderActionAudit.recordOrder(
+                actionLog, "DRONE_PICKUP_CONFIRMED", order, "PICKUP_ASSIGNED", "PICKED_UP", pickup.getPickupNote(), technicianId);
         notifyStage(order, order.getUserId(), "picked_up");
         notifyQuietly(order.getUserId(), "Đã lấy hàng",
                 "Kỹ thuật viên đã lấy kiện của đơn " + order.getOrderCode()
@@ -527,6 +571,14 @@ public class DronePickupService {
         pickup.setFailureReason(reason);
         pickup.setFailureNote(trimmed);
         pickupRepository.save(pickup);
+        OrderActionAudit.recordOrder(
+                actionLog,
+                "DRONE_PICKUP_FAILED",
+                order,
+                DronePickup.ACCEPTED,
+                DronePickup.FAILED,
+                reason + (trimmed == null ? "" : " · " + trimmed),
+                technicianId);
     }
 
     /// Admin gán tay một KTV đang trong ca và rảnh, thay cho việc hệ thống tự mời.

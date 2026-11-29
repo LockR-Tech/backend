@@ -1,5 +1,7 @@
 package com.huynqb.laundrylocker.iot.service;
 
+import com.huynqb.laundrylocker.common.audit.ActionLog;
+import com.huynqb.laundrylocker.common.audit.RequestActor;
 import com.huynqb.laundrylocker.common.exception.BusinessException;
 import com.huynqb.laundrylocker.iot.dto.AssignGatewayRequest;
 import com.huynqb.laundrylocker.iot.dto.CommissioningStatusResponse;
@@ -11,6 +13,8 @@ import com.huynqb.laundrylocker.iot.repository.CabinetControlLogRepository;
 import com.huynqb.laundrylocker.iot.repository.CabinetHardwareConfigRepository;
 import com.huynqb.laundrylocker.iot.repository.GatewayDeviceRepository;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -35,6 +39,9 @@ public class CabinetCommissioningService {
     private final CabinetHardwareConfigRepository hardwareConfigs;
     private final CabinetControlLogRepository controlLogs;
     private final CabinetControlService control;
+
+    @Autowired(required = false)
+    private ObjectProvider<ActionLog> actionLog;
 
     /// API nội bộ cho locker-service: tình trạng bộ điều khiển, cấu hình phần cứng và lệnh thử từ `since`.
     @Transactional(readOnly = true)
@@ -91,7 +98,20 @@ public class CabinetCommissioningService {
                     "Bộ điều khiển " + mac + " đang mất kết nối — kiểm tra nguồn và mạng của tủ",
                     HttpStatus.CONFLICT);
         }
-        return provisioning.assign(device.getId(), new AssignGatewayRequest(lockerId, true));
+        GatewayDeviceResponse assigned = provisioning.assign(device.getId(), new AssignGatewayRequest(lockerId, true));
+        ActionLog logger = actionLog == null ? null : actionLog.getIfAvailable();
+        if (logger != null) {
+            RequestActor actor = RequestActor.current();
+            if (actor == null && userId != null) {
+                actor = new RequestActor(userId, roles);
+            }
+            logger.record(
+                    ActionLog.Entry.of("DEVICE_BOUND", "DEVICE", device.getId(), mac)
+                            .locker(lockerId)
+                            .change(null, mac),
+                    actor);
+        }
+        return assigned;
     }
 
     static String stripQrPrefix(String raw) {

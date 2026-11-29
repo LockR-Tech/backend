@@ -1,5 +1,7 @@
 package com.huynqb.laundrylocker.locker.service;
 
+import com.huynqb.laundrylocker.common.audit.ActionLog;
+import com.huynqb.laundrylocker.common.audit.RequestActor;
 import com.huynqb.laundrylocker.common.dto.LockerBoxSummary;
 import com.huynqb.laundrylocker.common.dto.UserSummary;
 import com.huynqb.laundrylocker.common.event.CatalogChangeEvents;
@@ -22,6 +24,8 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.amqp.AmqpException;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -111,6 +115,26 @@ public class LockerService {
     /// để không bao giờ nhả ô sớm hơn order-service.
     private final LockerRules rules;
     private final TechnicianPresenceRepository presenceRepository;
+
+    @Autowired(required = false)
+    private ObjectProvider<ActionLog> actionLog;
+
+    private void audit(ActionLog.Entry entry, Long actorUserId, String rolesHeader) {
+        ActionLog logger = actionLog == null ? null : actionLog.getIfAvailable();
+        if (logger == null || entry == null) {
+            return;
+        }
+        RequestActor actor = RequestActor.current();
+        if (actor == null && (actorUserId != null || StringUtils.hasText(rolesHeader))) {
+            actor = new RequestActor(actorUserId, StringUtils.hasText(rolesHeader) ? rolesHeader.trim() : null);
+        }
+        logger.record(entry, actor);
+    }
+
+    private static ActionLog.Entry reportEntry(String action, LockerReport report) {
+        return ActionLog.Entry.of(action, "REPORT", report.getId(), "RPT-" + report.getId())
+                .locker(report.getLockerId());
+    }
 
     /// #6 Trang thai hop le cua bai dap drone.
     private static final java.util.Set<String> LANDING_PAD_STATUSES =
@@ -805,6 +829,8 @@ public class LockerService {
                 reportRepository.save(report);
             }
             mergeIntoOpenReport(report, reason, userId, attachments);
+            audit(reportEntry("REPORT_MERGED", report)
+                    .note("Ô #" + box.getBoxNumber() + (StringUtils.hasText(reason) ? ": " + reason : "")), userId, null);
         } else {
             LockerUnit locker = lockerRepository.findById(box.getLockerId()).orElse(null);
             LockerReport created = new LockerReport();
@@ -824,6 +850,9 @@ public class LockerService {
             attachmentService.attach(
                     report, AttachmentStage.REPORT, attachments, userId, null,
                     rules.reportPhotosPerRequestReporter());
+            audit(reportEntry("REPORT_CREATED", report)
+                    .change(null, report.getStatus())
+                    .note(report.getTitle() + (StringUtils.hasText(reason) ? " — " + reason : "")), userId, null);
             notifyRouted(report, locker);
         }
         if (statusChanged) {
@@ -1061,6 +1090,7 @@ public class LockerService {
             return layout(lockerId);
         }
         locker.setLandingPadStatus(status);
+        locker.setAuditNote(StringUtils.hasText(reason) ? reason.trim() : null);
         lockerRepository.save(locker);
         publishLockerAvailabilityChanged(lockerId);
         publishLockerCatalogChanged(lockerId);
@@ -1072,7 +1102,11 @@ public class LockerService {
             report.setTitle("Bãi đáp drone — " + locker.getCode());
             report.setDescription(StringUtils.hasText(reason) ? reason : "Bãi đáp cần xử lý: " + status);
             applyRouting(report, locker, roles.contains(LOCKER_TECHNICIAN) ? actorUserId : null);
-            notifyRouted(reportRepository.save(report), locker);
+            LockerReport savedPadReport = reportRepository.save(report);
+            audit(reportEntry("REPORT_CREATED", savedPadReport)
+                    .change(null, savedPadReport.getStatus())
+                    .note(savedPadReport.getTitle() + " — " + savedPadReport.getDescription()), actorUserId, rolesHeader);
+            notifyRouted(savedPadReport, locker);
         }
         return layout(lockerId);
     }
@@ -1311,6 +1345,7 @@ public class LockerService {
                 }
                 String reason = StringUtils.hasText(request.description()) ? request.description() : request.title();
                 mergeIntoOpenReport(existing, reason, userId, request.attachments());
+                audit(reportEntry("REPORT_MERGED", existing).note(reason), userId, rolesHeader);
                 // Người báo lần này có thể là chủ đồ (dừng phí từ bây giờ) hoặc KTV (xác nhận hỏng).
                 faultBoxOfReport(existing, userId, LocalDateTime.now(), confirmed);
                 return toReport(existing);
@@ -1357,6 +1392,10 @@ public class LockerService {
             publishLockerAvailabilityChanged(locker.getId());
             publishLockerCatalogChanged(locker.getId());
         }
+        String createdNote = saved.getTitle()
+                + (StringUtils.hasText(saved.getDescription()) ? " — " + saved.getDescription() : "")
+                + (blocking ? " [Ngưng cả tủ]" : "");
+        audit(reportEntry("REPORT_CREATED", saved).change(null, saved.getStatus()).note(createdNote), userId, rolesHeader);
         notifyRouted(saved, locker);
         return toReport(saved);
     }
@@ -1763,6 +1802,7 @@ public class LockerService {
         report.setAssignedToUserId(userId);
         report.setAssignedAt(java.time.LocalDateTime.now());
         LockerReport saved = reportRepository.save(report);
+        audit(reportEntry("REPORT_CLAIMED", saved).change("OPEN", "IN_PROGRESS").note(saved.getTitle()), userId, null);
         publishReportNotification(saved, DomainEventNames.LOCKER_REPORT_CLAIMED,
                 "đang được đội bảo trì xử lý");
         return toReport(saved);
@@ -1850,6 +1890,9 @@ public class LockerService {
         entry.setActorUserId(actorUserId);
         entry.setNote("[TRẢ PHIẾU] Trả phiếu về hàng chờ để KTV khác nhận. Lý do: " + reason.trim());
         repairLogRepository.save(entry);
+        audit(reportEntry("REPORT_RELEASED", saved)
+                .change("IN_PROGRESS", "OPEN")
+                .note(reason.trim()), actorUserId, admin ? "ADMIN" : null);
 
         if (drone) {
             notifyDroneRouted(saved, releasedBy);
@@ -1868,10 +1911,14 @@ public class LockerService {
                 .orElseThrow(() -> new NotFoundException("LockerReport", reportId));
         assertNotResolved(report);
         String reasonText = StringUtils.hasText(reason) ? reason.trim() : null;
+        LocalDateTime previousDue = report.getSlaDueAt();
         LocalDateTime newDue = applySlaExtension(report, extensionHours, reasonText);
         LockerReport saved = reportRepository.save(report);
         appendSlaExtensionLog(saved, actorUserId,
                 "[GIA HẠN SLA] Admin gia hạn thêm +" + extensionHours + " giờ.", newDue, reasonText);
+        audit(reportEntry("REPORT_SLA_EXTENDED", saved)
+                .change(previousDue, "+" + extensionHours + "h (" + newDue + ")")
+                .note(reasonText), actorUserId, "ADMIN");
         return toReport(saved);
     }
 
@@ -1907,12 +1954,16 @@ public class LockerService {
                     "SLA_EXTENSION_HOURS_EXCEEDED", "Mỗi lần chỉ được gia hạn tối đa " + maxHours + " giờ");
         }
         String reasonText = reason.trim();
+        LocalDateTime previousDue = report.getSlaDueAt();
         LocalDateTime newDue = applySlaExtension(report, hours, reasonText);
         report.setSlaExtensionCount(used + 1);
         LockerReport saved = reportRepository.save(report);
         appendSlaExtensionLog(saved, actorUserId,
                 "[GIA HẠN SLA] KTV gia hạn thêm +" + hours + " giờ (lần " + (used + 1) + "/" + max + ").",
                 newDue, reasonText);
+        audit(reportEntry("REPORT_SLA_EXTENDED", saved)
+                .change(previousDue, "+" + hours + "h (" + newDue + ")")
+                .note(reasonText), actorUserId, null);
         return toReport(saved);
     }
 
@@ -2053,11 +2104,16 @@ public class LockerService {
             throw new BusinessException(
                     "RESOLUTION_PHOTO_REQUIRED", "Cần ít nhất một ảnh nghiệm thu trước khi hoàn tất phiếu");
         }
+        String previousStatus = report.getStatus();
         report.setStatus("RESOLVED");
         report.setResolvedByUserId(userId);
         report.setResolvedAt(java.time.LocalDateTime.now());
         LockerReport saved = reportRepository.save(report);
         restoreAssetsAfterClose(saved);
+        audit(reportEntry("REPORT_RESOLVED", saved)
+                .change(previousStatus, "RESOLVED")
+                .note(request != null && StringUtils.hasText(request.note()) ? request.note().trim() : saved.getTitle()),
+                userId, admin ? "ADMIN" : null);
         if (saved.getOrderId() != null && !hasOtherOpenReportForOrder(saved)) {
             notifyBoxIncidentResolved(saved.getOrderId(), "Hoàn tất phiếu sự cố RPT-" + saved.getId());
         }
@@ -2212,6 +2268,9 @@ public class LockerService {
         List<ReportAttachmentResponse> savedAttachments = attachmentService.attach(
                 report, AttachmentStage.PROGRESS, attachments, actorUserId, saved.getId(),
                 rules.reportPhotosPerRequestStaff());
+        audit(reportEntry("REPORT_LOG_ADDED", report)
+                .change(null, savedAttachments.isEmpty() ? null : savedAttachments.size() + " ảnh")
+                .note(note.trim()), actorUserId, admin ? "ADMIN" : null);
         return toRepairLog(saved, savedAttachments);
     }
 
@@ -2393,6 +2452,10 @@ public class LockerService {
                 && (admin || !Objects.equals(saved.getAssignedTechnicianId(), actorUserId))) {
             notifyScheduleAssignment(saved);
         }
+        audit(ActionLog.Entry.of("SCHEDULE_CREATED", "SCHEDULE", saved.getId(), saved.getTitle())
+                .locker(saved.getLockerId())
+                .change(null, saved.getIntervalDays() != null && saved.getIntervalDays() == 0 ? "Đột xuất" : "Định kỳ")
+                .note(saved.getDescription()), actorUserId, rolesHeader);
         return toSchedule(saved);
     }
 
@@ -2528,6 +2591,14 @@ public class LockerService {
         }
         MaintenanceSchedule saved = scheduleRepository.save(schedule);
         inspectionLogRepository.save(inspectionLog);
+        String inspectionNote = (createdReport != null ? "Mở phiếu RPT-" + createdReport.getId() : null);
+        if (req != null && StringUtils.hasText(req.note())) {
+            inspectionNote = inspectionNote == null ? req.note().trim() : inspectionNote + " · " + req.note().trim();
+        }
+        audit(ActionLog.Entry.of("SCHEDULE_COMPLETED", "SCHEDULE", saved.getId(), saved.getTitle())
+                .locker(saved.getLockerId())
+                .change(null, saved.getLastResult())
+                .note(inspectionNote), actorUserId, admin ? "ADMIN" : null);
         if (saved.getLockerId() != null && !outcome.failed()) {
             restoreLockerFromScheduleIfEligible(saved.getLockerId());
         }
@@ -3680,12 +3751,19 @@ public class LockerService {
 
     private DroneUnitResponse updateDroneBattery(
             DroneUnit unit, Integer batteryPercent, Long actorUserId) {
+        Integer previousBattery = unit.getBatteryPercent();
         unit.setBatteryPercent(batteryPercent);
         if (batteryPercent == 100) {
             unit.setLastChargedAt(LocalDateTime.now());
         }
         DroneUnit saved = droneUnitRepository.save(unit);
         appendDroneLog(saved.getId(), "Cập nhật pin " + batteryPercent + "%", actorUserId);
+        audit(
+                ActionLog.Entry.of("DRONE_BATTERY_UPDATED", "DRONE", saved.getId(), saved.getCode())
+                        .locker(saved.getLockerId())
+                        .change(previousBattery == null ? null : previousBattery + "%", batteryPercent + "%"),
+                actorUserId,
+                null);
         return toDroneUnit(saved);
     }
 
@@ -4201,17 +4279,31 @@ public class LockerService {
         if (!StringUtils.hasText(normalized)) {
             throw new BusinessException("DRONE_LOG_NOTE_REQUIRED", "Drone maintenance note is required");
         }
-        return toDroneLog(appendDroneLog(droneUnitId, normalized, actorUserId));
+        DroneMaintenanceLog saved = appendDroneLog(droneUnitId, normalized, actorUserId);
+        audit(
+                ActionLog.Entry.of("DRONE_LOG_ADDED", "DRONE", unit.getId(), unit.getCode())
+                        .locker(unit.getLockerId())
+                        .note(normalized),
+                actorUserId,
+                null);
+        return toDroneLog(saved);
     }
 
     @Transactional
     public DroneMaintenanceLogResponse addDroneLogAsAdmin(Long droneUnitId, String note, Long actorUserId) {
-        findDroneUnit(droneUnitId);
+        DroneUnit unit = findDroneUnit(droneUnitId);
         String normalized = normalizeText(note);
         if (!StringUtils.hasText(normalized)) {
             throw new BusinessException("DRONE_LOG_NOTE_REQUIRED", "Drone maintenance note is required");
         }
-        return toDroneLog(appendDroneLog(droneUnitId, normalized, actorUserId));
+        DroneMaintenanceLog saved = appendDroneLog(droneUnitId, normalized, actorUserId);
+        audit(
+                ActionLog.Entry.of("DRONE_LOG_ADDED", "DRONE", unit.getId(), unit.getCode())
+                        .locker(unit.getLockerId())
+                        .note(normalized),
+                actorUserId,
+                null);
+        return toDroneLog(saved);
     }
 
     private DroneMaintenanceLog appendDroneLog(Long droneUnitId, String note, Long actorUserId) {
@@ -4723,6 +4815,27 @@ public class LockerService {
             result.put("reportId", reportLog.getReportId());
             result.put("repairLogId", reportLog.getId());
         }
+        String outcomeStatus = String.valueOf(result.getOrDefault("status", Boolean.TRUE.equals(result.get("accepted")) ? "OPENED" : "FAILED"));
+        StringBuilder forceNote = new StringBuilder();
+        if (reason != null) {
+            forceNote.append("Lý do: ").append(reason);
+        }
+        if (note != null) {
+            if (!forceNote.isEmpty()) forceNote.append(" · ");
+            forceNote.append("Ghi chú: ").append(note);
+        }
+        if (reportLog != null) {
+            if (!forceNote.isEmpty()) forceNote.append(" · ");
+            forceNote.append("Phiếu RPT-").append(reportLog.getReportId());
+        }
+        if (!Boolean.TRUE.equals(result.get("accepted")) && result.get("message") != null) {
+            if (!forceNote.isEmpty()) forceNote.append(" · ");
+            forceNote.append(result.get("message"));
+        }
+        audit(ActionLog.Entry.of("BOX_FORCE_OPEN", "BOX", box.getId(), "#" + box.getBoxNumber())
+                .locker(box.getLockerId())
+                .change(box.getStatus(), outcomeStatus)
+                .note(forceNote.toString()), actorUserId, admin ? "ADMIN" : null);
         return result;
     }
 
@@ -5391,6 +5504,13 @@ public class LockerService {
         if (shouldLock && activeOrder != null && ("QUICK_FIX".equals(action) || "LOCK_ONLY".equals(action))) {
             notifyBoxIncidentOpened(activeOrder.orderId(), report.getCreatedAt(), true, report.getUserId());
         }
+        String incidentNote = "Ô #" + box.getBoxNumber()
+                + (activeOrder != null && StringUtils.hasText(activeOrder.orderCode()) ? " · Đơn " + activeOrder.orderCode() : "")
+                + (StringUtils.hasText(request.reason()) ? " · " + request.reason().trim() : "")
+                + (shouldLock ? " (Khoá ô)" : " (Giữ ô hoạt động)");
+        audit(reportEntry("BOX_INCIDENT_RESOLVED", report)
+                .change(null, action)
+                .note(incidentNote), userId, rolesHeader);
         return toReport(report);
     }
 
@@ -5428,11 +5548,15 @@ public class LockerService {
             attachmentService.attach(
                     report, AttachmentStage.INSPECTION, attachments, userId, logId, rules.reportPhotosPerRequestStaff());
         }
+        String previousStatus = report.getStatus();
         report.setStatus(REPORT_REJECTED);
         report.setResolvedByUserId(userId);
         report.setResolvedAt(LocalDateTime.now());
         LockerReport saved = reportRepository.save(report);
         restoreAssetsAfterClose(saved);
+        audit(reportEntry("REPORT_REJECTED", saved)
+                .change(previousStatus, REPORT_REJECTED)
+                .note(reply), userId, rolesHeader);
         if (saved.getBoxId() != null) {
             boxRepository.findById(saved.getBoxId()).ifPresent(box -> publishLockerLayoutUpdated(
                     box.getLockerId(), box.getId(), box.getBoxNumber(), box.getStatus(),

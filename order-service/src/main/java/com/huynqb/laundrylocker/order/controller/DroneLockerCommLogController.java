@@ -80,10 +80,22 @@ public class DroneLockerCommLogController {
         return ApiResponse.ok(logs);
     }
 
+    public record ServoTestRequest(String droneId, Double holdSeconds) {
+    }
+
     /// Chế độ thử nắp theo ArUco: bật/tắt, tủ, thời gian giữ, danh sách mã → ô (bật/tắt qua /api/admin/settings/order).
     @GetMapping("/lid-test")
     public ApiResponse<DroneLockerCommunicationService.LidTestStatus> getLidTestStatus() {
         return ApiResponse.ok(commService.lidTestStatus());
+    }
+
+    /// Admin xoay thử servo nhả hàng trên Pi drone từ trang Nhật ký Drone & Tủ.
+    @PostMapping("/servo-test")
+    public ApiResponse<DroneLockerCommunicationService.ServoTestCommandResult> triggerServoTest(
+            @RequestBody(required = false) ServoTestRequest request) {
+        return ApiResponse.ok(commService.triggerServoTest(
+                request != null ? request.droneId() : null,
+                request != null ? request.holdSeconds() : null));
     }
 
     @GetMapping("/active-sessions")
