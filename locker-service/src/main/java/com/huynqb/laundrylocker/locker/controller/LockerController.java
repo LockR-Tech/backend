@@ -412,10 +412,25 @@ public class LockerController {
     public ApiResponse<List<MaintenanceScheduleResponse>> maintenanceSchedules(
             @RequestParam(required = false, defaultValue = "false") boolean mine,
             @RequestParam(required = false) String target,
+            @RequestParam(required = false) String status,
             @RequestHeader(value = "X-User-Id", required = false) Long userId,
             @RequestHeader(value = "X-User-Roles", required = false) String roles) {
         String allowedTarget = scheduleTargetForRoles(target, roles);
-        return ApiResponse.ok(lockerService.listSchedules(mine ? userId : null, allowedTarget));
+        return ApiResponse.ok(lockerService.listSchedules(mine ? userId : null, allowedTarget, status));
+    }
+
+    @GetMapping({"/api/admin/lockers/schedules/paged", "/api/maintenance/schedules/paged"})
+    public ApiResponse<PagedMaintenanceSchedulesResponse> maintenanceSchedulesPaged(
+            @RequestParam(required = false) String target,
+            @RequestParam(required = false) String status,
+            @RequestParam(required = false) Long technicianId,
+            @RequestParam(required = false) String search,
+            @RequestParam(required = false, defaultValue = "0") int page,
+            @RequestParam(required = false, defaultValue = "10") int size,
+            @RequestHeader(value = "X-User-Roles", required = false) String roles) {
+        String allowedTarget = scheduleTargetForRoles(target, roles);
+        return ApiResponse.ok(
+                lockerService.listSchedulesPaged(allowedTarget, status, technicianId, search, page, size));
     }
 
     @PostMapping("/api/maintenance/schedules")
