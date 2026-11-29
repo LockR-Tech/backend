@@ -2442,6 +2442,7 @@ public class LockerService {
                     "SCHEDULE_END_DATE_INVALID",
                     "Ngày kết thúc phải lớn hơn hoặc bằng ngày bắt đầu kiểm tra");
         }
+        validateIntervalWithinRange(dueAt, normalizedEnd, intervalDays);
         schedule.setNextDueAt(dueAt);
         schedule.setEndDate(normalizedEnd);
         schedule.setActive(true);
@@ -2955,6 +2956,20 @@ public class LockerService {
         return endDate;
     }
 
+    private static void validateIntervalWithinRange(
+            LocalDateTime startAt, LocalDateTime endAt, Integer intervalDays) {
+        if (startAt == null || endAt == null || intervalDays == null || intervalDays <= 0) {
+            return;
+        }
+        long maxDays = java.time.temporal.ChronoUnit.DAYS.between(
+                startAt.toLocalDate(), endAt.toLocalDate()) + 1;
+        if (maxDays >= 1 && intervalDays > maxDays) {
+            throw new BusinessException(
+                    "SCHEDULE_INTERVAL_EXCEEDS_RANGE",
+                    "Chu kỳ lặp tối đa " + maxDays + " ngày (theo khoảng ngày bắt đầu – ngày kết thúc đã chọn)");
+        }
+    }
+
     private static String buildFailureReportTitle(
             List<String> failedItems, String targetLabel, String fallbackTitle) {
         if (failedItems != null && !failedItems.isEmpty()) {
@@ -3251,6 +3266,7 @@ public class LockerService {
             }
             schedule.setEndDate(normalizedEnd);
         }
+        validateIntervalWithinRange(schedule.getNextDueAt(), schedule.getEndDate(), schedule.getIntervalDays());
         return toSchedule(scheduleRepository.save(schedule));
     }
 
