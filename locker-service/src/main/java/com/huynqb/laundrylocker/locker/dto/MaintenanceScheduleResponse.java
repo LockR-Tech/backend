@@ -35,7 +35,7 @@ public record MaintenanceScheduleResponse(
         LocalDateTime updatedAt,
         // Ngày kết thúc lịch định kỳ
         LocalDateTime endDate,
-        // Trạng thái vòng đời lịch: UPCOMING (Sắp diễn ra) | ONGOING (Đang diễn ra) | ENDED (Đã kết thúc)
+        // Trạng thái vòng đời lịch theo [startDate, endDate]: UPCOMING (Chưa bắt đầu) | ONGOING (Đang hiệu lực) | ENDED (Đã kết thúc)
         String lifecycleStatus,
         // true khi KTV đã hoàn tất ghi nhận kiểm tra kỳ hiện tại và đang chờ quản trị viên xác nhận
         Boolean awaitingAdminReview,
@@ -44,7 +44,9 @@ public record MaintenanceScheduleResponse(
         // true khi đang có KTV kiểm tra / chờ nghiệm thu / phiếu sự cố mở -> khóa Xóa & Đổi KTV
         Boolean inspectionInProgress,
         // Trạng thái hiện tại của pendingReportId (OPEN / IN_PROGRESS / RESOLVED / REJECTED)
-        String pendingReportStatus) {
+        String pendingReportStatus,
+        // Ngày bắt đầu hiệu lực của kế hoạch
+        LocalDateTime startDate) {
 
     public MaintenanceScheduleResponse(
             Long id,
@@ -62,7 +64,7 @@ public record MaintenanceScheduleResponse(
         this(id, lockerId, lockerName, lockerCode, droneUnitId, droneCode, title, intervalDays,
                 lastDoneAt, nextDueAt, active, due, null, null, "NORMAL", null, null, null, null, null, null,
                 List.of(), null, null, null, null, null, Boolean.TRUE.equals(active) ? (Boolean.TRUE.equals(due) ? "ONGOING" : "UPCOMING") : "ENDED",
-                false, null, false, null);
+                false, null, false, null, nextDueAt);
     }
 
     public MaintenanceScheduleResponse(
@@ -89,7 +91,7 @@ public record MaintenanceScheduleResponse(
                 lastDoneAt, nextDueAt, active, due, assignedTechnicianId, assignedTechnicianName,
                 priority, description, checklist, storeId, address, null, null, List.of(), null, null, null, null,
                 null, Boolean.TRUE.equals(active) ? (Boolean.TRUE.equals(due) ? "ONGOING" : "UPCOMING") : "ENDED",
-                false, null, false, null);
+                false, null, false, null, nextDueAt);
     }
 }
 
