@@ -573,6 +573,15 @@ class LockerServiceInspectionTest {
                 1L, "ADMIN"));
         assertEquals("SCHEDULE_END_DATE_INVALID", invalidEnd.getCode());
 
+        // Chu kỳ lặp lớn hơn (endDate - startDate + 1) phải bị chặn
+        BusinessException intervalTooLarge = assertThrows(BusinessException.class, () -> service.createSchedule(
+                new com.huynqb.laundrylocker.locker.dto.MaintenanceScheduleRequest(
+                        LOCKER_ID, null, "Lịch chu kỳ vượt khung", 15, TECH, "NORMAL",
+                        null, "Khoá điện", start, null, null, null, start.plusDays(9)),
+                1L, "ADMIN"));
+        assertEquals("SCHEDULE_INTERVAL_EXCEEDS_RANGE", intervalTooLarge.getCode());
+        assertTrue(intervalTooLarge.getMessage().contains("10 ngày"));
+
         // Khi kỳ kế tiếp vượt endDate, lịch tự chuyển sang ENDED (active = false)
         schedule.setEndDate(LocalDateTime.now().plusDays(5));
         schedule.setIntervalDays(30);
