@@ -2174,8 +2174,13 @@ public class LockerService {
             if (isOneTimeSchedule(schedule)) {
                 schedule.setActive(false);
             } else {
-                schedule.setNextDueAt(LocalDateTime.now().plusDays(schedule.getIntervalDays()));
-                schedule.setLastDueNotifiedAt(null);
+                LocalDateTime nextDue = LocalDateTime.now().plusDays(schedule.getIntervalDays());
+                if (schedule.getEndDate() != null && nextDue.isAfter(schedule.getEndDate())) {
+                    schedule.setActive(false);
+                } else {
+                    schedule.setNextDueAt(nextDue);
+                    schedule.setLastDueNotifiedAt(null);
+                }
             }
             scheduleRepository.save(schedule);
         }
@@ -2418,6 +2423,7 @@ public class LockerService {
             requireTechnician(resolvedAssigneeId, scheduleTechnicianRole(schedule));
         }
         int intervalDays = request.intervalDays() == null ? 0 : request.intervalDays();
+        validateChecklist(request.checklist());
         schedule.setTitle(request.title());
         schedule.setIntervalDays(intervalDays);
         schedule.setAssignedTechnicianId(resolvedAssigneeId);
@@ -2430,7 +2436,14 @@ public class LockerService {
         LocalDateTime dueAt = request.firstDueDate() != null
                 ? request.firstDueDate()
                 : (intervalDays <= 0 ? now : now.plusDays(intervalDays));
+        LocalDateTime normalizedEnd = normalizeEndDate(request.endDate());
+        if (normalizedEnd != null && normalizedEnd.isBefore(dueAt)) {
+            throw new BusinessException(
+                    "SCHEDULE_END_DATE_INVALID",
+                    "Ngày kết thúc phải lớn hơn hoặc bằng ngày bắt đầu kiểm tra");
+        }
         schedule.setNextDueAt(dueAt);
+        schedule.setEndDate(normalizedEnd);
         schedule.setActive(true);
         MaintenanceSchedule saved = scheduleRepository.save(schedule);
 
@@ -2461,19 +2474,86 @@ public class LockerService {
 
     @Transactional(readOnly = true)
     public List<MaintenanceScheduleResponse> listSchedules() {
-        return listSchedules(null, null);
+        return listSchedules(null, null, null);
     }
 
     /// `technicianId` ⇒ chỉ lịch người đó phụ trách; `target` = LOCKER / DRONE lọc theo đối tượng lịch.
     @Transactional(readOnly = true)
     public List<MaintenanceScheduleResponse> listSchedules(Long technicianId, String target) {
+        return listSchedules(technicianId, target, null);
+    }
+
+    /// `status` = ALL | ONGOING | UPCOMING | ENDED; sắp xếp lịch gần hạn nhất lên đầu.
+    @Transactional(readOnly = true)
+    public List<MaintenanceScheduleResponse> listSchedules(Long technicianId, String target, String status) {
         Map<Long, String> technicianNames = new HashMap<>();
-        return scheduleRepository.findByActiveTrueOrderByNextDueAtAsc().stream()
+        String normalizedStatus = StringUtils.hasText(status) ? status.trim().toUpperCase(Locale.ROOT) : "ALL";
+        return scheduleRepository.findByDeletedAtIsNullOrderByNextDueAtAsc().stream()
                 .filter(s -> technicianId == null || technicianId.equals(s.getAssignedTechnicianId()))
                 .filter(s -> !"LOCKER".equalsIgnoreCase(target) || s.getLockerId() != null)
                 .filter(s -> !"DRONE".equalsIgnoreCase(target) || s.getDroneUnitId() != null)
                 .map(s -> toSchedule(s, technicianNames))
+                .filter(dto -> "ALL".equals(normalizedStatus) || normalizedStatus.equalsIgnoreCase(dto.lifecycleStatus()))
+                .sorted(SCHEDULE_NEAREST_FIRST)
                 .toList();
+    }
+
+    /// Danh sách lịch kiểm tra có phân trang + lọc trạng thái vòng đời + tìm kiếm (Admin web).
+    @Transactional(readOnly = true)
+    public PagedMaintenanceSchedulesResponse listSchedulesPaged(
+            String target, String status, Long technicianId, String search, int page, int size) {
+        int safePage = Math.max(0, page);
+        int safeSize = Math.min(Math.max(1, size), 100);
+        String normalizedSearch = normalizeCriteria(search);
+        String normalizedStatus = StringUtils.hasText(status) ? status.trim().toUpperCase(Locale.ROOT) : "ALL";
+        Map<Long, String> technicianNames = new HashMap<>();
+
+        List<MaintenanceScheduleResponse> base = scheduleRepository.findByDeletedAtIsNullOrderByNextDueAtAsc().stream()
+                .filter(s -> !"LOCKER".equalsIgnoreCase(target) || s.getLockerId() != null)
+                .filter(s -> !"DRONE".equalsIgnoreCase(target) || s.getDroneUnitId() != null)
+                .filter(s -> technicianId == null || technicianId.equals(s.getAssignedTechnicianId()))
+                .map(s -> toSchedule(s, technicianNames))
+                .filter(dto -> normalizedSearch.isEmpty() || matchesScheduleSearch(dto, normalizedSearch))
+                .sorted(SCHEDULE_NEAREST_FIRST)
+                .toList();
+
+        long ongoingCount = base.stream().filter(s -> "ONGOING".equals(s.lifecycleStatus())).count();
+        long upcomingCount = base.stream().filter(s -> "UPCOMING".equals(s.lifecycleStatus())).count();
+        long endedCount = base.stream().filter(s -> "ENDED".equals(s.lifecycleStatus())).count();
+
+        List<MaintenanceScheduleResponse> filtered = "ALL".equals(normalizedStatus)
+                ? base
+                : base.stream().filter(s -> normalizedStatus.equalsIgnoreCase(s.lifecycleStatus())).toList();
+
+        long totalElements = filtered.size();
+        int totalPages = totalElements == 0 ? 0 : (int) Math.ceil((double) totalElements / safeSize);
+        int from = Math.min(safePage * safeSize, filtered.size());
+        int to = Math.min(from + safeSize, filtered.size());
+        List<MaintenanceScheduleResponse> content = filtered.subList(from, to);
+
+        return new PagedMaintenanceSchedulesResponse(
+                content, safePage, safeSize, totalElements, totalPages,
+                ongoingCount, upcomingCount, endedCount);
+    }
+
+    private static final java.util.Comparator<MaintenanceScheduleResponse> SCHEDULE_NEAREST_FIRST =
+            java.util.Comparator
+                    .comparingInt((MaintenanceScheduleResponse s) -> switch (s.lifecycleStatus() != null ? s.lifecycleStatus() : "UPCOMING") {
+                        case "ONGOING" -> 0;
+                        case "UPCOMING" -> 1;
+                        default -> 2;
+                    })
+                    .thenComparing(MaintenanceScheduleResponse::nextDueAt,
+                            java.util.Comparator.nullsLast(java.util.Comparator.naturalOrder()));
+
+    private static boolean matchesScheduleSearch(MaintenanceScheduleResponse dto, String normalizedSearch) {
+        return normalizeCriteria(dto.title()).contains(normalizedSearch)
+                || normalizeCriteria(dto.lockerName()).contains(normalizedSearch)
+                || normalizeCriteria(dto.lockerCode()).contains(normalizedSearch)
+                || normalizeCriteria(dto.droneCode()).contains(normalizedSearch)
+                || normalizeCriteria(dto.assignedTechnicianName()).contains(normalizedSearch)
+                || normalizeCriteria(dto.address()).contains(normalizedSearch)
+                || normalizeCriteria(dto.locationNote()).contains(normalizedSearch);
     }
 
     /// KTV đã kiểm tra xong lần này: dời mốc đến hạn = now + intervalDays.
@@ -2510,8 +2590,83 @@ public class LockerService {
                         .findById(id)
                         .orElseThrow(() -> new NotFoundException("MaintenanceSchedule", id));
         requireScheduleTarget(schedule, technicianTarget);
+
+        Optional<MaintenanceInspectionLog> latestLogOpt =
+                inspectionLogRepository.findFirstByScheduleIdOrderByCreatedAtDesc(schedule.getId());
+        MaintenanceInspectionLog pendingAdminReviewLog =
+                (admin && latestLogOpt.isPresent() && latestLogOpt.get().getAdminReviewedAt() == null)
+                        ? latestLogOpt.get()
+                        : null;
+
+        LocalDateTime now = LocalDateTime.now();
+
+        // Trường hợp 1: Admin nghiệm thu/ghi nhận lại biên bản mà KTV vừa hoàn thành
+        if (pendingAdminReviewLog != null) {
+            InspectionOutcome outcome = evaluateInspection(schedule, req);
+            pendingAdminReviewLog.setAdminReviewerId(actorUserId);
+            pendingAdminReviewLog.setAdminReviewerName(resolveUserName(actorUserId));
+            pendingAdminReviewLog.setAdminStatus(outcome.status());
+            pendingAdminReviewLog.setAdminNote(req != null ? req.note() : null);
+            List<String> adminTopPhotos = req != null && req.photoUrls() != null ? req.photoUrls() : List.of();
+            if (!adminTopPhotos.isEmpty()) {
+                pendingAdminReviewLog.setAdminPhotoUrls(String.join(",", adminTopPhotos));
+            }
+            pendingAdminReviewLog.setAdminChecklistResults(outcome.checklistResults());
+            pendingAdminReviewLog.setAdminReviewedAt(now);
+
+            List<String> allAdminPhotos = collectAllInspectionPhotos(req);
+            LockerReport linkedReport = null;
+            boolean opensReport = outcome.failed()
+                    && (schedule.getLockerId() != null || schedule.getDroneUnitId() != null);
+            if (opensReport) {
+                if (pendingAdminReviewLog.getCreatedReportId() == null) {
+                    Long assigneeId = schedule.getAssignedTechnicianId();
+                    Long techId = assigneeId != null ? assigneeId : actorUserId;
+                    if (schedule.getLockerId() != null) {
+                        linkedReport = openInspectionReport(schedule, req, outcome, techId, assigneeId);
+                    } else if (schedule.getDroneUnitId() != null) {
+                        linkedReport = markDroneMaintenanceFailure(
+                                schedule.getDroneUnitId(), schedule.getId(), req, outcome, techId, assigneeId, schedule.getTitle());
+                    }
+                    if (linkedReport != null) {
+                        schedule.setPendingReportId(linkedReport.getId());
+                        schedule.setLastResult("FAILED");
+                        schedule.setActive(true);
+                        if (schedule.getNextDueAt() != null && schedule.getNextDueAt().isAfter(now)) {
+                            schedule.setNextDueAt(now);
+                        }
+                        pendingAdminReviewLog.setCreatedReportId(linkedReport.getId());
+                        if (!allAdminPhotos.isEmpty()) {
+                            attachmentService.attachFromInspectionUrls(linkedReport, allAdminPhotos, actorUserId);
+                        }
+                    }
+                } else if (!allAdminPhotos.isEmpty()) {
+                    reportRepository.findById(pendingAdminReviewLog.getCreatedReportId())
+                            .ifPresent(r -> attachmentService.attachFromInspectionUrls(r, allAdminPhotos, actorUserId));
+                }
+            }
+            MaintenanceSchedule saved = scheduleRepository.save(schedule);
+            inspectionLogRepository.save(pendingAdminReviewLog);
+            String reviewNote = linkedReport != null ? "Mở phiếu RPT-" + linkedReport.getId() : null;
+            if (req != null && StringUtils.hasText(req.note())) {
+                reviewNote = reviewNote == null ? req.note().trim() : reviewNote + " · " + req.note().trim();
+            }
+            audit(ActionLog.Entry.of("SCHEDULE_REVIEWED", "SCHEDULE", saved.getId(), saved.getTitle())
+                    .locker(saved.getLockerId())
+                    .change(pendingAdminReviewLog.getStatus(), outcome.status())
+                    .note(reviewNote), actorUserId, "ADMIN");
+            return toSchedule(saved);
+        }
+
+        // Trường hợp 2: KTV hoàn tất kiểm tra định kỳ (hoặc Admin ghi nhận trực tiếp cho dữ liệu/test cũ)
         if (!Boolean.TRUE.equals(schedule.getActive())) {
             throw new BusinessException("SCHEDULE_INACTIVE", "Lịch kiểm tra đã ngưng", HttpStatus.CONFLICT);
+        }
+        if (!admin && schedule.getEndDate() != null && now.isAfter(schedule.getEndDate())) {
+            throw new BusinessException("SCHEDULE_ENDED", "Lịch kiểm tra đã kết thúc", HttpStatus.CONFLICT);
+        }
+        if (!admin && schedule.getNextDueAt() != null && now.isBefore(schedule.getNextDueAt())) {
+            throw new BusinessException("SCHEDULE_NOT_DUE", "Lịch kiểm tra chưa đến hạn thực hiện", HttpStatus.CONFLICT);
         }
         if (!admin && schedule.getAssignedTechnicianId() != null
                 && !schedule.getAssignedTechnicianId().equals(actorUserId)) {
@@ -2533,7 +2688,6 @@ public class LockerService {
         boolean opensReport = outcome.failed()
                 && (schedule.getLockerId() != null || schedule.getDroneUnitId() != null);
 
-        LocalDateTime now = LocalDateTime.now();
         schedule.setLastDoneAt(now);
         schedule.setLastResult(outcome.failed() ? "FAILED" : "PASSED");
         schedule.setPendingReportId(null);
@@ -2542,8 +2696,13 @@ public class LockerService {
             if (oneTime) {
                 schedule.setActive(false);
             } else {
-                schedule.setNextDueAt(now.plusDays(schedule.getIntervalDays()));
-                schedule.setLastDueNotifiedAt(null);
+                LocalDateTime nextDue = now.plusDays(schedule.getIntervalDays());
+                if (schedule.getEndDate() != null && nextDue.isAfter(schedule.getEndDate())) {
+                    schedule.setActive(false);
+                } else {
+                    schedule.setNextDueAt(nextDue);
+                    schedule.setLastDueNotifiedAt(null);
+                }
             }
         }
 
@@ -2573,6 +2732,19 @@ public class LockerService {
         }
         inspectionLog.setChecklistResults(outcome.checklistResults());
 
+        // Nếu Admin ghi trực tiếp không qua biên bản KTV trước đó, điền sẵn thông tin admin duyệt
+        if (admin) {
+            inspectionLog.setAdminReviewerId(actorUserId);
+            inspectionLog.setAdminReviewerName(resolveUserName(actorUserId));
+            inspectionLog.setAdminStatus(outcome.status());
+            inspectionLog.setAdminNote(req != null ? req.note() : null);
+            if (req != null && req.photoUrls() != null && !req.photoUrls().isEmpty()) {
+                inspectionLog.setAdminPhotoUrls(String.join(",", req.photoUrls()));
+            }
+            inspectionLog.setAdminChecklistResults(outcome.checklistResults());
+            inspectionLog.setAdminReviewedAt(now);
+        }
+
         LockerReport createdReport = null;
         if (opensReport) {
             if (schedule.getLockerId() != null) {
@@ -2584,8 +2756,9 @@ public class LockerService {
             if (createdReport != null) {
                 schedule.setPendingReportId(createdReport.getId());
                 inspectionLog.setCreatedReportId(createdReport.getId());
-                if (req != null && req.photoUrls() != null && !req.photoUrls().isEmpty()) {
-                    attachmentService.attachFromInspectionUrls(createdReport, req.photoUrls(), techId);
+                List<String> allPhotos = collectAllInspectionPhotos(req);
+                if (!allPhotos.isEmpty()) {
+                    attachmentService.attachFromInspectionUrls(createdReport, allPhotos, techId);
                 }
             }
         }
@@ -2606,6 +2779,32 @@ public class LockerService {
             synchronizeDroneOperationalStatus(saved.getDroneUnitId(), techId);
         }
         return toSchedule(saved);
+    }
+
+    private static List<String> collectAllInspectionPhotos(CompleteScheduleRequest req) {
+        if (req == null) {
+            return List.of();
+        }
+        java.util.LinkedHashSet<String> urls = new java.util.LinkedHashSet<>();
+        if (req.photoUrls() != null) {
+            for (String u : req.photoUrls()) {
+                if (StringUtils.hasText(u)) {
+                    urls.add(u.trim());
+                }
+            }
+        }
+        if (req.items() != null) {
+            for (InspectionItemResult item : req.items()) {
+                if (item.photoUrls() != null) {
+                    for (String u : item.photoUrls()) {
+                        if (StringUtils.hasText(u)) {
+                            urls.add(u.trim());
+                        }
+                    }
+                }
+            }
+        }
+        return new ArrayList<>(urls);
     }
 
     @Transactional(readOnly = true)
@@ -2668,7 +2867,13 @@ public class LockerService {
                 throw new BusinessException("CHECKLIST_ITEM_UNKNOWN", "Mục \"" + label + "\" không có trong checklist của lịch");
             }
             String note = StringUtils.hasText(item.note()) ? item.note().trim() : null;
-            if (byLabel.put(label, new InspectionItemResult(label, result, note)) != null) {
+            List<String> itemPhotos = item.photoUrls() == null
+                    ? null
+                    : item.photoUrls().stream().filter(StringUtils::hasText).map(String::trim).toList();
+            if (itemPhotos != null && itemPhotos.isEmpty()) {
+                itemPhotos = null;
+            }
+            if (byLabel.put(label, new InspectionItemResult(label, result, note, itemPhotos)) != null) {
                 throw new BusinessException("CHECKLIST_ITEM_DUPLICATE", "Mục \"" + label + "\" bị gửi hai lần");
             }
         }
@@ -2702,6 +2907,65 @@ public class LockerService {
                 .toList();
     }
 
+    /// Chuẩn hoá tiếng Việt bỏ dấu, chữ thường, gộp khoảng trắng để so sánh trùng/chứa tiêu chí.
+    static String normalizeCriteria(String raw) {
+        if (!StringUtils.hasText(raw)) {
+            return "";
+        }
+        String decomposed = java.text.Normalizer.normalize(raw.trim(), java.text.Normalizer.Form.NFD);
+        String noAccents = decomposed.replaceAll("\\p{InCombiningDiacriticalMarks}+", "")
+                .replace('đ', 'd')
+                .replace('Đ', 'd');
+        return noAccents.toLowerCase(Locale.ROOT).replaceAll("\\s+", " ").trim();
+    }
+
+    private static void validateChecklist(String checklist) {
+        if (!StringUtils.hasText(checklist)) {
+            return;
+        }
+        String[] parts = checklist.split("\\r?\\n|;");
+        List<String> rawItems = new ArrayList<>();
+        List<String> normItems = new ArrayList<>();
+        for (String part : parts) {
+            String trimmed = part.trim();
+            if (trimmed.isEmpty()) {
+                continue;
+            }
+            String norm = normalizeCriteria(trimmed);
+            for (int i = 0; i < normItems.size(); i++) {
+                String existingNorm = normItems.get(i);
+                if (existingNorm.contains(norm) || norm.contains(existingNorm)) {
+                    throw new BusinessException(
+                            "CHECKLIST_ITEM_DUPLICATE",
+                            "Tiêu chí \"" + trimmed + "\" bị trùng hoặc chứa nội dung tiêu chí \"" + rawItems.get(i) + "\"");
+                }
+            }
+            rawItems.add(trimmed);
+            normItems.add(norm);
+        }
+    }
+
+    private static LocalDateTime normalizeEndDate(LocalDateTime endDate) {
+        if (endDate == null) {
+            return null;
+        }
+        if (endDate.getHour() == 0 && endDate.getMinute() == 0 && endDate.getSecond() == 0) {
+            return endDate.withHour(23).withMinute(59).withSecond(59);
+        }
+        return endDate;
+    }
+
+    private static String buildFailureReportTitle(
+            List<String> failedItems, String targetLabel, String fallbackTitle) {
+        if (failedItems != null && !failedItems.isEmpty()) {
+            String joined = String.join(", ", failedItems);
+            String candidate = "Sự cố " + joined
+                    + (StringUtils.hasText(targetLabel) ? " — " + targetLabel : "");
+            return candidate.length() <= 250 ? candidate : candidate.substring(0, 247) + "...";
+        }
+        return fallbackTitle;
+    }
+
     /// Phiếu cho lần kiểm tra KHÔNG ĐẠT: có ô hỏng ⇒ đi qua luồng báo ô hỏng (ô FAULT, gộp phiếu mở
     /// sẵn); không thì phiếu cấp tủ. Giao cho `assigneeId` (KTV vừa kiểm tra); null ⇒ định tuyến.
     private LockerReport openInspectionReport(
@@ -2714,9 +2978,13 @@ public class LockerService {
                         : req != null && StringUtils.hasText(req.note())
                                 ? req.note().trim()
                                 : "Phát hiện lỗi trong ca kiểm tra định kỳ";
-        String title = "Kiểm tra định kỳ không đạt: " + schedule.getTitle();
         LockerReport report;
         LockerUnit locker = lockerRepository.findById(schedule.getLockerId()).orElse(null);
+        String targetLabel = locker != null
+                ? (StringUtils.hasText(locker.getCode()) ? locker.getCode() : locker.getName())
+                : "Kiosk #" + schedule.getLockerId();
+        String title = buildFailureReportTitle(
+                outcome.failedItems(), targetLabel, "Kiểm tra định kỳ không đạt: " + schedule.getTitle());
         boolean holdBySchedule = locker != null
                 && "MAINTENANCE".equalsIgnoreCase(locker.getStatus())
                 && MAINTENANCE_SOURCE_SCHEDULE.equals(locker.getMaintenanceSource());
@@ -2839,17 +3107,17 @@ public class LockerService {
     private MaintenanceInspectionLogResponse toInspectionLogResponse(MaintenanceInspectionLog log) {
         LockerUnit locker = log.getLockerId() == null ? null : lockerRepository.findById(log.getLockerId()).orElse(null);
         DroneUnit drone = log.getDroneUnitId() == null ? null : droneUnitRepository.findById(log.getDroneUnitId()).orElse(null);
-        List<String> photos = StringUtils.hasText(log.getPhotoUrls())
-                ? java.util.Arrays.stream(log.getPhotoUrls().split(","))
-                        .map(String::trim)
-                        .filter(s -> !s.isEmpty())
-                        .toList()
-                : List.of();
+        List<String> photos = splitPhotoUrls(log.getPhotoUrls());
+        List<String> adminPhotos = splitPhotoUrls(log.getAdminPhotoUrls());
+        String createdReportStatus = log.getCreatedReportId() == null
+                ? null
+                : reportRepository.findById(log.getCreatedReportId())
+                        .map(LockerReport::getStatus)
+                        .orElse(null);
         return new MaintenanceInspectionLogResponse(
                 log.getId(),
                 log.getScheduleId(),
                 log.getLockerId(),
-
                 locker == null ? null : locker.getName(),
                 locker == null ? null : locker.getCode(),
                 log.getDroneUnitId(),
@@ -2861,7 +3129,25 @@ public class LockerService {
                 photos,
                 log.getChecklistResults(),
                 log.getCreatedReportId(),
-                log.getCreatedAt());
+                log.getCreatedAt(),
+                createdReportStatus,
+                log.getAdminReviewerId(),
+                log.getAdminReviewerName(),
+                log.getAdminStatus(),
+                log.getAdminNote(),
+                adminPhotos,
+                log.getAdminChecklistResults(),
+                log.getAdminReviewedAt());
+    }
+
+    private static List<String> splitPhotoUrls(String raw) {
+        if (!StringUtils.hasText(raw)) {
+            return List.of();
+        }
+        return java.util.Arrays.stream(raw.split(","))
+                .map(String::trim)
+                .filter(s -> !s.isEmpty())
+                .toList();
     }
 
     private String resolveUserName(Long userId) {
@@ -2875,6 +3161,24 @@ public class LockerService {
         return "KTV #" + userId;
     }
 
+    /// Chặn xoá / đổi KTV khi lịch đang có KTV kiểm tra dở (chờ quản trị viên xác nhận hoặc có phiếu sự cố đang mở).
+    private void assertNotInspectionInProgress(MaintenanceSchedule schedule) {
+        boolean hasOpenPendingReport = schedule.getPendingReportId() != null
+                && reportRepository.findById(schedule.getPendingReportId())
+                        .filter(r -> OPEN_REPORT_STATUSES.contains(r.getStatus()))
+                        .isPresent();
+        boolean awaitingAdminReview = inspectionLogRepository
+                .findFirstByScheduleIdOrderByCreatedAtDesc(schedule.getId())
+                .map(log -> log.getAdminReviewedAt() == null)
+                .orElse(false);
+        if (hasOpenPendingReport || awaitingAdminReview) {
+            throw new BusinessException(
+                    "SCHEDULE_INSPECTION_IN_PROGRESS",
+                    "Lịch bảo trì đang trong quá trình kiểm tra hoặc chờ nghiệm thu, không thể xoá hoặc đổi kỹ thuật viên",
+                    HttpStatus.CONFLICT);
+        }
+    }
+
     /// Phân công hoặc thay đổi KTV phụ trách lịch kiểm tra định kỳ
     @Transactional
     public MaintenanceScheduleResponse assignTechnician(Long id, Long technicianId) {
@@ -2884,6 +3188,7 @@ public class LockerService {
         if (!Boolean.TRUE.equals(schedule.getActive())) {
             throw new BusinessException("SCHEDULE_INACTIVE", "Lịch kiểm tra đã ngưng", HttpStatus.CONFLICT);
         }
+        assertNotInspectionInProgress(schedule);
         if (technicianId != null) {
             requireTechnician(technicianId, scheduleTechnicianRole(schedule));
         }
@@ -2895,7 +3200,7 @@ public class LockerService {
         return toSchedule(saved);
     }
 
-    /// Cập nhật thông tin lịch kiểm tra định kỳ (chu kỳ, ưu tiên, checklist, mô tả, KTV)
+    /// Cập nhật thông tin lịch kiểm tra định kỳ (chu kỳ, ưu tiên, checklist, mô tả, KTV, ngày kết thúc)
     @Transactional
     public MaintenanceScheduleResponse updateSchedule(Long id, MaintenanceScheduleRequest request) {
         MaintenanceSchedule schedule = scheduleRepository
@@ -2912,6 +3217,7 @@ public class LockerService {
         }
         if (request.assignedTechnicianId() != null
                 && !request.assignedTechnicianId().equals(schedule.getAssignedTechnicianId())) {
+            assertNotInspectionInProgress(schedule);
             requireTechnician(request.assignedTechnicianId(), scheduleTechnicianRole(schedule));
             schedule.setAssignedTechnicianId(request.assignedTechnicianId());
             notifyScheduleAssignment(schedule);
@@ -2929,11 +3235,21 @@ public class LockerService {
             schedule.setScheduledTimeSlot(request.scheduledTimeSlot());
         }
         if (request.checklist() != null) {
+            validateChecklist(request.checklist());
             schedule.setChecklist(request.checklist());
         }
         if (request.firstDueDate() != null) {
             schedule.setNextDueAt(request.firstDueDate());
             schedule.setLastDueNotifiedAt(null);
+        }
+        if (request.endDate() != null) {
+            LocalDateTime normalizedEnd = normalizeEndDate(request.endDate());
+            if (schedule.getNextDueAt() != null && normalizedEnd.isBefore(schedule.getNextDueAt())) {
+                throw new BusinessException(
+                        "SCHEDULE_END_DATE_INVALID",
+                        "Ngày kết thúc phải lớn hơn hoặc bằng ngày đến hạn kiểm tra");
+            }
+            schedule.setEndDate(normalizedEnd);
         }
         return toSchedule(scheduleRepository.save(schedule));
     }
@@ -2949,6 +3265,7 @@ public class LockerService {
         if (!Boolean.TRUE.equals(schedule.getActive())) {
             throw new BusinessException("SCHEDULE_INACTIVE", "Lịch kiểm tra đã ngưng", HttpStatus.CONFLICT);
         }
+        assertNotInspectionInProgress(schedule);
         schedule.setActive(false);
         schedule.setDeletedAt(LocalDateTime.now());
         schedule.setDeletedBy(actorUserId);
@@ -3023,10 +3340,28 @@ public class LockerService {
         if (locker == null && drone != null && drone.getLockerId() != null) {
             locker = lockerRepository.findById(drone.getLockerId()).orElse(null);
         }
+        LocalDateTime now = LocalDateTime.now();
+        MaintenanceInspectionLog latestLog = s.getId() == null
+                ? null
+                : inspectionLogRepository.findFirstByScheduleIdOrderByCreatedAtDesc(s.getId()).orElse(null);
+        boolean awaitingAdminReview = latestLog != null && latestLog.getAdminReviewedAt() == null;
+        String pendingReportStatus = s.getPendingReportId() == null
+                ? null
+                : reportRepository.findById(s.getPendingReportId())
+                        .map(LockerReport::getStatus)
+                        .orElse(null);
+        boolean hasOpenPendingReport = pendingReportStatus != null && OPEN_REPORT_STATUSES.contains(pendingReportStatus);
+        boolean ended = (!Boolean.TRUE.equals(s.getActive()) && !awaitingAdminReview)
+                || (s.getEndDate() != null && now.isAfter(s.getEndDate()) && !awaitingAdminReview && !hasOpenPendingReport);
         boolean due =
-                Boolean.TRUE.equals(s.getActive())
+                !ended
+                        && Boolean.TRUE.equals(s.getActive())
                         && s.getNextDueAt() != null
-                        && !LocalDateTime.now().isBefore(s.getNextDueAt());
+                        && !now.isBefore(s.getNextDueAt());
+        boolean inspectionInProgress = awaitingAdminReview || hasOpenPendingReport;
+        String lifecycleStatus = ended
+                ? "ENDED"
+                : (due || awaitingAdminReview || hasOpenPendingReport ? "ONGOING" : "UPCOMING");
         String techName = s.getAssignedTechnicianId() == null
                 ? null
                 : technicianNames.computeIfAbsent(s.getAssignedTechnicianId(), this::resolveUserName);
@@ -3056,7 +3391,13 @@ public class LockerService {
                 s.getLastResult(),
                 s.getPendingReportId(),
                 s.getCreatedAt(),
-                s.getUpdatedAt());
+                s.getUpdatedAt(),
+                s.getEndDate(),
+                lifecycleStatus,
+                awaitingAdminReview,
+                latestLog == null ? null : latestLog.getId(),
+                inspectionInProgress,
+                pendingReportStatus);
     }
 
     // ---- Drone fleet (thiết bị bay vật lý, khác ô tủ cellType=DRONE) ----
@@ -3116,8 +3457,10 @@ public class LockerService {
         }
         DroneUnit saved = droneUnitRepository.save(unit);
         appendDroneLog(saved.getId(), "Bảo trì không đạt, chuyển " + previous + " → FAULT: " + reason, actorUserId);
+        String customTitle = buildFailureReportTitle(
+                outcome.failedItems(), saved.getCode(), "Drone " + saved.getCode() + " lỗi");
         return openDroneReport(
-                saved, DroneStatus.FAULT, reason, actorUserId, assigneeId != null, assigneeId, scheduleId);
+                saved, DroneStatus.FAULT, reason, actorUserId, assigneeId != null, assigneeId, scheduleId, customTitle);
     }
 
     @Transactional
@@ -3690,6 +4033,12 @@ public class LockerService {
     private LockerReport openDroneReport(
             DroneUnit unit, String targetStatus, String reason, Long actorUserId,
             boolean selfAssign, Long assigneeId, Long scheduleId) {
+        return openDroneReport(unit, targetStatus, reason, actorUserId, selfAssign, assigneeId, scheduleId, null);
+    }
+
+    private LockerReport openDroneReport(
+            DroneUnit unit, String targetStatus, String reason, Long actorUserId,
+            boolean selfAssign, Long assigneeId, Long scheduleId, String customTitle) {
         Optional<LockerReport> existing =
                 reportRepository.findFirstByDroneUnitIdAndStatusInOrderByCreatedAtDesc(unit.getId(), OPEN_REPORT_STATUSES);
         if (existing.isPresent()) {
@@ -3712,7 +4061,9 @@ public class LockerService {
             report.setTicketType(TICKET_TYPE_DRONE_MAINTENANCE);
         }
         report.setUserId(actorUserId == null ? 0L : actorUserId);
-        report.setTitle(maintenance ? "Bảo trì Drone " + unit.getCode() : "Drone " + unit.getCode() + " lỗi");
+        report.setTitle(StringUtils.hasText(customTitle)
+                ? customTitle
+                : (maintenance ? "Bảo trì Drone " + unit.getCode() : "Drone " + unit.getCode() + " lỗi"));
         report.setDescription(StringUtils.hasText(reason)
                 ? reason
                 : (maintenance ? "Đưa drone vào bảo trì" : "Drone reported faulty"));
