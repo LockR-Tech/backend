@@ -2443,6 +2443,7 @@ public class LockerService {
                     "Ngày kết thúc phải lớn hơn hoặc bằng ngày bắt đầu kiểm tra");
         }
         validateIntervalWithinRange(dueAt, normalizedEnd, intervalDays);
+        schedule.setStartDate(dueAt);
         schedule.setNextDueAt(dueAt);
         schedule.setEndDate(normalizedEnd);
         schedule.setActive(true);
@@ -3047,6 +3048,9 @@ public class LockerService {
             if (schedule.getPendingReportId() != null) {
                 continue;
             }
+            if (schedule.getEndDate() != null && now.isAfter(schedule.getEndDate())) {
+                continue;
+            }
             if (scheduleRepository.markDueNotified(schedule.getId(), now) == 0) {
                 continue;
             }
@@ -3255,18 +3259,22 @@ public class LockerService {
         }
         if (request.firstDueDate() != null) {
             schedule.setNextDueAt(request.firstDueDate());
+            if (schedule.getStartDate() == null || schedule.getLastDoneAt() == null) {
+                schedule.setStartDate(request.firstDueDate());
+            }
             schedule.setLastDueNotifiedAt(null);
         }
+        LocalDateTime effectiveStart = schedule.getStartDate() != null ? schedule.getStartDate() : schedule.getNextDueAt();
         if (request.endDate() != null) {
             LocalDateTime normalizedEnd = normalizeEndDate(request.endDate());
-            if (schedule.getNextDueAt() != null && normalizedEnd.isBefore(schedule.getNextDueAt())) {
+            if (effectiveStart != null && normalizedEnd.isBefore(effectiveStart)) {
                 throw new BusinessException(
                         "SCHEDULE_END_DATE_INVALID",
-                        "Ngày kết thúc phải lớn hơn hoặc bằng ngày đến hạn kiểm tra");
+                        "Ngày kết thúc phải lớn hơn hoặc bằng ngày bắt đầu kiểm tra");
             }
             schedule.setEndDate(normalizedEnd);
         }
-        validateIntervalWithinRange(schedule.getNextDueAt(), schedule.getEndDate(), schedule.getIntervalDays());
+        validateIntervalWithinRange(effectiveStart, schedule.getEndDate(), schedule.getIntervalDays());
         return toSchedule(scheduleRepository.save(schedule));
     }
 
@@ -3357,6 +3365,22 @@ public class LockerService {
             locker = lockerRepository.findById(drone.getLockerId()).orElse(null);
         }
         LocalDateTime now = LocalDateTime.now();
+        java.time.ZoneId vnZone = java.time.ZoneId.of("Asia/Ho_Chi_Minh");
+        java.time.LocalDate todayVn = java.time.LocalDate.now(vnZone);
+        LocalDateTime effectiveStart = s.getStartDate() != null
+                ? s.getStartDate()
+                : (s.getLastDoneAt() != null
+                        ? (s.getCreatedAt() != null && s.getCreatedAt().isBefore(s.getLastDoneAt())
+                                ? s.getCreatedAt()
+                                : s.getLastDoneAt())
+                        : s.getNextDueAt());
+        java.time.LocalDate startDayVn = effectiveStart == null
+                ? null
+                : effectiveStart.atZone(java.time.ZoneId.systemDefault()).withZoneSameInstant(vnZone).toLocalDate();
+        java.time.LocalDate endDayVn = s.getEndDate() == null
+                ? null
+                : s.getEndDate().atZone(java.time.ZoneId.systemDefault()).withZoneSameInstant(vnZone).toLocalDate();
+
         MaintenanceInspectionLog latestLog = s.getId() == null
                 ? null
                 : inspectionLogRepository.findFirstByScheduleIdOrderByCreatedAtDesc(s.getId()).orElse(null);
@@ -3367,17 +3391,25 @@ public class LockerService {
                         .map(LockerReport::getStatus)
                         .orElse(null);
         boolean hasOpenPendingReport = pendingReportStatus != null && OPEN_REPORT_STATUSES.contains(pendingReportStatus);
+
+        // Trạng thái vòng đời lịch hoàn toàn dựa trên [startDate, endDate] so với ngày hôm nay:
+        // - ENDED (Đã kết thúc): lịch đã ngưng hoặc đã qua ngày kết thúc (không lặp thêm lần nào nữa).
+        // - UPCOMING (Chưa bắt đầu): hôm nay < ngày bắt đầu hiệu lực.
+        // - ONGOING (Đang hiệu lực): ngày bắt đầu <= hôm nay <= ngày kết thúc.
+        boolean pastEndDate = endDayVn != null && todayVn.isAfter(endDayVn);
         boolean ended = (!Boolean.TRUE.equals(s.getActive()) && !awaitingAdminReview)
-                || (s.getEndDate() != null && now.isAfter(s.getEndDate()) && !awaitingAdminReview && !hasOpenPendingReport);
+                || (pastEndDate && !awaitingAdminReview && !hasOpenPendingReport);
+        boolean notStartedYet = !ended && startDayVn != null && todayVn.isBefore(startDayVn);
+        String lifecycleStatus = ended ? "ENDED" : (notStartedYet ? "UPCOMING" : "ONGOING");
+
         boolean due =
                 !ended
+                        && !notStartedYet
                         && Boolean.TRUE.equals(s.getActive())
                         && s.getNextDueAt() != null
-                        && !now.isBefore(s.getNextDueAt());
+                        && !now.isBefore(s.getNextDueAt())
+                        && (s.getEndDate() == null || !s.getNextDueAt().isAfter(s.getEndDate()));
         boolean inspectionInProgress = awaitingAdminReview || hasOpenPendingReport;
-        String lifecycleStatus = ended
-                ? "ENDED"
-                : (due || awaitingAdminReview || hasOpenPendingReport ? "ONGOING" : "UPCOMING");
         String techName = s.getAssignedTechnicianId() == null
                 ? null
                 : technicianNames.computeIfAbsent(s.getAssignedTechnicianId(), this::resolveUserName);
@@ -3413,7 +3445,8 @@ public class LockerService {
                 awaitingAdminReview,
                 latestLog == null ? null : latestLog.getId(),
                 inspectionInProgress,
-                pendingReportStatus);
+                pendingReportStatus,
+                effectiveStart);
     }
 
     // ---- Drone fleet (thiết bị bay vật lý, khác ô tủ cellType=DRONE) ----
