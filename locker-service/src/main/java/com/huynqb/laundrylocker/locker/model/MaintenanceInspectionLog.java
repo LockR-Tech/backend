@@ -48,6 +48,27 @@ public class MaintenanceInspectionLog {
     @Column(name = "created_report_id")
     private Long createdReportId;
 
+    @Column(name = "admin_reviewer_id")
+    private Long adminReviewerId;
+
+    @Column(name = "admin_reviewer_name")
+    private String adminReviewerName;
+
+    @Column(name = "admin_status", length = 50)
+    private String adminStatus;
+
+    @Column(name = "admin_note", length = 2000)
+    private String adminNote;
+
+    @Column(name = "admin_photo_urls", columnDefinition = "TEXT")
+    private String adminPhotoUrls;
+
+    @Column(name = "admin_checklist_results", columnDefinition = "TEXT")
+    private String adminChecklistResults;
+
+    @Column(name = "admin_reviewed_at")
+    private LocalDateTime adminReviewedAt;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private LocalDateTime createdAt;
 
