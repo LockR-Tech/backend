@@ -13,6 +13,9 @@ public interface MaintenanceScheduleRepository extends JpaRepository<Maintenance
 
     List<MaintenanceSchedule> findByActiveTrueOrderByNextDueAtAsc();
 
+    /// Toàn bộ lịch chưa bị xoá mềm (bao gồm cả lịch đã kết thúc tự nhiên).
+    List<MaintenanceSchedule> findByDeletedAtIsNullOrderByNextDueAtAsc();
+
     List<MaintenanceSchedule> findByPendingReportId(Long pendingReportId);
 
     /** Lịch Drone vừa được tạo nhưng chưa có biên bản nghiệm thu lần đầu. */
