@@ -114,8 +114,11 @@ public class ActionAuditListener {
                     .change(before.get("assignedTechnicianId"), after.get("assignedTechnicianId")));
         }
         if (changed(before, after, "landingPadStatus")) {
+            String note = locker.getAuditNote();
+            locker.setAuditNote(null);
             entries.add(lockerEntry("LANDING_PAD_STATUS_CHANGED", locker)
-                    .change(before.get("landingPadStatus"), after.get("landingPadStatus")));
+                    .change(before.get("landingPadStatus"), after.get("landingPadStatus"))
+                    .note(note));
         }
         if (changed(before, after, "landingPad")) {
             entries.add(lockerEntry(
@@ -159,8 +162,8 @@ public class ActionAuditListener {
                 } else {
                     action = "BOX_STATUS_CHANGED";
                 }
-                entries.add(boxEntry(action, box).change(from, to)
-                        .note("FAULT".equals(to) ? box.getFaultReason() : null));
+                String note = ("FAULT".equals(to) || "OUT_OF_SERVICE".equals(to)) ? box.getFaultReason() : null;
+                entries.add(boxEntry(action, box).change(from, to).note(note));
             }
         }
         if (changed(before, after, "active")) {

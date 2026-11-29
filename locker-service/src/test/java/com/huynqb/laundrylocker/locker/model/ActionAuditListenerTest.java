@@ -87,9 +87,24 @@ class ActionAuditListenerTest {
         assertEquals("#3", fault.getFirst().targetLabel());
 
         before = box.auditFields();
+        box.setStatus("OUT_OF_SERVICE");
+        box.setFaultReason("Hư chốt cửa");
+        List<ActionLog.Entry> outOfService = ActionAuditListener.boxChanges(box, before, box.auditFields());
+        assertEquals("BOX_OUT_OF_SERVICE", outOfService.getFirst().action());
+        assertEquals("Hư chốt cửa", outOfService.getFirst().note());
+
+        before = box.auditFields();
         box.setStatus("AVAILABLE");
         assertEquals("BOX_BACK_IN_SERVICE",
                 ActionAuditListener.boxChanges(box, before, box.auditFields()).getFirst().action());
+
+        LockerUnit locker = locker();
+        Map<String, String> lockerBefore = locker.auditFields();
+        locker.setLandingPadStatus("DISABLED");
+        locker.setAuditNote("Gió lớn");
+        List<ActionLog.Entry> padEntries = ActionAuditListener.lockerChanges(locker, lockerBefore, locker.auditFields());
+        assertEquals("LANDING_PAD_STATUS_CHANGED", padEntries.getFirst().action());
+        assertEquals("Gió lớn", padEntries.getFirst().note());
     }
 
     @Test

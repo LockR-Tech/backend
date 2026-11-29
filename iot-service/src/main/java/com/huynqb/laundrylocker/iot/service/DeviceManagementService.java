@@ -1,6 +1,8 @@
 package com.huynqb.laundrylocker.iot.service;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.huynqb.laundrylocker.common.audit.ActionLog;
+import com.huynqb.laundrylocker.common.audit.RequestActor;
 import com.huynqb.laundrylocker.common.dto.ApiResponse;
 import com.huynqb.laundrylocker.common.exception.BusinessException;
 import com.huynqb.laundrylocker.common.exception.NotFoundException;
@@ -16,6 +18,8 @@ import com.huynqb.laundrylocker.iot.repository.DeviceStatusRepository;
 import com.huynqb.laundrylocker.iot.settings.IotRules;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
@@ -53,6 +57,21 @@ public class DeviceManagementService {
     private final LockerClient lockerClient;
     /// Thời gian chờ tủ phản hồi lệnh — dùng chung với lệnh mở ô (`app.iot.unlock-wait-seconds`).
     private final IotRules rules;
+
+    @Autowired(required = false)
+    private ObjectProvider<ActionLog> actionLog;
+
+    private void recordAction(ActionLog.Entry entry, Long actorUserId, String rolesHeader) {
+        ActionLog logger = actionLog == null ? null : actionLog.getIfAvailable();
+        if (logger == null || entry == null) {
+            return;
+        }
+        RequestActor actor = RequestActor.current();
+        if (actor == null && (actorUserId != null || StringUtils.hasText(rolesHeader))) {
+            actor = new RequestActor(actorUserId, StringUtils.hasText(rolesHeader) ? rolesHeader.trim() : null);
+        }
+        logger.record(entry, actor);
+    }
 
     // ─── Đọc ───
 
@@ -108,8 +127,12 @@ public class DeviceManagementService {
         }
         ScopedDevice scoped = findInScope(id, viewerId, rolesHeader);
         DeviceStatus device = scoped.device();
+        String previousStatus = device.getStatus();
         device.setStatus(target);
         DeviceStatus saved = deviceStatusRepository.save(device);
+        recordAction(ActionLog.Entry.of("DEVICE_STATUS_CHANGED", "DEVICE", saved.getId(), saved.getDeviceId())
+                .locker(saved.getLockerId())
+                .change(previousStatus, target), viewerId, rolesHeader);
         return toResponse(saved, scoped.locker());
     }
 
@@ -159,6 +182,10 @@ public class DeviceManagementService {
         }
         audit(lockerId, actorUserId, "RESTART_" + status,
                 "Khởi động lại bộ điều khiển " + device.getDeviceId() + ": " + message);
+        recordAction(ActionLog.Entry.of("DEVICE_RESTARTED", "DEVICE", device.getId(), device.getDeviceId())
+                .locker(lockerId)
+                .change(null, status)
+                .note(message), actorUserId, rolesHeader);
 
         Map<String, Object> response = new LinkedHashMap<>();
         response.put("accepted", "ACCEPTED".equals(status));

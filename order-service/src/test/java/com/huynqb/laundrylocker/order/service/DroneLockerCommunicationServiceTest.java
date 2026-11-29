@@ -2,11 +2,13 @@ package com.huynqb.laundrylocker.order.service;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.huynqb.laundrylocker.common.dto.ApiResponse;
+import com.huynqb.laundrylocker.common.exception.BusinessException;
 import com.huynqb.laundrylocker.order.client.LockerClient;
 import com.huynqb.laundrylocker.order.client.LockerDroneClient;
 import com.huynqb.laundrylocker.order.client.NotificationClient;
 import com.huynqb.laundrylocker.order.client.UserClient;
 import com.huynqb.laundrylocker.order.dto.BoxCellDto;
+import com.huynqb.laundrylocker.order.dto.DroneTelemetryFrame;
 import com.huynqb.laundrylocker.order.dto.GuestNotification;
 import com.huynqb.laundrylocker.order.model.DroneDeliverySession;
 import com.huynqb.laundrylocker.order.model.DroneLockerCommLog;
@@ -43,6 +45,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyCollection;
@@ -82,6 +85,7 @@ class DroneLockerCommunicationServiceTest {
     private final List<String> seenMessageIds = new ArrayList<>();
     private LockerOrder order;
     private DroneMission mission;
+    private DroneTelemetryRegistry telemetryRegistry;
     private DroneLockerCommunicationService service;
 
     /// Giao dịch giả: chạy thẳng, lỗi thì để ngoại lệ đi ra như TransactionTemplate thật.
@@ -102,10 +106,11 @@ class DroneLockerCommunicationServiceTest {
 
     @BeforeEach
     void setUp() {
+        telemetryRegistry = new DroneTelemetryRegistry(15);
         DroneMissionProgressService progress = new DroneMissionProgressService(missionRepository, orderRepository,
                 historyRepository, notificationClient, lockerDroneClient, lockerClient, userClient, rules, mailer);
         service = new DroneLockerCommunicationService(commLogRepository, orderRepository, missionRepository, progress,
-                lockerDroneClient, rules, new ObjectMapper(), sessionRepository, DIRECT);
+                lockerDroneClient, rules, new ObjectMapper(), sessionRepository, DIRECT, telemetryRegistry);
         ReflectionTestUtils.setField(service, "secret", SECRET);
 
         order = new LockerOrder();
@@ -413,7 +418,7 @@ class DroneLockerCommunicationServiceTest {
         DroneMissionProgressService progress = new DroneMissionProgressService(missionRepository, orderRepository,
                 historyRepository, notificationClient, lockerDroneClient, lockerClient, userClient, shortWait, mailer);
         service = new DroneLockerCommunicationService(commLogRepository, orderRepository, missionRepository, progress,
-                lockerDroneClient, shortWait, new ObjectMapper(), sessionRepository, DIRECT);
+                lockerDroneClient, shortWait, new ObjectMapper(), sessionRepository, DIRECT, telemetryRegistry);
         ReflectionTestUtils.setField(service, "secret", SECRET);
         deliverSigned(marker(null, null));
         DroneDeliverySession session = sessions.values().iterator().next();
@@ -523,7 +528,8 @@ class DroneLockerCommunicationServiceTest {
         DroneMissionProgressService progress = new DroneMissionProgressService(missionRepository, orderRepository,
                 historyRepository, notificationClient, lockerDroneClient, lockerClient, userClient, demoRules, mailer);
         DroneLockerCommunicationService demo = new DroneLockerCommunicationService(commLogRepository, orderRepository,
-                missionRepository, progress, lockerDroneClient, demoRules, new ObjectMapper(), sessionRepository, DIRECT);
+                missionRepository, progress, lockerDroneClient, demoRules, new ObjectMapper(), sessionRepository, DIRECT,
+                telemetryRegistry);
         ReflectionTestUtils.setField(demo, "secret", SECRET);
         return demo;
     }
@@ -1186,6 +1192,90 @@ class DroneLockerCommunicationServiceTest {
         assertEquals("cmd-open", open.get("commandId").asText());
 
         assertTrue(service.lidCommandPayload(BOX, "CLOSE", "cmd-close").get("lid").asBoolean());
+    }
+
+    @Test
+    void adminServoTestPublishesSignedCommandLogsPendingAndResolvesOnResult() throws Exception {
+        mission.setStatus("COMPLETED");
+        MqttClient mqtt = connectedMqtt();
+        List<DroneLockerCommLog> savedLogs = new ArrayList<>();
+        lenient().when(commLogRepository.save(any(DroneLockerCommLog.class))).thenAnswer(call -> {
+            DroneLockerCommLog l = call.getArgument(0);
+            if ("INBOUND".equals(l.getDirection()) && l.getMessageId() != null) {
+                seenMessageIds.add(l.getMessageId());
+            }
+            savedLogs.add(l);
+            return l;
+        });
+
+        var result = service.triggerServoTest(DRONE, 2.0);
+        assertEquals(DRONE, result.droneId());
+        assertNotNull(result.commandId());
+
+        ArgumentCaptor<MqttMessage> msgCaptor = ArgumentCaptor.forClass(MqttMessage.class);
+        verify(mqtt).publish(eq(DroneLockerCommunicationService.DRONE_COMMANDS_TOPIC), msgCaptor.capture());
+        String publishedBody = new String(msgCaptor.getValue().getPayload());
+        var parsed = new ObjectMapper().readTree(publishedBody);
+        assertEquals("SERVO_TEST", parsed.get("eventType").asText());
+        assertEquals(result.commandId(), parsed.get("commandId").asText());
+        assertEquals(2.0, parsed.get("holdSeconds").asDouble());
+
+        String sig = msgCaptor.getValue().getProperties().getUserProperties().stream()
+                .filter(p -> DroneLockerCommunicationService.SIGNATURE_PROPERTY.equals(p.getKey()))
+                .map(org.eclipse.paho.mqttv5.common.packet.UserProperty::getValue)
+                .findFirst()
+                .orElse(null);
+        assertTrue(DroneTelemetrySigner.verify(SECRET, DRONE,
+                DroneLockerCommunicationService.DRONE_COMMANDS_TOPIC, publishedBody, sig));
+
+        assertTrue(savedLogs.stream().anyMatch(l ->
+                "SERVO_TEST_REQUESTED".equals(l.getEventType()) && "PENDING".equals(l.getProcessingStatus())));
+
+        String completedEvent = event("SERVO_TEST_COMPLETED", Map.of(
+                "commandId", result.commandId(),
+                "sessionId", result.sessionId(),
+                "servoOpenAngle", 180,
+                "servoHoldSeconds", 2,
+                "releaseAttempts", 1,
+                "releaseDurationSeconds", 3.6,
+                "servoGpioPin", 18,
+                "gpioBackend", "lgpio"
+        ), OffsetDateTime.now());
+        deliverSigned(completedEvent);
+
+        verify(commLogRepository).resolvePendingByMessageId(result.commandId(), "SUCCESS");
+        assertTrue(savedLogs.stream().anyMatch(l ->
+                "SERVO_TEST_COMPLETED".equals(l.getEventType())
+                        && "SUCCESS".equals(l.getProcessingStatus())
+                        && l.getErrorMessage().contains("180°")));
+    }
+
+    @Test
+    void adminServoTestRejectsWhenDroneInFlightOrAirborneOrDisconnected() {
+        BusinessException inFlight = assertThrows(BusinessException.class,
+                () -> service.triggerServoTest(DRONE, null));
+        assertEquals("DRONE_IN_FLIGHT", inFlight.getCode());
+
+        mission.setStatus("COMPLETED");
+        telemetryRegistry.accept(DRONE, new DroneTelemetryFrame(
+                1, DRONE, 1L, java.time.Instant.now().toString(),
+                new DroneTelemetryFrame.Link("connected", 100L),
+                null, null, null, null, null,
+                new DroneTelemetryFrame.Landed("IN_AIR", 100L, false)
+        ), System.currentTimeMillis());
+        BusinessException airborne = assertThrows(BusinessException.class,
+                () -> service.triggerServoTest(DRONE, null));
+        assertEquals("DRONE_AIRBORNE", airborne.getCode());
+
+        telemetryRegistry.accept(DRONE, new DroneTelemetryFrame(
+                1, DRONE, 2L, java.time.Instant.now().toString(),
+                new DroneTelemetryFrame.Link("connected", 100L),
+                null, null, null, null, null,
+                new DroneTelemetryFrame.Landed("ON_GROUND", 100L, false)
+        ), System.currentTimeMillis());
+        BusinessException disconnected = assertThrows(BusinessException.class,
+                () -> service.triggerServoTest(DRONE, null));
+        assertEquals("MQTT_NOT_CONNECTED", disconnected.getCode());
     }
 
     private void deliverSigned(String body) {

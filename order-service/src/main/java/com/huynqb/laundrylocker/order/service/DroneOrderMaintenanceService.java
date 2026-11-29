@@ -1,5 +1,6 @@
 package com.huynqb.laundrylocker.order.service;
 
+import com.huynqb.laundrylocker.common.audit.ActionLog;
 import com.huynqb.laundrylocker.common.dto.ApiResponse;
 import com.huynqb.laundrylocker.common.dto.NotificationRequest;
 import com.huynqb.laundrylocker.common.exception.BusinessException;
@@ -22,6 +23,8 @@ import com.huynqb.laundrylocker.order.repository.LockerOrderRepository;
 import com.huynqb.laundrylocker.order.repository.OrderStatusHistoryRepository;
 import com.huynqb.laundrylocker.order.settings.OrderRules;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
@@ -50,6 +53,9 @@ public class DroneOrderMaintenanceService {
     private final DroneWeatherService weatherService;
     /// Trạm đang dừng bay + lịch sử chặn bay.
     private final DroneFlightControl flightControl;
+
+    @Autowired(required = false)
+    private ObjectProvider<ActionLog> actionLog;
 
     private static final java.security.SecureRandom SEAL_RANDOM = new java.security.SecureRandom();
     private static final java.time.ZoneId FLIGHT_ZONE = java.time.ZoneId.of("Asia/Ho_Chi_Minh");
@@ -123,6 +129,8 @@ public class DroneOrderMaintenanceService {
             orderRepository.save(order);
             addJourneyEvent(order.getId(), previousStage, "ACCEPTED", userId,
                     "Kỹ thuật viên đã mang kiện tới tủ bay và nạp trực tiếp lên drone " + reservedDrone.code());
+            OrderActionAudit.recordOrder(
+                    actionLog, "DRONE_MISSION_ACCEPTED", order, previousStage, "ACCEPTED", reservedDrone.code(), userId);
             notifyDeliveryStageQuietly(order, "accepted", "10 phút");
             return toResponse(order, mission, reservedDrone);
         } catch (RuntimeException failure) {
@@ -186,6 +194,14 @@ public class DroneOrderMaintenanceService {
                                 ? ""
                                 : ". Nặng hơn khai báo " + order.getParcelWeightGrams() + " g — thu thêm "
                                         + surcharge.toBigInteger() + " đ trước khi phóng"));
+        OrderActionAudit.recordOrder(
+                actionLog,
+                "DRONE_LOADING_CONFIRMED",
+                order,
+                "AWAITING_LOADING",
+                "READY_TO_LAUNCH",
+                request.payloadWeightGrams() + "g · seal " + sealCode,
+                userId);
         notifyDeliveryStageQuietly(order, "loading_confirmed", "10 phút");
         if (surcharge != null) {
             notifyWeightSurchargeQuietly(order, request.payloadWeightGrams(), surcharge);
@@ -247,6 +263,8 @@ public class DroneOrderMaintenanceService {
         orderRepository.save(order);
         addJourneyEvent(order.getId(), "ACCEPTED", "LAUNCHING", userId,
                 "Đã phát lệnh khởi phóng drone " + updatedDrone.code());
+        OrderActionAudit.recordOrder(
+                actionLog, "DRONE_LAUNCHED", order, "READY_TO_LAUNCH", "LAUNCHING", updatedDrone.code(), userId);
         // Drone đã cất cánh: người gửi biết đơn đang tới ai, người nhận biết có đơn từ ai.
         String mailed = mailer.launched(order, mission).describe(order);
         addJourneyEvent(order.getId(), "LAUNCHING", "LAUNCHING", null,
@@ -366,6 +384,14 @@ public class DroneOrderMaintenanceService {
 
         // Giữ hồ sơ nhiệm vụ (cân nặng, niêm phong, người nạp) để đối chứng sau khi huỷ.
         closeMission(mission, "CANCELED", userId, request.reasonCode(), note);
+        OrderActionAudit.recordOrder(
+                actionLog,
+                "DRONE_MISSION_CANCELED",
+                order,
+                oldStatus,
+                "CANCELED",
+                cancelReasonLabel(request.reasonCode()) + (note == null ? "" : " · " + note),
+                userId);
 
         try {
             notificationClient.requestNotification(
@@ -526,6 +552,8 @@ public class DroneOrderMaintenanceService {
         missionRepository.save(mission);
         addJourneyEvent(order.getId(), "ACCEPTED", "ACCEPTED", userId,
                 "Đổi drone " + previousCode + " → " + reserved.code() + "; cần nạp và kiểm lại kiện");
+        OrderActionAudit.recordOrder(
+                actionLog, "DRONE_CHANGED", order, previousCode, reserved.code(), null, userId);
         return toResponse(order, mission, reserved);
     }
 

@@ -6,6 +6,8 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.huynqb.laundrylocker.common.exception.BusinessException;
 import com.huynqb.laundrylocker.order.client.LockerDroneClient;
 import com.huynqb.laundrylocker.order.dto.BoxCellDto;
+import com.huynqb.laundrylocker.order.dto.DroneTelemetryFrame;
+import org.springframework.http.HttpStatus;
 import com.huynqb.laundrylocker.order.model.DroneDeliverySession;
 import com.huynqb.laundrylocker.order.model.DroneLockerCommLog;
 import com.huynqb.laundrylocker.order.model.DroneMission;
@@ -78,6 +80,7 @@ public class DroneLockerCommunicationService {
     private final ObjectMapper objectMapper;
     private final DroneDeliverySessionRepository sessionRepository;
     private final PlatformTransactionManager transactionManager;
+    private final DroneTelemetryRegistry telemetryRegistry;
 
     @Value("${app.drone.telemetry.broker-url:tcp://broker.hivemq.com:1883}")
     private String brokerUrl;
@@ -388,6 +391,12 @@ public class DroneLockerCommunicationService {
         } else if ("PARCEL_RELEASE_FAILED".equalsIgnoreCase(eventType)) {
             processParcelReleaseFailed(inLog, droneId, sessionId, text(data, "errorCode"), text(data, "errorMessage"),
                     releaseSummary(data));
+        } else if ("SERVO_TEST_COMPLETED".equalsIgnoreCase(eventType)) {
+            processServoTestResult(inLog, droneId, true, text(data, "commandId"), sessionId,
+                    null, null, releaseSummary(data));
+        } else if ("SERVO_TEST_FAILED".equalsIgnoreCase(eventType)) {
+            processServoTestResult(inLog, droneId, false, text(data, "commandId"), sessionId,
+                    text(data, "errorCode"), text(data, "errorMessage"), releaseSummary(data));
         } else if ("SAFETY_ABORT".equalsIgnoreCase(eventType)) {
             processSafetyAbort(inLog, droneId);
         } else if ("TARGET_REQUEST".equalsIgnoreCase(eventType)) {
@@ -1722,21 +1731,29 @@ public class DroneLockerCommunicationService {
             return;
         }
         try {
-            String body = commandPayload(eventType, sessionId, correlationId, orderId, droneId, lockerId,
-                    compartmentId, errorCode, errorMessage, extra);
-            MqttMessage msg = new MqttMessage(body.getBytes(StandardCharsets.UTF_8));
-            msg.setQos(1);
-            String signature = signCommand(droneId, body);
-            if (signature != null) {
-                MqttProperties properties = new MqttProperties();
-                properties.setUserProperties(List.of(new UserProperty(SIGNATURE_PROPERTY, signature)));
-                msg.setProperties(properties);
-            }
-            mqttClient.publish(DRONE_COMMANDS_TOPIC, msg);
-            log.info("[COMM] Published command [{}] to {}: {}", eventType, DRONE_COMMANDS_TOPIC, body);
+            publishSignedCommand(eventType, sessionId, correlationId, orderId, droneId,
+                    lockerId, compartmentId, errorCode, errorMessage, extra);
         } catch (Exception ex) {
             log.error("[COMM] Failed to publish command {}: {}", eventType, ex.getMessage());
         }
+    }
+
+    private String publishSignedCommand(String eventType, String sessionId, String correlationId, Long orderId,
+                                        String droneId, Long lockerId, Long compartmentId, String errorCode,
+                                        String errorMessage, Map<String, Object> extra) throws MqttException {
+        String body = commandPayload(eventType, sessionId, correlationId, orderId, droneId, lockerId,
+                compartmentId, errorCode, errorMessage, extra);
+        MqttMessage msg = new MqttMessage(body.getBytes(StandardCharsets.UTF_8));
+        msg.setQos(1);
+        String signature = signCommand(droneId, body);
+        if (signature != null) {
+            MqttProperties properties = new MqttProperties();
+            properties.setUserProperties(List.of(new UserProperty(SIGNATURE_PROPERTY, signature)));
+            msg.setProperties(properties);
+        }
+        mqttClient.publish(DRONE_COMMANDS_TOPIC, msg);
+        log.info("[COMM] Published command [{}] to {}: {}", eventType, DRONE_COMMANDS_TOPIC, body);
+        return body;
     }
 
     String commandPayload(String eventType, String sessionId, String correlationId, Long orderId, String droneId,
@@ -1918,6 +1935,89 @@ public class DroneLockerCommunicationService {
                 .toList();
         return new LidTestStatus(orderRules.droneLidTestEnabled(), lockerId, orderRules.droneLidTestHoldSeconds(),
                 targets, active);
+    }
+
+    public record ServoTestCommandResult(String commandId, String sessionId, String droneId) {
+    }
+
+    /// Admin gửi lệnh xoay thử servo trên Pi drone (mở chốt → giữ → đóng chốt), ghi vào nhật ký giao tiếp.
+    public ServoTestCommandResult triggerServoTest(String rawDroneId, Double holdSeconds) {
+        if (!StringUtils.hasText(rawDroneId)) {
+            throw new BusinessException("DRONE_ID_REQUIRED", "Vui lòng chọn drone cần xoay thử servo");
+        }
+        String droneId = rawDroneId.trim();
+        if (holdSeconds != null && (!Double.isFinite(holdSeconds) || holdSeconds < 0.5 || holdSeconds > 15.0)) {
+            throw new BusinessException("INVALID_HOLD_SECONDS", "Thời gian giữ mở servo phải từ 0.5 đến 15 giây");
+        }
+        if (telemetryRegistry != null && telemetryRegistry.latest(droneId).map(DroneTelemetryFrame::airborne).orElse(false)) {
+            throw new BusinessException("DRONE_AIRBORNE", "Drone " + droneId + " đang bay — không được xoay thử servo");
+        }
+        boolean hasActiveDelivery = sessionRepository
+                .findByStateInOrderByCreatedAtDesc(DroneDeliverySession.ACTIVE_STATES).stream()
+                .anyMatch(session -> droneId.equalsIgnoreCase(session.getDroneId())
+                        && !DroneDeliverySession.MODE_LID_TEST.equals(session.getMode()));
+        if (hasActiveDelivery) {
+            throw new BusinessException("DRONE_BUSY",
+                    "Drone " + droneId + " đang có phiên giao hàng — chờ hoàn tất trước khi xoay thử servo");
+        }
+        if (missionRepository.findFirstByDroneCodeAndStatusInOrderByIdDesc(
+                droneId, DroneMissionProgressService.IN_FLIGHT_STAGES).isPresent()) {
+            throw new BusinessException("DRONE_IN_FLIGHT",
+                    "Drone " + droneId + " đang thực hiện nhiệm vụ bay — không được xoay thử servo");
+        }
+        if (mqttClient == null || !mqttClient.isConnected()) {
+            throw new BusinessException("MQTT_NOT_CONNECTED",
+                    "Máy chủ chưa kết nối MQTT broker — không gửi được lệnh tới drone",
+                    HttpStatus.SERVICE_UNAVAILABLE);
+        }
+
+        String commandId = UUID.randomUUID().toString();
+        String correlationId = UUID.randomUUID().toString();
+        String sessionId = "SERVOTEST-" + droneId + "-" + System.currentTimeMillis();
+        Map<String, Object> extra = new LinkedHashMap<>();
+        extra.put("messageId", commandId);
+        extra.put("commandId", commandId);
+        if (holdSeconds != null) {
+            extra.put("holdSeconds", holdSeconds);
+        }
+
+        String body;
+        try {
+            body = publishSignedCommand("SERVO_TEST", sessionId, correlationId, null, droneId,
+                    null, null, null, null, extra);
+        } catch (MqttException ex) {
+            throw new BusinessException("MQTT_PUBLISH_FAILED",
+                    "Không gửi được lệnh xoay servo tới broker: " + ex.getMessage(),
+                    HttpStatus.BAD_GATEWAY);
+        }
+
+        String msg = holdSeconds != null
+                ? String.format("Admin gửi lệnh xoay thử servo tới drone %s (giữ mở %.1f giây)", droneId, holdSeconds)
+                : String.format("Admin gửi lệnh xoay thử servo tới drone %s", droneId);
+        saveLog(commandId, correlationId, sessionId, null, null, droneId, null, null, null, null,
+                "BACKEND", "DRONE", DRONE_COMMANDS_TOPIC, "SERVO_TEST_REQUESTED", "OUTBOUND", body,
+                "SENT", "PENDING", "PENDING", null, msg, 0, null);
+        log.info("[COMM] SERVO TEST requested: drone={} commandId={} sessionId={}", droneId, commandId, sessionId);
+        return new ServoTestCommandResult(commandId, sessionId, droneId);
+    }
+
+    void processServoTestResult(DroneLockerCommLog inLog, String droneId, boolean success, String commandId,
+                                String eventSessionId, String errorCode, String errorMessage, String releaseSummary) {
+        if (StringUtils.hasText(eventSessionId)) {
+            inLog.setSessionId(eventSessionId);
+        }
+        String detail = StringUtils.hasText(releaseSummary) ? " (" + releaseSummary + ")" : "";
+        if (success) {
+            finish(inLog, "SUCCESS", null, "Drone báo đã xoay thử servo xong" + detail);
+        } else {
+            String code = StringUtils.hasText(errorCode) ? errorCode : "SERVO_ERROR";
+            String detailErr = code + ": " + (StringUtils.hasText(errorMessage) ? errorMessage : "servo không phản hồi") + detail;
+            if (detailErr.length() > 400) {
+                detailErr = detailErr.substring(0, 400);
+            }
+            finish(inLog, "FAILED", code, "Drone báo xoay thử servo thất bại — " + detailErr);
+        }
+        resolvePendingLogs(commandId, success);
     }
 
     private static Integer intOrNull(JsonNode node, String field) {

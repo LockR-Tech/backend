@@ -1,5 +1,6 @@
 package com.huynqb.laundrylocker.order.service;
 
+import com.huynqb.laundrylocker.common.audit.ActionLog;
 import com.huynqb.laundrylocker.common.dto.NotificationRequest;
 import com.huynqb.laundrylocker.common.exception.BusinessException;
 import com.huynqb.laundrylocker.common.exception.NotFoundException;
@@ -20,6 +21,8 @@ import com.huynqb.laundrylocker.order.repository.LockerOrderRepository;
 import com.huynqb.laundrylocker.order.repository.OrderStatusHistoryRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
@@ -68,6 +71,9 @@ public class DroneDeliveryFailureService {
     private final DroneDeliveryMailer mailer;
     /// Trả lượt mã giảm giá + hoàn điểm thưởng khi đơn đóng.
     private final OrderBenefitService benefits;
+
+    @Autowired(required = false)
+    private ObjectProvider<ActionLog> actionLog;
 
     /**
      * @param reason   mã trong {@link DroneFailureReasons}
@@ -150,6 +156,14 @@ public class DroneDeliveryFailureService {
                         + (ticket == null ? "" : " · phiếu sự cố #" + ticket)
                         + (actor == Actor.SYSTEM ? " · hệ thống tự đóng" : "")
                         + (parcelCollected ? " · kiện chờ trả cho người gửi" : ""));
+        OrderActionAudit.recordOrder(
+                actionLog,
+                "DRONE_DELIVERY_FAILED",
+                order,
+                stage,
+                "FAILED",
+                label + (trimmedNote == null ? "" : " · " + trimmedNote),
+                actorUserId);
 
         notifyParties(order, mission, pickup, actorUserId, label, refundExpected, parcelCollected);
         DroneDeliveryMailer.Outcome mail = mailer.failed(

@@ -2,6 +2,8 @@ package com.huynqb.laundrylocker.order.service;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.huynqb.laundrylocker.common.audit.ActionLog;
+import com.huynqb.laundrylocker.common.audit.RequestActor;
 import com.huynqb.laundrylocker.common.exception.BusinessException;
 import com.huynqb.laundrylocker.common.exception.NotFoundException;
 import com.huynqb.laundrylocker.common.dto.NotificationRequest;
@@ -20,6 +22,8 @@ import com.huynqb.laundrylocker.order.model.*;
 import com.huynqb.laundrylocker.order.repository.*;
 import com.huynqb.laundrylocker.order.settings.OrderRules;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -79,6 +83,26 @@ public class DroneParcelIncidentService {
     private final CloudinaryMediaStorage mediaStorage;
     private final ObjectMapper objectMapper;
     private final OrderRules rules;
+
+    @Autowired(required = false)
+    private ObjectProvider<ActionLog> actionLog;
+
+    private void recordRecoveryAudit(
+            String action, DroneParcelIncident incident, String from, String to, String note, Long actorUserId, String roles) {
+        ActionLog logger = actionLog == null ? null : actionLog.getIfAvailable();
+        if (logger == null) {
+            return;
+        }
+        RequestActor actor = RequestActor.current();
+        if (actor == null && actorUserId != null) {
+            actor = new RequestActor(actorUserId, roles);
+        }
+        logger.record(
+                ActionLog.Entry.of(action, "RECOVERY", incident.getId(), incident.getIncidentCode())
+                        .change(from, to)
+                        .note(note),
+                actor);
+    }
     private final LockerClient lockerClient;
 
     @Value("${app.drone.camera.stream-url-template:}")
@@ -239,6 +263,8 @@ public class DroneParcelIncidentService {
         incident.setStatus("INVESTIGATING");
         incident = incidentRepository.save(incident);
         timeline(incident, "INCIDENT_REPORTED", null, incident.getStatus(), actorUserId, request.reason(), null);
+        recordRecoveryAudit("DROP_INCIDENT_REPORTED", incident, oldMissionStatus, "DROP_REPORTED",
+                request.reason(), actorUserId, roles);
         timeline(incident, "RETURN_REQUEST", null, incident.getReturnFlightStatus(), actorUserId, rtl.detail(), null);
         if (tickets == null) {
             timeline(incident, "RECOVERY_TICKETS_UNAVAILABLE", null, incident.getRecoveryStatus(), null,
@@ -373,6 +399,8 @@ public class DroneParcelIncidentService {
         }
         incidentRepository.save(incident);
         timeline(incident, "RECOVERY_" + action, previous, incident.getRecoveryStatus(), actorUserId, null, null);
+        recordRecoveryAudit("ACCEPT".equals(action) ? "RECOVERY_ACCEPTED" : "RECOVERY_STARTED",
+                incident, previous, incident.getRecoveryStatus(), null, actorUserId, null);
         return toResponse(incident);
     }
 
@@ -413,6 +441,7 @@ public class DroneParcelIncidentService {
         incident.setStatus("AWAITING_ADMIN_REVIEW");
         incidentRepository.save(incident);
         timeline(incident, "RECOVERY_SUBMITTED", "SEARCHING", "SUBMITTED", actorUserId, request.note(), null);
+        recordRecoveryAudit("RECOVERY_SUBMITTED", incident, "SEARCHING", outcome, request.note(), actorUserId, null);
         String code = incident.getIncidentCode();
         Long submittedId = incident.getId();
         String result = "FOUND".equals(outcome) ? "đã tìm thấy kiện"
@@ -655,6 +684,7 @@ public class DroneParcelIncidentService {
         incident.setParcelStatus("RETURNED_TO_HUB");
         incidentRepository.save(incident);
         timeline(incident, "PARCEL_RETURNED_TO_HUB", "VERIFIED", "CLOSED", actorUserId, null, null);
+        recordRecoveryAudit("PARCEL_RETURNED_TO_HUB", incident, "VERIFIED", "CLOSED", null, actorUserId, roles);
         return toResponse(incident);
     }
 

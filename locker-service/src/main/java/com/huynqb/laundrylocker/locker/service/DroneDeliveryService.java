@@ -1,5 +1,7 @@
 package com.huynqb.laundrylocker.locker.service;
 
+import com.huynqb.laundrylocker.common.audit.ActionLog;
+import com.huynqb.laundrylocker.common.audit.RequestActor;
 import com.huynqb.laundrylocker.common.exception.BusinessException;
 import com.huynqb.laundrylocker.locker.dto.DroneDeliveryResponse;
 import com.huynqb.laundrylocker.locker.model.*;
@@ -8,6 +10,8 @@ import com.huynqb.laundrylocker.locker.repository.DroneUnitRepository;
 import com.huynqb.laundrylocker.locker.repository.LockerBoxRepository;
 import com.huynqb.laundrylocker.locker.repository.LockerUnitRepository;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
@@ -25,6 +29,26 @@ public class DroneDeliveryService {
     private final DroneUnitRepository droneUnitRepository;
     private final LockerUnitRepository lockerUnitRepository;
     private final LockerBoxRepository lockerBoxRepository;
+
+    @Autowired(required = false)
+    private ObjectProvider<ActionLog> actionLog;
+
+    private void audit(String action, DroneDeliveryRequest req, String from, String to, String note, Long actorId) {
+        ActionLog logger = actionLog == null ? null : actionLog.getIfAvailable();
+        if (logger == null) {
+            return;
+        }
+        RequestActor actor = RequestActor.current();
+        if (actor == null && actorId != null) {
+            actor = new RequestActor(actorId, null);
+        }
+        logger.record(
+                ActionLog.Entry.of(action, "DRONE_DELIVERY", req.getId(), "DLV-" + req.getId())
+                        .locker(req.getLockerId())
+                        .change(from, to)
+                        .note(note),
+                actor);
+    }
 
     @Transactional
     public DroneDeliveryResponse create(
@@ -94,6 +118,7 @@ public class DroneDeliveryService {
             throw new BusinessException(
                     "DRONE_DELIVERY_STATUS_INVALID", "Only PENDING requests can be dispatched");
         }
+        String dispatchedDroneCode = null;
         if (droneUnitId != null) {
             DroneUnit drone =
                     droneUnitRepository
@@ -109,10 +134,13 @@ public class DroneDeliveryService {
             drone.setStatus(DroneStatus.IN_FLIGHT);
             droneUnitRepository.save(drone);
             request.setDroneUnitId(drone.getId());
+            dispatchedDroneCode = drone.getCode();
         }
         request.setStatus("DISPATCHED");
         request.setDispatchedBy(dispatcherId);
-        return toResponse(requestRepository.save(request));
+        DroneDeliveryRequest saved = requestRepository.save(request);
+        audit("DRONE_DELIVERY_DISPATCHED", saved, "PENDING", "DISPATCHED", dispatchedDroneCode, dispatcherId);
+        return toResponse(saved);
     }
 
     /// Drone đã thả hàng xong: yêu cầu DELIVERED, drone quay về IDLE.
@@ -123,18 +151,21 @@ public class DroneDeliveryService {
             throw new BusinessException(
                     "DRONE_DELIVERY_STATUS_INVALID", "Only DISPATCHED requests can be completed");
         }
+        String completedDroneCode = null;
         if (request.getDroneUnitId() != null) {
-            droneUnitRepository
-                    .findById(request.getDroneUnitId())
-                    .filter(drone -> DroneStatus.IN_FLIGHT.equals(drone.getStatus()))
-                    .ifPresent(
-                            drone -> {
-                                drone.setStatus(DroneStatus.IDLE);
-                                droneUnitRepository.save(drone);
-                            });
+            DroneUnit unit = droneUnitRepository.findById(request.getDroneUnitId()).orElse(null);
+            if (unit != null) {
+                completedDroneCode = unit.getCode();
+                if (DroneStatus.IN_FLIGHT.equals(unit.getStatus())) {
+                    unit.setStatus(DroneStatus.IDLE);
+                    droneUnitRepository.save(unit);
+                }
+            }
         }
         request.setStatus("DELIVERED");
-        return toResponse(requestRepository.save(request));
+        DroneDeliveryRequest saved = requestRepository.save(request);
+        audit("DRONE_DELIVERY_COMPLETED", saved, "DISPATCHED", "DELIVERED", completedDroneCode, null);
+        return toResponse(saved);
     }
 
     private DroneDeliveryRequest find(Long id) {

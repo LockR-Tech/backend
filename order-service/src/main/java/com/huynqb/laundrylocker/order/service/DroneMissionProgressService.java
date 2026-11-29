@@ -1,5 +1,6 @@
 package com.huynqb.laundrylocker.order.service;
 
+import com.huynqb.laundrylocker.common.audit.ActionLog;
 import com.huynqb.laundrylocker.common.dto.NotificationRequest;
 import com.huynqb.laundrylocker.common.exception.BusinessException;
 import com.huynqb.laundrylocker.common.exception.NotFoundException;
@@ -18,6 +19,8 @@ import com.huynqb.laundrylocker.order.repository.LockerOrderRepository;
 import com.huynqb.laundrylocker.order.repository.OrderStatusHistoryRepository;
 import com.huynqb.laundrylocker.order.settings.OrderRules;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -58,6 +61,9 @@ public class DroneMissionProgressService {
     private final UserClient userClient;
     private final OrderRules rules;
     private final DroneDeliveryMailer mailer;
+
+    @Autowired(required = false)
+    private ObjectProvider<ActionLog> actionLog;
 
     /// Chặng kế tiếp của một mission đang bay; null nếu mission không ở chặng bay.
     public static String nextStage(String missionStatus) {
@@ -111,11 +117,14 @@ public class DroneMissionProgressService {
                     "Chặng bay đã đổi sang " + mission.getStatus() + ", vui lòng tải lại trước khi xác nhận.",
                     HttpStatus.CONFLICT);
         }
-        String next = nextStage(mission.getStatus());
+        String previousStage = mission.getStatus();
+        String next = nextStage(previousStage);
         if (next == null) {
             throw new BusinessException("DRONE_MISSION_STATUS_INVALID", "Drone mission is not in flight");
         }
         advance(order, mission, userId, "Điều phối viên xác nhận: " + stageLabel(next));
+        OrderActionAudit.recordOrder(
+                actionLog, "DRONE_STAGE_ADVANCED", order, previousStage, next, mission.getDroneCode(), userId);
         return next;
     }
 
