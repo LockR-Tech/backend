@@ -32,7 +32,19 @@ public record MaintenanceScheduleResponse(
         // Phiếu sinh từ lần kiểm tra KHÔNG ĐẠT; hạn kế tiếp chỉ dời khi phiếu này đóng
         Long pendingReportId,
         LocalDateTime createdAt,
-        LocalDateTime updatedAt) {
+        LocalDateTime updatedAt,
+        // Ngày kết thúc lịch định kỳ
+        LocalDateTime endDate,
+        // Trạng thái vòng đời lịch: UPCOMING (Sắp diễn ra) | ONGOING (Đang diễn ra) | ENDED (Đã kết thúc)
+        String lifecycleStatus,
+        // true khi KTV đã hoàn tất ghi nhận kiểm tra kỳ hiện tại và đang chờ quản trị viên xác nhận
+        Boolean awaitingAdminReview,
+        // ID biên bản kiểm tra gần nhất
+        Long latestLogId,
+        // true khi đang có KTV kiểm tra / chờ nghiệm thu / phiếu sự cố mở -> khóa Xóa & Đổi KTV
+        Boolean inspectionInProgress,
+        // Trạng thái hiện tại của pendingReportId (OPEN / IN_PROGRESS / RESOLVED / REJECTED)
+        String pendingReportStatus) {
 
     public MaintenanceScheduleResponse(
             Long id,
@@ -49,7 +61,8 @@ public record MaintenanceScheduleResponse(
             Boolean due) {
         this(id, lockerId, lockerName, lockerCode, droneUnitId, droneCode, title, intervalDays,
                 lastDoneAt, nextDueAt, active, due, null, null, "NORMAL", null, null, null, null, null, null,
-                List.of(), null, null, null, null);
+                List.of(), null, null, null, null, null, Boolean.TRUE.equals(active) ? (Boolean.TRUE.equals(due) ? "ONGOING" : "UPCOMING") : "ENDED",
+                false, null, false, null);
     }
 
     public MaintenanceScheduleResponse(
@@ -74,7 +87,9 @@ public record MaintenanceScheduleResponse(
             String address) {
         this(id, lockerId, lockerName, lockerCode, droneUnitId, droneCode, title, intervalDays,
                 lastDoneAt, nextDueAt, active, due, assignedTechnicianId, assignedTechnicianName,
-                priority, description, checklist, storeId, address, null, null, List.of(), null, null, null, null);
+                priority, description, checklist, storeId, address, null, null, List.of(), null, null, null, null,
+                null, Boolean.TRUE.equals(active) ? (Boolean.TRUE.equals(due) ? "ONGOING" : "UPCOMING") : "ENDED",
+                false, null, false, null);
     }
 }
 
