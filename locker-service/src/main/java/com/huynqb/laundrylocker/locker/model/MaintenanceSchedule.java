@@ -53,6 +53,10 @@ public class MaintenanceSchedule {
     @Column(name = "last_done_at")
     private LocalDateTime lastDoneAt;
 
+    /// Ngày bắt đầu hiệu lực của kế hoạch kiểm tra định kỳ.
+    @Column(name = "start_date")
+    private LocalDateTime startDate;
+
     @Column(name = "next_due_at", nullable = false)
     private LocalDateTime nextDueAt;
 

@@ -695,6 +695,60 @@ class LockerServiceInspectionTest {
         assertEquals("ENDED", endedPage.content().get(0).lifecycleStatus());
     }
 
+    @Test
+    void lifecycleStatusFollowsStartDateAndEndDateWindowNotNextCycleDue() {
+        // Lịch đã bắt đầu hôm qua, kết thúc sau 30 ngày, kỳ tiếp theo còn 15 ngày nữa -> vẫn ĐANG HIỆU LỰC (ONGOING), due = false
+        MaintenanceSchedule activeBetweenCycles = new MaintenanceSchedule();
+        activeBetweenCycles.setId(104L);
+        activeBetweenCycles.setLockerId(LOCKER_ID);
+        activeBetweenCycles.setTitle("Lịch đang trong khoảng hiệu lực");
+        activeBetweenCycles.setIntervalDays(15);
+        activeBetweenCycles.setStartDate(LocalDateTime.now().minusDays(1));
+        activeBetweenCycles.setNextDueAt(LocalDateTime.now().plusDays(15));
+        activeBetweenCycles.setEndDate(LocalDateTime.now().plusDays(30));
+        activeBetweenCycles.setActive(true);
+
+        // Lịch bắt đầu sau 3 ngày -> CHƯA BẮT ĐẦU (UPCOMING)
+        MaintenanceSchedule notStarted = new MaintenanceSchedule();
+        notStarted.setId(105L);
+        notStarted.setLockerId(LOCKER_ID);
+        notStarted.setTitle("Lịch chưa bắt đầu");
+        notStarted.setIntervalDays(7);
+        notStarted.setStartDate(LocalDateTime.now().plusDays(3));
+        notStarted.setNextDueAt(LocalDateTime.now().plusDays(3));
+        notStarted.setEndDate(LocalDateTime.now().plusDays(30));
+        notStarted.setActive(true);
+
+        // Lịch đã qua ngày kết thúc -> ĐÃ KẾT THÚC (ENDED)
+        MaintenanceSchedule pastEnd = new MaintenanceSchedule();
+        pastEnd.setId(106L);
+        pastEnd.setLockerId(LOCKER_ID);
+        pastEnd.setTitle("Lịch quá ngày kết thúc");
+        pastEnd.setIntervalDays(7);
+        pastEnd.setStartDate(LocalDateTime.now().minusDays(20));
+        pastEnd.setNextDueAt(LocalDateTime.now().minusDays(2));
+        pastEnd.setEndDate(LocalDateTime.now().minusDays(1));
+        pastEnd.setActive(true);
+
+        when(scheduleRepository.findByDeletedAtIsNullOrderByNextDueAtAsc())
+                .thenReturn(List.of(activeBetweenCycles, notStarted, pastEnd));
+
+        var page = service.listSchedulesPaged("LOCKER", "ALL", null, null, 0, 10);
+        assertEquals(1, page.ongoingCount());
+        assertEquals(1, page.upcomingCount());
+        assertEquals(1, page.endedCount());
+
+        var ongoingDto = page.content().stream().filter(s -> s.id().equals(104L)).findFirst().orElseThrow();
+        assertEquals("ONGOING", ongoingDto.lifecycleStatus());
+        assertFalse(Boolean.TRUE.equals(ongoingDto.due()));
+
+        var upcomingDto = page.content().stream().filter(s -> s.id().equals(105L)).findFirst().orElseThrow();
+        assertEquals("UPCOMING", upcomingDto.lifecycleStatus());
+
+        var endedDto = page.content().stream().filter(s -> s.id().equals(106L)).findFirst().orElseThrow();
+        assertEquals("ENDED", endedDto.lifecycleStatus());
+    }
+
     private MaintenanceInspectionLog savedLog() {
         ArgumentCaptor<MaintenanceInspectionLog> log = ArgumentCaptor.forClass(MaintenanceInspectionLog.class);
         verify(inspectionLogRepository, atLeastOnce()).save(log.capture());
