@@ -749,6 +749,42 @@ class LockerServiceInspectionTest {
         assertEquals("ENDED", endedDto.lifecycleStatus());
     }
 
+    @Test
+    void ongoingScheduleWithOldPreviousCycleLogCanBeDeletedAndReassigned() {
+        MaintenanceSchedule activeSchedule = new MaintenanceSchedule();
+        activeSchedule.setId(107L);
+        activeSchedule.setLockerId(LOCKER_ID);
+        activeSchedule.setTitle("Lịch đang hiệu lực không có KTV kiểm tra");
+        activeSchedule.setIntervalDays(10);
+        activeSchedule.setStartDate(LocalDateTime.now().minusDays(45));
+        activeSchedule.setLastDoneAt(LocalDateTime.now().minusDays(45));
+        activeSchedule.setNextDueAt(LocalDateTime.now().minusDays(35));
+        activeSchedule.setEndDate(LocalDateTime.now().plusDays(1));
+        activeSchedule.setAssignedTechnicianId(TECH);
+        activeSchedule.setActive(true);
+
+        // Biên bản cũ từ kỳ trước (trước nextDueAt) dù chưa có adminReviewedAt không được khoá lịch hiện tại
+        MaintenanceInspectionLog oldLog = new MaintenanceInspectionLog();
+        oldLog.setId(901L);
+        oldLog.setScheduleId(107L);
+        oldLog.setStatus("PASSED");
+        oldLog.setCreatedAt(LocalDateTime.now().minusDays(45));
+
+        when(scheduleRepository.findById(107L)).thenReturn(Optional.of(activeSchedule));
+        when(scheduleRepository.findByDeletedAtIsNullOrderByNextDueAtAsc()).thenReturn(List.of(activeSchedule));
+        when(inspectionLogRepository.findFirstByScheduleIdOrderByCreatedAtDesc(107L)).thenReturn(Optional.of(oldLog));
+
+        var page = service.listSchedulesPaged("LOCKER", "ONGOING", null, null, 0, 10);
+        var dto = page.content().get(0);
+        assertEquals("ONGOING", dto.lifecycleStatus());
+        assertFalse(Boolean.TRUE.equals(dto.awaitingAdminReview()));
+        assertFalse(Boolean.TRUE.equals(dto.inspectionInProgress()));
+
+        // Được phép xoá bình thường vì không có KTV nào đang kiểm tra kỳ hiện tại
+        assertDoesNotThrow(() -> service.deleteSchedule(107L, 1L, "Không cần dùng nữa"));
+        assertFalse(Boolean.TRUE.equals(activeSchedule.getActive()));
+    }
+
     private MaintenanceInspectionLog savedLog() {
         ArgumentCaptor<MaintenanceInspectionLog> log = ArgumentCaptor.forClass(MaintenanceInspectionLog.class);
         verify(inspectionLogRepository, atLeastOnce()).save(log.capture());

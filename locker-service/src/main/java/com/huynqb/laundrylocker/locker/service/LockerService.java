@@ -2593,14 +2593,17 @@ public class LockerService {
                         .orElseThrow(() -> new NotFoundException("MaintenanceSchedule", id));
         requireScheduleTarget(schedule, technicianTarget);
 
-        Optional<MaintenanceInspectionLog> latestLogOpt =
-                inspectionLogRepository.findFirstByScheduleIdOrderByCreatedAtDesc(schedule.getId());
-        MaintenanceInspectionLog pendingAdminReviewLog =
-                (admin && latestLogOpt.isPresent() && latestLogOpt.get().getAdminReviewedAt() == null)
-                        ? latestLogOpt.get()
-                        : null;
-
         LocalDateTime now = LocalDateTime.now();
+        boolean hasOpenPending = schedule.getPendingReportId() != null
+                && reportRepository.findById(schedule.getPendingReportId())
+                        .filter(r -> OPEN_REPORT_STATUSES.contains(r.getStatus()))
+                        .isPresent();
+        MaintenanceInspectionLog latestLog =
+                inspectionLogRepository.findFirstByScheduleIdOrderByCreatedAtDesc(schedule.getId()).orElse(null);
+        MaintenanceInspectionLog pendingAdminReviewLog =
+                (admin && isAwaitingAdminReview(schedule, latestLog, now, hasOpenPending))
+                        ? latestLog
+                        : null;
 
         // Trường hợp 1: Admin nghiệm thu/ghi nhận lại biên bản mà KTV vừa hoàn thành
         if (pendingAdminReviewLog != null) {
@@ -3180,16 +3183,41 @@ public class LockerService {
         return "KTV #" + userId;
     }
 
+    /// Biên bản gần nhất chỉ được tính là "đang chờ QTV nghiệm thu" khi:
+    /// 1) adminReviewedAt == null, VÀ
+    /// 2) không phải biên bản cũ của kỳ trước trong khi kỳ mới đã tới/quá hạn mà KTV chưa làm.
+    private static boolean isAwaitingAdminReview(
+            MaintenanceSchedule schedule,
+            MaintenanceInspectionLog latestLog,
+            LocalDateTime now,
+            boolean hasOpenPendingReport) {
+        if (latestLog == null || latestLog.getAdminReviewedAt() != null) {
+            return false;
+        }
+        if (hasOpenPendingReport) {
+            return true;
+        }
+        if (Boolean.TRUE.equals(schedule.getActive())
+                && schedule.getNextDueAt() != null
+                && !now.isBefore(schedule.getNextDueAt())
+                && latestLog.getCreatedAt() != null
+                && latestLog.getCreatedAt().isBefore(schedule.getNextDueAt())) {
+            return false;
+        }
+        return true;
+    }
+
     /// Chặn xoá / đổi KTV khi lịch đang có KTV kiểm tra dở (chờ quản trị viên xác nhận hoặc có phiếu sự cố đang mở).
     private void assertNotInspectionInProgress(MaintenanceSchedule schedule) {
+        LocalDateTime now = LocalDateTime.now();
         boolean hasOpenPendingReport = schedule.getPendingReportId() != null
                 && reportRepository.findById(schedule.getPendingReportId())
                         .filter(r -> OPEN_REPORT_STATUSES.contains(r.getStatus()))
                         .isPresent();
-        boolean awaitingAdminReview = inspectionLogRepository
-                .findFirstByScheduleIdOrderByCreatedAtDesc(schedule.getId())
-                .map(log -> log.getAdminReviewedAt() == null)
-                .orElse(false);
+        MaintenanceInspectionLog latestLog = schedule.getId() == null
+                ? null
+                : inspectionLogRepository.findFirstByScheduleIdOrderByCreatedAtDesc(schedule.getId()).orElse(null);
+        boolean awaitingAdminReview = isAwaitingAdminReview(schedule, latestLog, now, hasOpenPendingReport);
         if (hasOpenPendingReport || awaitingAdminReview) {
             throw new BusinessException(
                     "SCHEDULE_INSPECTION_IN_PROGRESS",
@@ -3384,13 +3412,13 @@ public class LockerService {
         MaintenanceInspectionLog latestLog = s.getId() == null
                 ? null
                 : inspectionLogRepository.findFirstByScheduleIdOrderByCreatedAtDesc(s.getId()).orElse(null);
-        boolean awaitingAdminReview = latestLog != null && latestLog.getAdminReviewedAt() == null;
         String pendingReportStatus = s.getPendingReportId() == null
                 ? null
                 : reportRepository.findById(s.getPendingReportId())
                         .map(LockerReport::getStatus)
                         .orElse(null);
         boolean hasOpenPendingReport = pendingReportStatus != null && OPEN_REPORT_STATUSES.contains(pendingReportStatus);
+        boolean awaitingAdminReview = isAwaitingAdminReview(s, latestLog, now, hasOpenPendingReport);
 
         // Trạng thái vòng đời lịch hoàn toàn dựa trên [startDate, endDate] so với ngày hôm nay:
         // - ENDED (Đã kết thúc): lịch đã ngưng hoặc đã qua ngày kết thúc (không lặp thêm lần nào nữa).
