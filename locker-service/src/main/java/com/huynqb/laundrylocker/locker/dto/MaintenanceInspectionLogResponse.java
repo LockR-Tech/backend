@@ -18,5 +18,34 @@ public record MaintenanceInspectionLogResponse(
         List<String> photoUrls,
         String checklistResults,
         Long createdReportId,
-        LocalDateTime createdAt) {
+        LocalDateTime createdAt,
+        String createdReportStatus,
+        Long adminReviewerId,
+        String adminReviewerName,
+        String adminStatus,
+        String adminNote,
+        List<String> adminPhotoUrls,
+        String adminChecklistResults,
+        LocalDateTime adminReviewedAt) {
+
+    public MaintenanceInspectionLogResponse(
+            Long id,
+            Long scheduleId,
+            Long lockerId,
+            String lockerName,
+            String lockerCode,
+            Long droneUnitId,
+            String droneCode,
+            Long technicianId,
+            String technicianName,
+            String status,
+            String note,
+            List<String> photoUrls,
+            String checklistResults,
+            Long createdReportId,
+            LocalDateTime createdAt) {
+        this(id, scheduleId, lockerId, lockerName, lockerCode, droneUnitId, droneCode,
+                technicianId, technicianName, status, note, photoUrls, checklistResults, createdReportId, createdAt,
+                null, null, null, null, null, List.of(), null, null);
+    }
 }
