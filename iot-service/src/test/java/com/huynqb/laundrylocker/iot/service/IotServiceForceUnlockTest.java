@@ -65,7 +65,8 @@ class IotServiceForceUnlockTest {
         iotService = new IotService(
                 repository, accessLogRepository, boxHardwareStatusRepository, accessAttemptRepository,
                 rabbitTemplate, orderClient, lockerClient, lockerMqttService,
-                TestIotRules.of(Map.of()), gatewayDeviceRepository);
+                TestIotRules.of(Map.of()), gatewayDeviceRepository,
+                new CodeGuessGuard(TestIotRules.defaults()));
     }
 
     @Test

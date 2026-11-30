@@ -134,6 +134,7 @@
   "Vui lòng mở ô bằng mã và lấy hết đồ trước khi kết thúc thuê.": "Please open the box with your code and take all your items before ending the rental.",
   "Đã kết thúc thuê. Ô đã được trả lại.": "Rental ended. The box has been released.",
   "Không kết thúc thuê được, vui lòng thử lại.": "Could not end the rental, please try again.",
+  "Nhập sai mã quá {} lần! Tạm dừng nhận mã tại đây, vui lòng thử lại sau khoảng {} phút.": "Wrong code entered more than {} times! Code entry here is paused, please try again in about {} minutes.",
   "Hệ thống đang bận, chưa kiểm tra được mã. Vui lòng thử lại sau ít phút.": "The system is busy and could not check the code. Please try again in a few minutes.",
   "Đơn chưa thanh toán. Vui lòng thanh toán trên ứng dụng trước khi mở ô.": "The order is unpaid. Please pay in the app before opening the box.",
   "Đã hết thời gian thuê. Vui lòng thanh toán phí quá giờ trên ứng dụng để mở ô.": "The rental time is over. Please pay the overtime fee in the app to open the box.",

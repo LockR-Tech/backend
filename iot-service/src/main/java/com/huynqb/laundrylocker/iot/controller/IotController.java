@@ -18,6 +18,9 @@ import java.util.Map;
 @RequiredArgsConstructor
 public class IotController {
 
+    /// nginx đặt header này = địa chỉ máy khách, ghi đè giá trị client tự gửi.
+    static final String CALLER_IP_HEADER = "X-Real-IP";
+
     private final IotService iotService;
     private final DeviceManagementService deviceManagementService;
 
@@ -71,8 +74,9 @@ public class IotController {
     @PostMapping("/api/iot/unlock")
     public ApiResponse<Map<String, Object>> unlock(
             @Valid @RequestBody UnlockRequest request,
-            @RequestHeader(value = "X-User-Id", required = false) Long userId) {
-        return ApiResponse.ok("IOT_UNLOCK_ACCEPTED", "Unlock command accepted", iotService.unlock(request, userId));
+            @RequestHeader(value = "X-User-Id", required = false) Long userId,
+            @RequestHeader(value = CALLER_IP_HEADER, required = false) String callerIp) {
+        return ApiResponse.ok("IOT_UNLOCK_ACCEPTED", "Unlock command accepted", iotService.unlock(request, userId, callerIp));
     }
 
     // Service-to-service only (blocked at gateway): maintenance force-open,
@@ -92,39 +96,46 @@ public class IotController {
 
 
     @PostMapping("/api/iot/verify-pin")
-    public ApiResponse<VerifyPinResponse> verifyPin(@Valid @RequestBody VerifyPinRequest request) {
-        return ApiResponse.ok(iotService.verifyPin(request));
+    public ApiResponse<VerifyPinResponse> verifyPin(
+            @Valid @RequestBody VerifyPinRequest request,
+            @RequestHeader(value = CALLER_IP_HEADER, required = false) String callerIp) {
+        return ApiResponse.ok(iotService.verifyPin(request, callerIp));
     }
 
     // PIN or signed QR token — what the cabinet touchscreen scans/keys in.
     @PostMapping("/api/iot/verify-access")
-    public ApiResponse<VerifyPinResponse> verifyAccess(@Valid @RequestBody VerifyPinRequest request) {
-        return ApiResponse.ok(iotService.verifyAccess(request.boxId(), request.pinCode()));
+    public ApiResponse<VerifyPinResponse> verifyAccess(
+            @Valid @RequestBody VerifyPinRequest request,
+            @RequestHeader(value = CALLER_IP_HEADER, required = false) String callerIp) {
+        return ApiResponse.ok(iotService.verifyAccess(request.boxId(), request.pinCode(), callerIp));
     }
 
     // Kiosk unlock by code only (PIN / QR token / delegation code) — the kiosk
     // does not know the boxId up front; iot-service resolves it from the order.
     @PostMapping("/api/iot/unlock-with-code")
     public ApiResponse<Map<String, Object>> unlockWithCode(
-            @Valid @RequestBody UnlockWithCodeRequest request) {
+            @Valid @RequestBody UnlockWithCodeRequest request,
+            @RequestHeader(value = CALLER_IP_HEADER, required = false) String callerIp) {
         return ApiResponse.ok(
-                "IOT_UNLOCK_ACCEPTED", "Unlock command accepted", iotService.unlockWithCode(request));
+                "IOT_UNLOCK_ACCEPTED", "Unlock command accepted", iotService.unlockWithCode(request, callerIp));
     }
 
     // Kiosk sau khi mở ô bằng mã: người gửi xác nhận đã bỏ hàng.
     @PostMapping("/api/iot/confirm-drop-with-code")
     public ApiResponse<Map<String, Object>> confirmDropWithCode(
-            @Valid @RequestBody UnlockWithCodeRequest request) {
+            @Valid @RequestBody UnlockWithCodeRequest request,
+            @RequestHeader(value = CALLER_IP_HEADER, required = false) String callerIp) {
         return ApiResponse.ok(
-                "IOT_DROP_CONFIRM_RESULT", "Drop-off confirmation processed", iotService.confirmDropWithCode(request));
+                "IOT_DROP_CONFIRM_RESULT", "Drop-off confirmation processed", iotService.confirmDropWithCode(request, callerIp));
     }
 
     // Kiosk sau khi mở ô bằng mã: người thuê lấy hết đồ và kết thúc thuê.
     @PostMapping("/api/iot/end-rental-with-code")
     public ApiResponse<Map<String, Object>> endRentalWithCode(
-            @Valid @RequestBody UnlockWithCodeRequest request) {
+            @Valid @RequestBody UnlockWithCodeRequest request,
+            @RequestHeader(value = CALLER_IP_HEADER, required = false) String callerIp) {
         return ApiResponse.ok(
-                "IOT_END_RENTAL_RESULT", "End rental processed", iotService.endRentalWithCode(request));
+                "IOT_END_RENTAL_RESULT", "End rental processed", iotService.endRentalWithCode(request, callerIp));
     }
 
     @PostMapping("/api/iot/pickup")

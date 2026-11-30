@@ -44,6 +44,7 @@ public class IotService {
     /// Chống dò mã và thời gian chờ tủ phản hồi do admin cấu hình (ADR-0005).
     private final IotRules rules;
     private final GatewayDeviceRepository gatewayDeviceRepository;
+    private final CodeGuessGuard codeGuessGuard;
 
     @Transactional
     public DeviceStatusResponse updateStatus(DeviceStatusRequest request) {
@@ -58,10 +59,29 @@ public class IotService {
     }
 
     public Map<String, Object> unlock(UnlockRequest request, Long actorUserId) {
-        VerifyPinResponse verification = verifyPin(new VerifyPinRequest(request.boxId(), request.pinCode()));
+        return unlock(request, actorUserId, null);
+    }
+
+    public Map<String, Object> unlock(UnlockRequest request, Long actorUserId, String callerIp) {
+        VerifyPinResponse verification = verifyAccess(request.boxId(), request.pinCode(), callerIp);
         if (!Boolean.TRUE.equals(verification.valid())) {
             logAccess(request.boxId(), request.lockerId(), verification.orderId(), actorUserId, "PIN_OR_QR", "DENIED", verification.message());
             return denied(request.boxId(), verification.message(), verification.reasonCode());
+        }
+        if (actorUserId != null && verification.orderId() != null) {
+            try {
+                var bleResponse = orderClient.bleAccess(verification.orderId(), actorUserId);
+                OrderBleAccessView access = bleResponse == null ? null : bleResponse.data();
+                if (access != null && access.action() == null) {
+                    String msg = access.denyMessage() != null && !access.denyMessage().isBlank()
+                            ? access.denyMessage()
+                            : "Tài khoản này không được mở ô của đơn lúc này.";
+                    logAccess(request.boxId(), request.lockerId(), verification.orderId(), actorUserId, "PIN_OR_QR", "DENIED", msg);
+                    return denied(request.boxId(), msg, access.denyCode());
+                }
+            } catch (Exception ex) {
+                log.debug("Could not verify user unlock access for order {}: {}", verification.orderId(), ex.getMessage());
+            }
         }
         try {
             com.fasterxml.jackson.databind.JsonNode node = lockerMqttService.sendUnlockCommandAsync(request.lockerId(), request.boxId())
@@ -213,26 +233,26 @@ public class IotService {
         return verifyAccess(request.boxId(), request.pinCode());
     }
 
+    public VerifyPinResponse verifyPin(VerifyPinRequest request, String callerIp) {
+        return verifyAccess(request.boxId(), request.pinCode(), callerIp);
+    }
+
     /// Kiosk tủ mở khóa chỉ bằng mã (PIN/QR/mã ủy quyền) — tra đơn theo mã, suy
     /// ra ô rồi đi cùng đường mở khóa MQTT như unlock thường. Audit riêng bằng
     /// credential ACCESS_CODE để phân biệt với luồng mobile.
     public Map<String, Object> unlockWithCode(UnlockWithCodeRequest request) {
-        OrderLookupResponse order;
-        try {
-            order = orderClient.getByAccess(request.code()).data();
-        } catch (Exception ex) {
-            if (isOrderLookupUnavailable(ex)) {
-                log.warn("Order lookup unavailable on unlock-with-code at locker {}: {}", request.lockerId(), ex.getMessage());
-                return denied(null, ORDER_LOOKUP_UNAVAILABLE_MESSAGE, ORDER_LOOKUP_UNAVAILABLE);
-            }
-            return Map.of("accepted", false, "message", "Mã không hợp lệ hoặc đã hết hạn");
+        return unlockWithCode(request, null);
+    }
+
+    public Map<String, Object> unlockWithCode(UnlockWithCodeRequest request, String callerIp) {
+        KioskLookup lookup = findOrderAtLocker(request, callerIp);
+        if (lookup.denial() != null) {
+            return lookup.denial();
         }
+        OrderLookupResponse order = lookup.order();
         Long boxId = order.receiveBoxId() != null ? order.receiveBoxId() : order.sendBoxId();
         if (boxId == null) {
             return Map.of("accepted", false, "message", "Đơn này không gắn với ô tủ nào");
-        }
-        if (order.lockerId() == null || !order.lockerId().equals(request.lockerId())) {
-            return Map.of("accepted", false, "message", "Mã không hợp lệ hoặc đã hết hạn");
         }
         VerifyPinResponse verification = verifyAccess(boxId, request.code());
         if (!Boolean.TRUE.equals(verification.valid())) {
@@ -261,69 +281,139 @@ public class IotService {
         }
     }
 
+    /// Như [#verifyAccess(Long, String)], thêm chống dò mã theo nơi gọi: đếm theo ô không chặn được người
+    /// đổi số ô sau mỗi lần nhập sai.
+    public VerifyPinResponse verifyAccess(Long boxId, String code, String callerIp) {
+        try (CodeGuessGuard.Attempt attempt = codeGuessGuard.start(callerIp)) {
+            if (attempt.locked()) {
+                return pinLocked(boxId, callerLockedMessage(callerIp));
+            }
+            if (attempt.busy()) {
+                return lookupUnavailable(boxId);
+            }
+            AccessCheck check = checkAccess(boxId, code);
+            if (check.wrongCode() && attempt.wrong() && !PIN_LOCKED.equals(check.response().reasonCode())) {
+                return pinLocked(boxId, callerLockedMessage(callerIp));
+            }
+            return check.response();
+        }
+    }
+
     /**
      * Accepts either a 6-digit PIN or a signed QR token (LLQR.*) as credential.
      */
-    @Transactional
     public VerifyPinResponse verifyAccess(Long boxId, String code) {
-        LocalDateTime lockedUntil = accessAttemptRepository.findById(boxId).map(AccessAttempt::getLockedUntil).orElse(null);
-        if (lockedUntil != null && lockedUntil.isAfter(LocalDateTime.now())) {
-            long remainingMinutes = Math.max(1, java.time.Duration.between(LocalDateTime.now(), lockedUntil).toMinutes() + 1);
-            String msg = "Nhập sai quá " + rules.lockoutMaxAttempts() + " lần! Ô tủ bị tạm khóa "
-                    + rules.lockoutMinutes() + " phút (còn khoảng " + remainingMinutes + " phút). "
-                    + "Vui lòng vào App Mobile để \"Cấp lại mã PIN\" hoặc thử lại sau.";
-            return new VerifyPinResponse(false, null, boxId, null, msg, null, null, "E_IOT_PIN_LOCKED");
+        return checkAccess(boxId, code).response();
+    }
+
+    /// `wrongCode` = người nhập đưa mã không mở được ô này (tính vào chống dò mã); mã thật nhưng đơn chưa được
+    /// mở, ô đang bị khoá và hệ thống không tra được đơn thì không tính.
+    private record AccessCheck(VerifyPinResponse response, boolean wrongCode) {
+        static AccessCheck ok(VerifyPinResponse response) {
+            return new AccessCheck(response, false);
         }
+    }
+
+    private AccessCheck checkAccess(Long boxId, String code) {
+        LocalDateTime lockedUntil = lockedUntil(boxId);
+        if (lockedUntil != null) {
+            return AccessCheck.ok(pinLocked(boxId, boxLockedMessage(lockedUntil)));
+        }
+        OrderLookupResponse order;
         try {
-            OrderLookupResponse order = orderClient.getByAccess(code).data();
-            if (!isCredentialActive(order.status())) {
-                return new VerifyPinResponse(false, order.id(), boxId, order.status(), "Access code is no longer active", order.userId());
-            }
-            boolean validBox =
-                    boxId.equals(order.sendBoxId()) || boxId.equals(order.receiveBoxId());
-            if (!validBox) {
-                boolean locked = recordFailedAttempt(boxId);
-                if (locked) {
-                    String msg = "Nhập sai quá " + rules.lockoutMaxAttempts() + " lần! Ô tủ bị tạm khóa "
-                            + rules.lockoutMinutes() + " phút. Vui lòng vào App Mobile để \"Cấp lại mã PIN\" hoặc thử lại sau.";
-                    return new VerifyPinResponse(false, null, boxId, null, msg, null, null, "E_IOT_PIN_LOCKED");
-                }
-                return new VerifyPinResponse(false, order.id(), boxId, order.status(), "Access code does not match this box", order.userId());
-            }
-            // Mã đúng nhưng đơn tạm chưa được mở (chưa thanh toán, hết hạn thuê…): từ chối
-            // mà KHÔNG tính là nhập sai, để khách không bị khoá ô vì một lỗi không phải dò mã.
-            if (order.accessBlockReason() != null) {
-                return new VerifyPinResponse(
-                        false, order.id(), boxId, order.status(), blockMessage(order.accessBlockReason()),
-                        order.userId(), order.type(), order.accessBlockReason());
-            }
-            resetAttempts(boxId);
-            return new VerifyPinResponse(
-                    true, order.id(), boxId, order.status(), "Access verified", order.userId(), order.type(), null);
+            order = orderClient.getByAccess(code).data();
         } catch (Exception ex) {
             // Không tra được đơn (order-service sập, mất kết nối) không phải lỗi của khách: không tính
             // là nhập sai, nếu không mã đúng cũng làm ô bị khoá suốt lúc order-service không trả lời.
             if (isOrderLookupUnavailable(ex)) {
                 log.warn("Order lookup unavailable while verifying box {}: {}", boxId, ex.getMessage());
-                return new VerifyPinResponse(
-                        false, null, boxId, null, ORDER_LOOKUP_UNAVAILABLE_MESSAGE, null, null, ORDER_LOOKUP_UNAVAILABLE);
+                return AccessCheck.ok(lookupUnavailable(boxId));
             }
-            boolean locked = recordFailedAttempt(boxId);
-            if (locked) {
-                String msg = "Nhập sai quá " + rules.lockoutMaxAttempts() + " lần! Ô tủ bị tạm khóa "
-                        + rules.lockoutMinutes() + " phút. Vui lòng vào App Mobile để \"Cấp lại mã PIN\" hoặc thử lại sau.";
-                return new VerifyPinResponse(false, null, boxId, null, msg, null, null, "E_IOT_PIN_LOCKED");
-            }
-            return new VerifyPinResponse(false, null, boxId, null, "Invalid access code", null);
+            return new AccessCheck(
+                    recordFailedAttempt(boxId)
+                            ? pinLocked(boxId, boxJustLockedMessage())
+                            : new VerifyPinResponse(false, null, boxId, null, "Invalid access code", null),
+                    true);
         }
+        if (order == null) {
+            return AccessCheck.ok(lookupUnavailable(boxId));
+        }
+        if (!isCredentialActive(order.status())) {
+            return AccessCheck.ok(new VerifyPinResponse(
+                    false, order.id(), boxId, order.status(), "Access code is no longer active", order.userId()));
+        }
+        boolean validBox = boxId.equals(order.sendBoxId()) || boxId.equals(order.receiveBoxId());
+        if (!validBox) {
+            return new AccessCheck(
+                    recordFailedAttempt(boxId)
+                            ? pinLocked(boxId, boxJustLockedMessage())
+                            : new VerifyPinResponse(false, order.id(), boxId, order.status(),
+                                    "Access code does not match this box", order.userId()),
+                    true);
+        }
+        // Mã đúng nhưng đơn tạm chưa được mở (chưa thanh toán, hết hạn thuê…): từ chối
+        // mà KHÔNG tính là nhập sai, để khách không bị khoá ô vì một lỗi không phải dò mã.
+        if (order.accessBlockReason() != null) {
+            return AccessCheck.ok(new VerifyPinResponse(
+                    false, order.id(), boxId, order.status(), blockMessage(order.accessBlockReason()),
+                    order.userId(), order.type(), order.accessBlockReason()));
+        }
+        // Các lần nhập sai gửi cùng lúc có thể vừa khoá ô: mã đúng trong cùng loạt đó cũng không mở.
+        accessAttemptRepository.clearUnlessLocked(boxId, LocalDateTime.now());
+        lockedUntil = lockedUntil(boxId);
+        if (lockedUntil != null) {
+            return AccessCheck.ok(pinLocked(boxId, boxLockedMessage(lockedUntil)));
+        }
+        return AccessCheck.ok(new VerifyPinResponse(
+                true, order.id(), boxId, order.status(), "Access verified", order.userId(), order.type(), null));
+    }
+
+    /// Hạn khoá còn hiệu lực của ô; null khi ô không bị khoá.
+    private LocalDateTime lockedUntil(Long boxId) {
+        return accessAttemptRepository.findById(boxId)
+                .map(AccessAttempt::getLockedUntil)
+                .filter(until -> until.isAfter(LocalDateTime.now()))
+                .orElse(null);
+    }
+
+    private static final String PIN_LOCKED = "E_IOT_PIN_LOCKED";
+
+    private static VerifyPinResponse pinLocked(Long boxId, String message) {
+        return new VerifyPinResponse(false, null, boxId, null, message, null, null, PIN_LOCKED);
+    }
+
+    private static VerifyPinResponse lookupUnavailable(Long boxId) {
+        return new VerifyPinResponse(
+                false, null, boxId, null, ORDER_LOOKUP_UNAVAILABLE_MESSAGE, null, null, ORDER_LOOKUP_UNAVAILABLE);
+    }
+
+    private String boxLockedMessage(LocalDateTime until) {
+        long remainingMinutes = Math.max(1, java.time.Duration.between(LocalDateTime.now(), until).toMinutes() + 1);
+        return "Nhập sai quá " + rules.lockoutMaxAttempts() + " lần! Ô tủ bị tạm khóa "
+                + rules.lockoutMinutes() + " phút (còn khoảng " + remainingMinutes + " phút). "
+                + "Vui lòng vào App Mobile để \"Cấp lại mã PIN\" hoặc thử lại sau.";
+    }
+
+    private String boxJustLockedMessage() {
+        return "Nhập sai quá " + rules.lockoutMaxAttempts() + " lần! Ô tủ bị tạm khóa "
+                + rules.lockoutMinutes() + " phút. Vui lòng vào App Mobile để \"Cấp lại mã PIN\" hoặc thử lại sau.";
+    }
+
+    private String callerLockedMessage(String callerIp) {
+        return "Nhập sai mã quá " + rules.lockoutMaxAttempts()
+                + " lần! Tạm dừng nhận mã tại đây, vui lòng thử lại sau khoảng "
+                + codeGuessGuard.minutesLeft(callerIp) + " phút.";
     }
 
     /// order-service trả 4xx khi mã sai / không còn hiệu lực. Mọi lỗi khác — gateway nội bộ không còn
     /// instance (503), mất kết nối, quá giờ (`RetryableException`, status -1) — là hệ thống không tra
-    /// được đơn.
+    /// được đơn. Circuit breaker của Feign bọc lỗi gốc trong `NoFallbackAvailableException`, nên phải tìm
+    /// trong cả chuỗi nguyên nhân.
     static boolean isOrderLookupUnavailable(Exception ex) {
-        if (ex instanceof feign.FeignException feignError) {
-            return feignError.status() < 400 || feignError.status() >= 500;
+        for (Throwable cause = ex; cause != null; cause = cause.getCause()) {
+            if (cause instanceof feign.FeignException feignError) {
+                return feignError.status() < 400 || feignError.status() >= 500;
+            }
         }
         return true;
     }
@@ -332,15 +422,15 @@ public class IotService {
     /// Kiosk không đăng nhập, nên quyền đến từ chính mã + việc ô của đơn vừa được mở
     /// thành công gần đây; khi đó xác nhận thay mặt chủ đơn.
     public Map<String, Object> confirmDropWithCode(UnlockWithCodeRequest request) {
-        OrderLookupResponse order;
-        try {
-            order = findOrderAtLocker(request);
-        } catch (OrderLookupUnavailableException ex) {
-            return denied(null, ORDER_LOOKUP_UNAVAILABLE_MESSAGE, ORDER_LOOKUP_UNAVAILABLE);
+        return confirmDropWithCode(request, null);
+    }
+
+    public Map<String, Object> confirmDropWithCode(UnlockWithCodeRequest request, String callerIp) {
+        KioskLookup lookup = findOrderAtLocker(request, callerIp);
+        if (lookup.denial() != null) {
+            return lookup.denial();
         }
-        if (order == null) {
-            return denied(null, INVALID_CODE_MESSAGE, null);
-        }
+        OrderLookupResponse order = lookup.order();
         if (!"INITIALIZED".equalsIgnoreCase(order.status())) {
             return denied(null, "Đơn này không ở bước bỏ hàng.", "ORDER_STATUS_INVALID");
         }
@@ -360,15 +450,15 @@ public class IotService {
 
     /// Kiosk: người thuê lấy hết đồ và kết thúc lượt thuê ngay tại tủ.
     public Map<String, Object> endRentalWithCode(UnlockWithCodeRequest request) {
-        OrderLookupResponse order;
-        try {
-            order = findOrderAtLocker(request);
-        } catch (OrderLookupUnavailableException ex) {
-            return denied(null, ORDER_LOOKUP_UNAVAILABLE_MESSAGE, ORDER_LOOKUP_UNAVAILABLE);
+        return endRentalWithCode(request, null);
+    }
+
+    public Map<String, Object> endRentalWithCode(UnlockWithCodeRequest request, String callerIp) {
+        KioskLookup lookup = findOrderAtLocker(request, callerIp);
+        if (lookup.denial() != null) {
+            return lookup.denial();
         }
-        if (order == null) {
-            return denied(null, INVALID_CODE_MESSAGE, null);
-        }
+        OrderLookupResponse order = lookup.order();
         if (!"RENTAL".equalsIgnoreCase(order.type())) {
             return denied(null, "Mã này không phải của đơn thuê ô.", "ORDER_TYPE_INVALID");
         }
@@ -395,31 +485,41 @@ public class IotService {
     static final String ORDER_LOOKUP_UNAVAILABLE_MESSAGE =
             "Hệ thống đang bận, chưa kiểm tra được mã. Vui lòng thử lại sau ít phút.";
 
-    /// Không tra được đơn vì order-service không trả lời (khác với mã sai).
-    private static final class OrderLookupUnavailableException extends RuntimeException {
-        OrderLookupUnavailableException(Throwable cause) {
-            super(cause);
+    /// Kết quả tra đơn bằng mã ở kiosk: có `order`, hoặc `denial` là câu trả lời từ chối.
+    private record KioskLookup(OrderLookupResponse order, Map<String, Object> denial) {
+        static KioskLookup deny(String message, String reasonCode) {
+            return new KioskLookup(null, denied(null, message, reasonCode));
         }
     }
 
     private static final com.fasterxml.jackson.databind.ObjectMapper JSON =
             new com.fasterxml.jackson.databind.ObjectMapper();
 
-    /// null khi mã sai hoặc không thuộc tủ này; ném [OrderLookupUnavailableException] khi order-service
-    /// không trả lời.
-    private OrderLookupResponse findOrderAtLocker(UnlockWithCodeRequest request) {
-        try {
-            OrderLookupResponse order = orderClient.getByAccess(request.code()).data();
+    /// Mã sai, hoặc mã của tủ khác, được trả lời giống nhau và đều tính vào chống dò mã theo nơi gọi (kiosk
+    /// chỉ gửi mã nên chưa có ô nào để đếm).
+    private KioskLookup findOrderAtLocker(UnlockWithCodeRequest request, String callerIp) {
+        try (CodeGuessGuard.Attempt attempt = codeGuessGuard.start(callerIp)) {
+            if (attempt.locked()) {
+                return KioskLookup.deny(callerLockedMessage(callerIp), PIN_LOCKED);
+            }
+            if (attempt.busy()) {
+                return KioskLookup.deny(ORDER_LOOKUP_UNAVAILABLE_MESSAGE, ORDER_LOOKUP_UNAVAILABLE);
+            }
+            OrderLookupResponse order = null;
+            try {
+                order = orderClient.getByAccess(request.code()).data();
+            } catch (Exception ex) {
+                if (isOrderLookupUnavailable(ex)) {
+                    log.warn("Order lookup unavailable at locker {}: {}", request.lockerId(), ex.getMessage());
+                    return KioskLookup.deny(ORDER_LOOKUP_UNAVAILABLE_MESSAGE, ORDER_LOOKUP_UNAVAILABLE);
+                }
+            }
             if (order == null || order.lockerId() == null || !order.lockerId().equals(request.lockerId())) {
-                return null;
+                return attempt.wrong()
+                        ? KioskLookup.deny(callerLockedMessage(callerIp), PIN_LOCKED)
+                        : KioskLookup.deny(INVALID_CODE_MESSAGE, null);
             }
-            return order;
-        } catch (Exception ex) {
-            if (isOrderLookupUnavailable(ex)) {
-                log.warn("Order lookup unavailable at locker {}: {}", request.lockerId(), ex.getMessage());
-                throw new OrderLookupUnavailableException(ex);
-            }
-            return null;
+            return new KioskLookup(order, null);
         }
     }
 
@@ -574,22 +674,11 @@ public class IotService {
         }
     }
 
+    /// Đếm một lần nhập sai; true khi ô đã đủ số lần và bị khoá.
     private boolean recordFailedAttempt(Long boxId) {
-        AccessAttempt attempt = accessAttemptRepository.findById(boxId).orElseGet(AccessAttempt::new);
-        attempt.setBoxId(boxId);
-        attempt.setFailedCount(attempt.getFailedCount() + 1);
-        boolean newlyLocked = false;
-        if (attempt.getFailedCount() >= rules.lockoutMaxAttempts()) {
-            attempt.setLockedUntil(LocalDateTime.now().plusMinutes(rules.lockoutMinutes()));
-            newlyLocked = true;
-        }
-        attempt.setUpdatedAt(LocalDateTime.now());
-        accessAttemptRepository.save(attempt);
-        return newlyLocked;
-    }
-
-    private void resetAttempts(Long boxId) {
-        accessAttemptRepository.findById(boxId).ifPresent(accessAttemptRepository::delete);
+        LocalDateTime now = LocalDateTime.now();
+        int max = rules.lockoutMaxAttempts();
+        return accessAttemptRepository.countFailure(boxId, max, now.plusMinutes(rules.lockoutMinutes()), now) >= max;
     }
 
     private boolean isCredentialActive(String status) {

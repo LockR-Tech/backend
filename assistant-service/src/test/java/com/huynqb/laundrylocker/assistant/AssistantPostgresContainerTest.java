@@ -4,6 +4,7 @@ import com.huynqb.laundrylocker.assistant.chat.AssistantService;
 import com.huynqb.laundrylocker.assistant.chat.ChatDtos.AskRequest;
 import com.huynqb.laundrylocker.assistant.chat.ChatDtos.AskResponse;
 import com.huynqb.laundrylocker.assistant.eval.EvalService;
+import com.huynqb.laundrylocker.assistant.knowledge.ChunkRepository;
 import com.huynqb.laundrylocker.assistant.knowledge.KnowledgeChunk;
 import com.huynqb.laundrylocker.assistant.knowledge.KnowledgeDocument;
 import com.huynqb.laundrylocker.assistant.knowledge.KnowledgeIndexer;
@@ -24,6 +25,7 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Primary;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
@@ -126,6 +128,8 @@ class AssistantPostgresContainerTest {
     @Autowired EvalService eval;
     @Autowired BusinessSettings settings;
     @Autowired JdbcTemplate jdbc;
+    @Autowired ChunkRepository chunkRepository;
+    @Autowired TransactionTemplate transaction;
 
     @BeforeEach
     void clean() {
@@ -169,6 +173,41 @@ class AssistantPostgresContainerTest {
         assertEquals(4, assistant.myConversation(answer.conversationId(), 7L).messages().size()
                 + assistant.myConversation(internal.conversationId(), 7L).messages().size());
         assertThrows(RuntimeException.class, () -> assistant.myConversation(answer.conversationId(), 42L));
+    }
+
+    // Kho nhiều tài liệu nội bộ gần câu hỏi hơn không được che mất tài liệu người hỏi được đọc (HNSW lọc sau
+    // khi lấy ~40 đoạn gần nhất). Tắt quét tuần tự để chắc chắn chỉ mục được ưu tiên như khi kho lớn.
+    @Test
+    void roleFilterKeepsReadableChunksEvenWhenInternalOnesAreCloser() {
+        KnowledgeDocument internal = upload("sop.md", "Nội bộ", List.of("ADMIN"), "Mở ô tủ.");
+        KnowledgeDocument open = upload("faq.md", "Khách hàng", List.of("ALL"), "Mở ô tủ bằng mã.");
+        indexer.indexPending();
+        for (int i = 1; i <= 500; i++) {
+            insertChunk(internal.id(), i, 1f, i / 100_000f);
+        }
+        for (int i = 1; i <= 5; i++) {
+            insertChunk(open.id(), i, 0.6f, 0.8f);
+        }
+        jdbc.execute("ANALYZE kb_chunks");
+        float[] query = new float[1024];
+        query[0] = 1;
+
+        List<RetrievedChunk> found = transaction.execute(status -> {
+            jdbc.execute("SET LOCAL enable_seqscan = off");
+            return chunkRepository.search(query, List.of("ALL", "CUSTOMER"), 5);
+        });
+
+        assertEquals(5, found.size());
+        assertTrue(found.stream().allMatch(chunk -> chunk.documentTitle().equals("Khách hàng")));
+        assertEquals(0.6, found.get(0).score(), 0.001);
+        assertEquals("Nội bộ", chunkRepository.search(query, null, 1).get(0).documentTitle());
+    }
+
+    private void insertChunk(long documentId, int ordinal, float first, float second) {
+        StringBuilder vector = new StringBuilder("[").append(first).append(',').append(second);
+        vector.append(",0".repeat(1022)).append(']');
+        jdbc.update("INSERT INTO kb_chunks (document_id, ordinal, heading, content, embedding) "
+                + "VALUES (?, ?, 'Mục', 'Nội dung', CAST(? AS vector))", documentId, ordinal, vector.toString());
     }
 
     @Test

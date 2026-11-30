@@ -82,6 +82,9 @@ class AdminOrderQueryServiceTest {
         send.setSendBoxId(701L);
         send.setExtraFee(BigDecimal.valueOf(2000));
         send.setTotalPrice(BigDecimal.valueOf(17000));
+        send.setPendingExtensionHours(3);
+        send.setPendingExtensionFee(BigDecimal.valueOf(6000));
+        send.setRentalCellType("STANDARD");
         send.setPickupDeadline(LocalDateTime.of(2026, 9, 15, 4, 0));
         LockerOrder rental = order(2L, "RENTAL", 46L);
         rental.setSendBoxId(702L);
@@ -116,6 +119,9 @@ class AdminOrderQueryServiceTest {
         assertEquals("WALLET", first.payment().lastPaidMethod());
         assertEquals(0, BigDecimal.valueOf(2000).compareTo(first.payment().outstandingAmount()));
         assertTrue(first.overtime());
+        assertEquals(3, first.pendingExtensionHours());
+        assertEquals(0, BigDecimal.valueOf(6000).compareTo(first.pendingExtensionFee()));
+        assertEquals("STANDARD", first.rentalCellType());
         assertNull(first.timeline());
         assertNull(first.drone());
 

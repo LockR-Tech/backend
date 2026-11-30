@@ -364,7 +364,15 @@ public class AdminOrderQueryService {
                 o.getPointsUsed(),
                 o.getPointsDiscount(),
                 storage(o, storedEvent, users),
-                handover(handover, users));
+                handover(handover, users),
+                o.getPendingExtensionHours(),
+                o.getPendingExtensionFee(),
+                o.getDropOpenedAt(),
+                o.getParcelDroppedAt(),
+                o.getBoxIncidentOpenedAt(),
+                o.isBoxIncidentBlocksAccess(),
+                o.getRentalCellType(),
+                o.getPointsRefundedAt());
     }
 
     private static Handover handover(StorageHandover h, Lookup<UserSummary> users) {

@@ -49,21 +49,24 @@ public class ChunkRepository {
     /// trạng thái: đoạn chỉ tồn tại khi đã đánh chỉ mục xong, và đánh chỉ mục lại thay đoạn trong một
     /// transaction ⇒ tài liệu đang (hoặc lỗi khi) đánh chỉ mục lại vẫn trả lời bằng đoạn cũ.
     /// `readerRoles` null ⇒ không lọc (ADMIN).
+    ///
+    /// Lọc vai trò TRƯỚC rồi so khoảng cách chính xác trên phần được đọc (CTE MATERIALIZED). Để chỉ mục HNSW chạy
+    /// trước thì nó chỉ trả ~40 đoạn gần nhất rồi mới lọc: kho nhiều tài liệu nội bộ là khách mất kết quả dù có
+    /// tài liệu đúng. Kho vài nghìn đoạn thì quét chính xác chỉ tốn vài mili giây.
     public List<RetrievedChunk> search(float[] query, List<String> readerRoles, int limit) {
-        String vector = vectorLiteral(query);
         List<Object> args = new ArrayList<>();
-        args.add(vector);
+        args.add(vectorLiteral(query));
         StringBuilder sql = new StringBuilder(
-                "SELECT c.id, c.document_id, d.title, c.ordinal, c.heading, c.content, "
-                        + "1 - (c.embedding <=> CAST(? AS vector)) AS score "
-                        + "FROM kb_chunks c JOIN kb_documents d ON d.id = c.document_id "
-                        + "WHERE TRUE");
+                "WITH readable AS MATERIALIZED ("
+                        + "SELECT c.id, c.document_id, d.title, c.ordinal, c.heading, c.content, "
+                        + "c.embedding <=> CAST(? AS vector) AS distance "
+                        + "FROM kb_chunks c JOIN kb_documents d ON d.id = c.document_id");
         if (readerRoles != null) {
-            sql.append(" AND d.allowed_roles && CAST(? AS text[])");
+            sql.append(" WHERE d.allowed_roles && CAST(? AS text[])");
             args.add(RoleSet.toArrayLiteral(readerRoles));
         }
-        sql.append(" ORDER BY c.embedding <=> CAST(? AS vector) LIMIT ?");
-        args.add(vector);
+        sql.append(") SELECT id, document_id, title, ordinal, heading, content, 1 - distance AS score "
+                + "FROM readable ORDER BY distance, id LIMIT ?");
         args.add(limit);
         return jdbc.query(sql.toString(), (rs, i) -> new RetrievedChunk(
                 rs.getLong("id"),

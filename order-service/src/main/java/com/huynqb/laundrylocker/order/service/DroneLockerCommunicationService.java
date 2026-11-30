@@ -246,6 +246,8 @@ public class DroneLockerCommunicationService {
                 30, 30, TimeUnit.SECONDS);
         scheduler.scheduleWithFixedDelay(() -> eventExecutor.execute(this::expireDropReports),
                 10, 10, TimeUnit.SECONDS);
+        scheduler.scheduleWithFixedDelay(() -> eventExecutor.execute(this::expireServoTestRequests),
+                10, 10, TimeUnit.SECONDS);
         scheduler.scheduleWithFixedDelay(() -> eventExecutor.execute(this::closeDueLidTests),
                 10, 10, TimeUnit.SECONDS);
         scheduler.scheduleWithFixedDelay(() -> eventExecutor.execute(this::retryStalledLidCommands),
@@ -1937,6 +1939,14 @@ public class DroneLockerCommunicationService {
                 targets, active);
     }
 
+    private record PendingServoTest(String commandId, String correlationId, String sessionId, String droneId,
+                                    LocalDateTime sentAt) {
+    }
+
+    private final Map<String, PendingServoTest> pendingServoTests = new ConcurrentHashMap<>();
+
+    static final long SERVO_TEST_TIMEOUT_SECONDS = 30;
+
     public record ServoTestCommandResult(String commandId, String sessionId, String droneId) {
     }
 
@@ -1997,12 +2007,17 @@ public class DroneLockerCommunicationService {
         saveLog(commandId, correlationId, sessionId, null, null, droneId, null, null, null, null,
                 "BACKEND", "DRONE", DRONE_COMMANDS_TOPIC, "SERVO_TEST_REQUESTED", "OUTBOUND", body,
                 "SENT", "PENDING", "PENDING", null, msg, 0, null);
+        pendingServoTests.put(commandId, new PendingServoTest(commandId, correlationId, sessionId, droneId,
+                LocalDateTime.now()));
         log.info("[COMM] SERVO TEST requested: drone={} commandId={} sessionId={}", droneId, commandId, sessionId);
         return new ServoTestCommandResult(commandId, sessionId, droneId);
     }
 
     void processServoTestResult(DroneLockerCommLog inLog, String droneId, boolean success, String commandId,
                                 String eventSessionId, String errorCode, String errorMessage, String releaseSummary) {
+        if (StringUtils.hasText(commandId)) {
+            pendingServoTests.remove(commandId);
+        }
         if (StringUtils.hasText(eventSessionId)) {
             inLog.setSessionId(eventSessionId);
         }
@@ -2018,6 +2033,32 @@ public class DroneLockerCommunicationService {
             finish(inLog, "FAILED", code, "Drone báo xoay thử servo thất bại — " + detailErr);
         }
         resolvePendingLogs(commandId, success);
+    }
+
+    /// Pi drone không phản hồi lệnh xoay thử servo (Pi tắt / chưa cập nhật drone-iot / sai DEVICE_KEY) ⇒
+    /// chuyển dòng chờ sang lỗi để admin biết nguyên nhân thay vì treo "Đang xử lý" mãi.
+    void expireServoTestRequests() {
+        try {
+            LocalDateTime cutoff = LocalDateTime.now().minusSeconds(SERVO_TEST_TIMEOUT_SECONDS);
+            for (PendingServoTest pending : List.copyOf(pendingServoTests.values())) {
+                if (pending.sentAt().isAfter(cutoff)) {
+                    continue;
+                }
+                if (pendingServoTests.remove(pending.commandId(), pending)) {
+                    String msg = "Drone " + pending.droneId() + " không phản hồi lệnh xoay servo sau "
+                            + SERVO_TEST_TIMEOUT_SECONDS
+                            + " giây (kiểm tra Pi đang chạy drone-iot bản mới, đúng DRONE_ID và DEVICE_KEY)";
+                    saveLog(UUID.randomUUID().toString(), pending.correlationId(), pending.sessionId(), null, null,
+                            pending.droneId(), null, null, null, null, "BACKEND", "DRONE", DRONE_EVENTS_TOPIC,
+                            "SERVO_TEST_FAILED", "INTERNAL", null, "PROCESSED", "TIMEOUT", "FAILED",
+                            "SERVO_TEST_TIMEOUT", msg, 0, null);
+                    resolvePendingLogs(pending.commandId(), false);
+                    log.warn("[COMM] SERVO TEST timeout: drone={} commandId={}", pending.droneId(), pending.commandId());
+                }
+            }
+        } catch (Exception ex) {
+            log.error("[COMM] Error expiring servo test requests: {}", ex.getMessage(), ex);
+        }
     }
 
     private static Integer intOrNull(JsonNode node, String field) {
