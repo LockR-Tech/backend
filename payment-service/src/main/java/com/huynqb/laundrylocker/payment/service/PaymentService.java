@@ -24,6 +24,8 @@ import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.util.StringUtils;
 
 import java.math.BigDecimal;
@@ -244,9 +246,11 @@ public class PaymentService {
         if (!StringUtils.hasText(refId)) {
             throw new BusinessException("SEPAY_MISSING_REF", "Không tìm thấy mã tham chiếu trong Webhook");
         }
-        // SePay gửi lại cùng một giao dịch ngân hàng ⇒ đã ghi nhận rồi.
+        // SePay gửi lại cùng một giao dịch ngân hàng ⇒ đã ghi nhận rồi. Các bản đến cùng lúc chờ nhau ở khoá
+        // theo mã giao dịch: nếu không, cả hai cùng không thấy bản ghi, cùng hoàn tất và cùng gửi sự kiện.
         String bankTxn = sepayService.bankTransactionId(body);
         if (bankTxn != null) {
+            repository.lockBankTransaction(bankTxn);
             PaymentRecord seen = repository.findFirstByReferenceTransactionId(bankTxn).orElse(null);
             if (seen != null) {
                 return toResponse(seen);
@@ -500,14 +504,16 @@ public class PaymentService {
         payload.put("orderId", orderId);
         payload.put("refundedAmount", completedRefunds(refundRepository.findByOrderId(orderId), true));
         payload.put("paidAmount", completedAmount(orderId));
-        try {
-            rabbitTemplate.convertAndSend(
-                    DomainEventNames.EXCHANGE,
-                    DomainEventNames.PAYMENT_REFUNDED,
-                    DomainEvent.of(DomainEventNames.PAYMENT_REFUNDED, "payment-service", payload));
-        } catch (AmqpException ex) {
-            log.warn("Could not publish {} for order {}: {}", DomainEventNames.PAYMENT_REFUNDED, orderId, ex.getMessage());
-        }
+        afterCommit(() -> {
+            try {
+                rabbitTemplate.convertAndSend(
+                        DomainEventNames.EXCHANGE,
+                        DomainEventNames.PAYMENT_REFUNDED,
+                        DomainEvent.of(DomainEventNames.PAYMENT_REFUNDED, "payment-service", payload));
+            } catch (AmqpException ex) {
+                log.warn("Could not publish {} for order {}: {}", DomainEventNames.PAYMENT_REFUNDED, orderId, ex.getMessage());
+            }
+        });
     }
 
     static String underpaidNote(String description, BigDecimal received, BigDecimal required) {
@@ -1112,14 +1118,33 @@ public class PaymentService {
     }
 
     private void publish(String eventName, PaymentRecord payment) {
-        try {
-            rabbitTemplate.convertAndSend(
-                    DomainEventNames.EXCHANGE,
-                    eventName,
-                    DomainEvent.of(eventName, "payment-service", eventPayload(payment)));
-        } catch (AmqpException ex) {
-            log.warn("Could not publish {} for payment {}: {}", eventName, payment.getId(), ex.getMessage());
+        Map<String, Object> payload = eventPayload(payment);
+        Long paymentId = payment.getId();
+        afterCommit(() -> {
+            try {
+                rabbitTemplate.convertAndSend(
+                        DomainEventNames.EXCHANGE,
+                        eventName,
+                        DomainEvent.of(eventName, "payment-service", payload));
+            } catch (AmqpException ex) {
+                log.warn("Could not publish {} for payment {}: {}", eventName, paymentId, ex.getMessage());
+            }
+        });
+    }
+
+    /// Sự kiện chỉ rời service khi dữ liệu đã commit: transaction bị huỷ (vd bản webhook trùng thua tranh chấp)
+    /// thì không gửi gì, và bên nhận đọc lại luôn thấy đúng trạng thái đã báo. Ngoài transaction thì gửi ngay.
+    private static void afterCommit(Runnable send) {
+        if (!TransactionSynchronizationManager.isSynchronizationActive()) {
+            send.run();
+            return;
         }
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCommit() {
+                send.run();
+            }
+        });
     }
 
     private Map<String, Object> eventPayload(PaymentRecord payment) {
