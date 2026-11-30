@@ -914,6 +914,75 @@ class DroneOrderMaintenanceServiceTest {
         return order;
     }
 
+    // ------------------------------------------------------------------ F1-G15 đối chiếu cân ở trạm
+
+    private com.huynqb.laundrylocker.order.model.DronePickup weighedAtHome(int grams) {
+        var pickup = new com.huynqb.laundrylocker.order.model.DronePickup();
+        pickup.setOrderId(21L);
+        pickup.setWeighedGrams(grams);
+        when(pickupRepository.findByOrderId(21L)).thenReturn(Optional.of(pickup));
+        return pickup;
+    }
+
+    @Test
+    void stationWeightWithinToleranceOfHomeWeightNeedsNoApprovalAndNoSurcharge() {
+        DroneOrderMaintenanceService service = newService();
+        LockerOrder order = droneOrder(21L, "ACCEPTED");
+        DroneMission mission = awaitingLoading(order);
+        weighedAtHome(1180);
+
+        DroneMissionResponse response = service.confirmLoading(21L, 99L, "load-1",
+                new ConfirmDroneLoadingRequest(1200, null, true, true, true, null, null, "  Hàng dễ vỡ  "));
+
+        // Đã cân tại nhà: phụ phí chốt ở nhà, trạm không thu nữa dù 1200 g > khai báo 500 g.
+        assertNull(response.weightSurcharge());
+        assertEquals("PAID", order.getPaymentStatus());
+        assertNull(mission.getWeightMismatchGrams());
+        assertEquals("Hàng dễ vỡ", mission.getOperatorNote());
+        assertEquals("READY_TO_LAUNCH", mission.getStatus());
+    }
+
+    @Test
+    void stationWeightMismatchBlocksLaunchUntilAnAdminApproves() {
+        DroneOrderMaintenanceService service = newService();
+        LockerOrder order = droneOrder(21L, "ACCEPTED");
+        DroneMission mission = awaitingLoading(order);
+        weighedAtHome(1000);
+
+        service.confirmLoading(21L, 99L, "load-1",
+                new ConfirmDroneLoadingRequest(1200, null, true, true, true, null));
+
+        assertEquals(200, mission.getWeightMismatchGrams());
+        BusinessException blocked = assertThrows(BusinessException.class, () -> service.launch(21L, 99L, "launch-1"));
+        assertEquals("DRONE_WEIGHT_MISMATCH_PENDING", blocked.getCode());
+
+        service.approveWeightMismatch(21L, 1L, "Đã gọi KTV, cân ở nhà đọc sai");
+
+        assertEquals(1L, mission.getWeightMismatchApprovedBy());
+        assertNotNull(mission.getWeightMismatchApprovedAt());
+        assertEquals("Đã gọi KTV, cân ở nhà đọc sai", mission.getWeightMismatchNote());
+        // Duyệt rồi thì không duyệt lần nữa.
+        assertEquals("DRONE_WEIGHT_MISMATCH_NOT_PENDING",
+                assertThrows(BusinessException.class, () -> service.approveWeightMismatch(21L, 1L, null)).getCode());
+    }
+
+    @Test
+    void reloadingClearsAnEarlierApproval() {
+        DroneOrderMaintenanceService service = newService();
+        LockerOrder order = droneOrder(21L, "ACCEPTED");
+        DroneMission mission = awaitingLoading(order);
+        weighedAtHome(1000);
+        mission.setWeightMismatchGrams(200);
+        mission.setWeightMismatchApprovedAt(java.time.LocalDateTime.now());
+        mission.setWeightMismatchApprovedBy(1L);
+
+        service.confirmLoading(21L, 99L, "load-2",
+                new ConfirmDroneLoadingRequest(1400, null, true, true, true, null));
+
+        assertEquals(400, mission.getWeightMismatchGrams());
+        assertNull(mission.getWeightMismatchApprovedAt());
+    }
+
     private void markLoadingConfirmed(DroneMission mission) {
         mission.setPayloadWeightGrams(1200);
         mission.setSealCode("SEAL-21");

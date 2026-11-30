@@ -269,8 +269,14 @@ public abstract class DroneFlowPostgresTestBase extends OrderServicePostgresTest
         long orderId = book().orderId();
         pay(orderId);
         pickupService.accept(orderId, technicianId);
+        weighAsDeclared(orderId, technicianId);
         pickupService.confirmPickedUp(orderId, technicianId, pickup(orderId).getPickupCode(), true, null);
         return orderId;
+    }
+
+    /// Checklist tại nhà (F1-G15): KTV cân kiện đúng số đã khai báo (1200 g) — không phụ phí.
+    protected void weighAsDeclared(long orderId, long technicianId) {
+        pickupService.weighAtPickup(orderId, technicianId, 1200, null);
     }
 
     protected LockerOrder order(long orderId) {
