@@ -10,6 +10,7 @@ public record PagedMaintenanceSchedulesResponse(
         int size,
         long totalElements,
         int totalPages,
+        long awaitingReviewCount,
         long ongoingCount,
         long upcomingCount,
         long endedCount,

@@ -2503,9 +2503,19 @@ public class LockerService {
                 .filter(s -> lockerId == null || lockerId.equals(s.getLockerId()))
                 .filter(s -> droneUnitId == null || droneUnitId.equals(s.getDroneUnitId()))
                 .map(s -> toSchedule(s, technicianNames))
-                .filter(dto -> "ALL".equals(normalizedStatus) || normalizedStatus.equalsIgnoreCase(dto.lifecycleStatus()))
+                .filter(dto -> matchesScheduleStatusFilter(dto, normalizedStatus))
                 .sorted(SCHEDULE_NEAREST_FIRST)
                 .toList();
+    }
+
+    private static boolean matchesScheduleStatusFilter(MaintenanceScheduleResponse dto, String normalizedStatus) {
+        if ("ALL".equals(normalizedStatus)) {
+            return true;
+        }
+        if ("AWAITING_REVIEW".equals(normalizedStatus)) {
+            return Boolean.TRUE.equals(dto.awaitingAdminReview());
+        }
+        return normalizedStatus.equalsIgnoreCase(dto.lifecycleStatus());
     }
 
     /// Danh sách lịch kiểm tra có phân trang + lọc trạng thái vòng đời + tìm kiếm (Admin web).
@@ -2546,6 +2556,7 @@ public class LockerService {
                 .filter(dto -> droneUnitId == null || droneUnitId.equals(dto.droneUnitId()))
                 .toList();
 
+        long awaitingReviewCount = base.stream().filter(s -> Boolean.TRUE.equals(s.awaitingAdminReview())).count();
         long ongoingCount = base.stream().filter(s -> "ONGOING".equals(s.lifecycleStatus())).count();
         long upcomingCount = base.stream().filter(s -> "UPCOMING".equals(s.lifecycleStatus())).count();
         long endedCount = base.stream().filter(s -> "ENDED".equals(s.lifecycleStatus())).count();
@@ -2553,7 +2564,7 @@ public class LockerService {
         // Thống kê theo thiết bị (lọc theo KTV + status, giữ nguyên đếm của từng thiết bị để chuyển đổi nhanh)
         List<MaintenanceScheduleResponse> deviceFacetPool = targetAndSearch.stream()
                 .filter(dto -> technicianId == null || technicianId.equals(dto.assignedTechnicianId()))
-                .filter(dto -> "ALL".equals(normalizedStatus) || normalizedStatus.equalsIgnoreCase(dto.lifecycleStatus()))
+                .filter(dto -> matchesScheduleStatusFilter(dto, normalizedStatus))
                 .toList();
         Map<Long, Long> deviceCounts = new HashMap<>();
         boolean droneTarget = "DRONE".equalsIgnoreCase(target);
@@ -2572,7 +2583,7 @@ public class LockerService {
         List<MaintenanceScheduleResponse> techFacetPool = targetAndSearch.stream()
                 .filter(dto -> lockerId == null || lockerId.equals(dto.lockerId()))
                 .filter(dto -> droneUnitId == null || droneUnitId.equals(dto.droneUnitId()))
-                .filter(dto -> "ALL".equals(normalizedStatus) || normalizedStatus.equalsIgnoreCase(dto.lifecycleStatus()))
+                .filter(dto -> matchesScheduleStatusFilter(dto, normalizedStatus))
                 .toList();
         Map<Long, Long> technicianCounts = new HashMap<>();
         for (MaintenanceScheduleResponse dto : techFacetPool) {
@@ -2581,9 +2592,9 @@ public class LockerService {
             }
         }
 
-        List<MaintenanceScheduleResponse> filtered = "ALL".equals(normalizedStatus)
-                ? base
-                : base.stream().filter(s -> normalizedStatus.equalsIgnoreCase(s.lifecycleStatus())).toList();
+        List<MaintenanceScheduleResponse> filtered = base.stream()
+                .filter(s -> matchesScheduleStatusFilter(s, normalizedStatus))
+                .toList();
 
         long totalElements = filtered.size();
         int totalPages = totalElements == 0 ? 0 : (int) Math.ceil((double) totalElements / safeSize);
@@ -2593,7 +2604,7 @@ public class LockerService {
 
         return new PagedMaintenanceSchedulesResponse(
                 content, safePage, safeSize, totalElements, totalPages,
-                ongoingCount, upcomingCount, endedCount,
+                awaitingReviewCount, ongoingCount, upcomingCount, endedCount,
                 deviceCounts, technicianCounts,
                 deviceFacetPool.size(), techFacetPool.size());
     }
@@ -2842,6 +2853,11 @@ public class LockerService {
         }
         if (saved.getDroneUnitId() != null && !outcome.failed()) {
             synchronizeDroneOperationalStatus(saved.getDroneUnitId(), techId);
+        }
+        // KTV vừa hoàn thành kiểm tra (Đạt hoặc Không đạt, đang chờ quản trị viên ghi nhận) ⇒ thông báo Admin
+        if (!admin) {
+            notifyAdminsScheduleAwaitingReview(
+                    saved, techName, outcome.failed(), createdReport != null ? createdReport.getId() : null);
         }
         return toSchedule(saved);
     }
@@ -3098,37 +3114,124 @@ public class LockerService {
         return report;
     }
 
-    /// Nhắc KTV các lịch sắp/đã tới hạn — mỗi kỳ hạn một lần; lịch đang chờ phiếu KHÔNG ĐẠT thì bỏ
-    /// qua (KTV đã có phiếu). Lịch chưa có người phụ trách ⇒ nhắc mọi KTV của mảng đó.
+    /// Nhắc lịch kiểm tra định kỳ hằng ngày (theo giờ VN):
+    /// - KTV: nhắc 1 ngày trước hạn, trong ngày đến hạn, và mỗi ngày sau khi quá hạn (kèm số ngày quá hạn).
+    /// - Admin: khi lịch quá hạn từ `scheduleOverdueAdminAlertDays` ngày trở lên mà KTV chưa làm, gửi cảnh báo
+    ///   hằng ngày khuyến nghị kiểm tra hoặc đổi KTV phụ trách.
+    /// Bỏ qua lịch đã kết thúc, đang có phiếu sự cố mở, hoặc KTV đã kiểm tra xong đang chờ Admin ghi nhận.
     @Transactional
     public int remindDueSchedules() {
         LocalDateTime now = LocalDateTime.now();
-        LocalDateTime cutoff = now.plusHours(rules.scheduleReminderLeadHours());
+        java.time.ZoneId vnZone = java.time.ZoneId.of("Asia/Ho_Chi_Minh");
+        java.time.ZoneId sysZone = java.time.ZoneId.systemDefault();
+        java.time.LocalDate todayVn = now.atZone(sysZone).withZoneSameInstant(vnZone).toLocalDate();
+        LocalDateTime dayStartSystem = todayVn.atStartOfDay(vnZone).withZoneSameInstant(sysZone).toLocalDateTime();
+        LocalDateTime cutoff = todayVn.plusDays(2).atStartOfDay(vnZone).withZoneSameInstant(sysZone).toLocalDateTime();
+        java.time.format.DateTimeFormatter vnDateFmt = java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy");
+        int adminAlertDays = Math.max(1, rules.scheduleOverdueAdminAlertDays());
+
         int reminded = 0;
         Map<String, List<Long>> techniciansByRole = new HashMap<>();
+        List<Long> cachedAdminIds = null;
+
         for (MaintenanceSchedule schedule :
-                scheduleRepository.findByActiveTrueAndLastDueNotifiedAtIsNullAndNextDueAtBefore(cutoff)) {
-            if (schedule.getPendingReportId() != null) {
+                scheduleRepository.findByActiveTrueAndDeletedAtIsNullAndNextDueAtBefore(cutoff)) {
+            if (schedule.getNextDueAt() == null) {
                 continue;
             }
-            if (schedule.getEndDate() != null && now.isAfter(schedule.getEndDate())) {
+            // Đã có phiếu sự cố mở thì bỏ qua (KTV đang xử lý phiếu sự cố rồi)
+            boolean hasOpenPending = schedule.getPendingReportId() != null
+                    && reportRepository.findById(schedule.getPendingReportId())
+                            .map(r -> OPEN_REPORT_STATUSES.contains(r.getStatus()))
+                            .orElse(true);
+            if (hasOpenPending) {
                 continue;
             }
-            if (scheduleRepository.markDueNotified(schedule.getId(), now) == 0) {
+            // Lịch đã kết thúc theo ngày VN thì không nhắc nữa
+            if (schedule.getEndDate() != null) {
+                java.time.LocalDate endDayVn = schedule.getEndDate()
+                        .atZone(sysZone).withZoneSameInstant(vnZone).toLocalDate();
+                if (endDayVn.isBefore(todayVn)) {
+                    continue;
+                }
+            }
+            // KTV đã kiểm tra xong kỳ này và đang chờ Admin ghi nhận ⇒ không nhắc KTV nữa
+            MaintenanceInspectionLog latestLog = schedule.getId() == null
+                    ? null
+                    : inspectionLogRepository.findFirstByScheduleIdOrderByCreatedAtDesc(schedule.getId()).orElse(null);
+            if (isAwaitingAdminReview(schedule, latestLog, now, false)) {
                 continue;
             }
-            String target = schedule.getLockerId() != null
+
+            java.time.LocalDate dueDayVn = schedule.getNextDueAt()
+                    .atZone(sysZone).withZoneSameInstant(vnZone).toLocalDate();
+            long daysUntilDue = java.time.temporal.ChronoUnit.DAYS.between(todayVn, dueDayVn);
+            if (daysUntilDue > 1) {
+                continue;
+            }
+            // Mỗi ngày theo giờ VN chỉ gửi 1 lần (chống trùng nhiều instance)
+            if (scheduleRepository.markDueNotifiedForDay(schedule.getId(), now, dayStartSystem) == 0) {
+                continue;
+            }
+
+            boolean isLocker = schedule.getLockerId() != null;
+            String target = isLocker
                     ? "tủ " + lockerLabel(schedule.getLockerId())
-                    : "drone " + droneUnitRepository.findById(schedule.getDroneUnitId())
-                            .map(DroneUnit::getCode).orElse("#" + schedule.getDroneUnitId());
-            String when = schedule.getNextDueAt().isAfter(now) ? "sắp tới hạn" : "đã tới hạn";
-            String message = "Lịch \"" + schedule.getTitle() + "\" tại " + target + " " + when + " kiểm tra.";
+                    : "drone " + droneLabel(schedule.getDroneUnitId());
+            String dueDateStr = dueDayVn.format(vnDateFmt);
+            String eventType = isLocker ? DomainEventNames.LOCKER_SCHEDULE_DUE : DRONE_SCHEDULE_DUE;
+
+            String ktvTitle;
+            String ktvMessage;
+            if (daysUntilDue == 1) {
+                ktvTitle = isLocker ? "Sắp đến hạn kiểm tra định kỳ" : "Sắp đến hạn kiểm tra drone";
+                ktvMessage = "Nhắc lịch: \"" + schedule.getTitle() + "\" tại " + target
+                        + " sẽ đến hạn kiểm tra vào ngày mai (" + dueDateStr + ").";
+            } else if (daysUntilDue == 0) {
+                ktvTitle = isLocker ? "Đến hạn kiểm tra định kỳ hôm nay" : "Đến hạn kiểm tra drone hôm nay";
+                ktvMessage = "Hôm nay (" + dueDateStr + ") là hạn kiểm tra định kỳ \"" + schedule.getTitle()
+                        + "\" tại " + target + ". Vui lòng thực hiện kiểm tra.";
+            } else {
+                long overdueDays = -daysUntilDue;
+                ktvTitle = isLocker ? "Quá hạn kiểm tra định kỳ" : "Quá hạn kiểm tra drone";
+                ktvMessage = "Cảnh báo: Lịch \"" + schedule.getTitle() + "\" tại " + target
+                        + " đã quá hạn kiểm tra " + overdueDays + " ngày (hạn: " + dueDateStr
+                        + "). Vui lòng thực hiện ngay.";
+            }
+
             List<Long> recipients = schedule.getAssignedTechnicianId() != null
                     ? List.of(schedule.getAssignedTechnicianId())
                     : techniciansByRole.computeIfAbsent(scheduleTechnicianRole(schedule), this::technicianIds);
-            String eventType = schedule.getLockerId() != null ? DomainEventNames.LOCKER_SCHEDULE_DUE : DRONE_SCHEDULE_DUE;
             for (Long technicianId : recipients) {
-                publishStaffNotification(eventType, technicianId, schedule.getId(), "MAINTENANCE_SCHEDULE", message);
+                publishStaffNotification(
+                        eventType, technicianId, schedule.getId(), "MAINTENANCE_SCHEDULE", ktvTitle, ktvMessage);
+            }
+
+            // Quá hạn >= X ngày (cấu hình admin, mặc định 2 ngày) ⇒ cảnh báo Admin kiểm tra / cân nhắc đổi KTV
+            long overdueDays = -daysUntilDue;
+            if (overdueDays >= adminAlertDays) {
+                if (cachedAdminIds == null) {
+                    cachedAdminIds = technicianIds("ADMIN");
+                }
+                if (!cachedAdminIds.isEmpty()) {
+                    String assignedTechName = schedule.getAssignedTechnicianId() != null
+                            ? resolveUserName(schedule.getAssignedTechnicianId())
+                            : null;
+                    String assigneeNote = StringUtils.hasText(assignedTechName)
+                            ? " (KTV phụ trách: " + assignedTechName + ")"
+                            : " (chưa phân công KTV)";
+                    String actionHint = StringUtils.hasText(assignedTechName)
+                            ? "Vui lòng kiểm tra tiến độ và cân nhắc đổi KTV phụ trách."
+                            : "Vui lòng phân công KTV phụ trách ngay.";
+                    String adminTitle = "Cảnh báo lịch kiểm tra quá hạn " + overdueDays + " ngày";
+                    String adminMessage = "Lịch \"" + schedule.getTitle() + "\" tại " + target + assigneeNote
+                            + " đã quá hạn kiểm tra " + overdueDays + " ngày (hạn: " + dueDateStr
+                            + ") nhưng chưa được thực hiện. " + actionHint;
+                    for (Long adminId : cachedAdminIds) {
+                        publishStaffNotification(
+                                eventType, adminId, schedule.getId(), "MAINTENANCE_SCHEDULE", adminTitle, adminMessage);
+                    }
+                }
             }
             reminded++;
         }
@@ -5229,26 +5332,56 @@ public class LockerService {
         return lockerRepository.findById(lockerId).map(LockerUnit::getName).orElse("#" + lockerId);
     }
 
-    /// Thông báo in-app + push cho KTV (notification-service tạo theo `userId` trong payload, `type` = eventType).
+    /// Thông báo in-app + push cho KTV/Admin (notification-service tạo theo `userId` trong payload, `type` = eventType).
     private void publishStaffNotification(
             String eventType, Long userId, Long referenceId, String referenceType, String message) {
+        publishStaffNotification(eventType, userId, referenceId, referenceType, null, message);
+    }
+
+    private void publishStaffNotification(
+            String eventType, Long userId, Long referenceId, String referenceType, String title, String message) {
         if (userId == null) {
             return;
         }
         try {
+            Map<String, Object> payload = new HashMap<>();
+            payload.put("userId", userId);
+            payload.put("referenceId", referenceId);
+            payload.put("referenceType", referenceType);
+            payload.put("message", message);
+            if (StringUtils.hasText(title)) {
+                payload.put("title", title);
+            }
             rabbitTemplate.convertAndSend(
                     DomainEventNames.EXCHANGE,
                     DRONE_EVENT_ROUTING_KEYS.getOrDefault(eventType, eventType),
-                    DomainEvent.of(
-                            eventType,
-                            "locker-service",
-                            Map.of(
-                                    "userId", userId,
-                                    "referenceId", referenceId,
-                                    "referenceType", referenceType,
-                                    "message", message)));
+                    DomainEvent.of(eventType, "locker-service", payload));
         } catch (AmqpException ex) {
             log.warn("Could not publish {} to user {}: {}", eventType, userId, ex.getMessage());
+        }
+    }
+
+    private void notifyAdminsScheduleAwaitingReview(
+            MaintenanceSchedule schedule, String technicianName, boolean failed, Long createdReportId) {
+        if (schedule == null || schedule.getId() == null) {
+            return;
+        }
+        List<Long> adminIds = technicianIds("ADMIN");
+        if (adminIds.isEmpty()) {
+            return;
+        }
+        boolean isLocker = schedule.getLockerId() != null;
+        String eventType = isLocker ? DomainEventNames.LOCKER_SCHEDULE_DUE : DRONE_SCHEDULE_DUE;
+        String target = isLocker ? "tủ " + lockerLabel(schedule.getLockerId()) : "drone " + droneLabel(schedule.getDroneUnitId());
+        String who = StringUtils.hasText(technicianName) ? "KTV " + technicianName : "Kỹ thuật viên";
+        String verdict = failed
+                ? (createdReportId != null ? "Không đạt · đã mở phiếu RPT-" + createdReportId : "Không đạt")
+                : "Đạt";
+        String title = "KTV đã kiểm tra · Cần QTV ghi nhận";
+        String msg = who + " đã hoàn thành kiểm tra định kỳ \"" + schedule.getTitle() + "\" tại " + target
+                + " (Kết quả KTV: " + verdict + "). Vui lòng kiểm tra và ghi nhận kết quả.";
+        for (Long adminId : adminIds) {
+            publishStaffNotification(eventType, adminId, schedule.getId(), "MAINTENANCE_SCHEDULE", title, msg);
         }
     }
 

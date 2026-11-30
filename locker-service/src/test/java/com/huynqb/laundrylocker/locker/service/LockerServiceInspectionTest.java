@@ -435,7 +435,7 @@ class LockerServiceInspectionTest {
         unassigned.setId(4L);
         unassigned.setLockerId(LOCKER_ID);
         unassigned.setTitle("Vệ sinh");
-        unassigned.setNextDueAt(LocalDateTime.now().plusHours(3));
+        unassigned.setNextDueAt(LocalDateTime.now().plusDays(1));
         MaintenanceSchedule waitingOnTicket = new MaintenanceSchedule();
         waitingOnTicket.setId(5L);
         waitingOnTicket.setLockerId(LOCKER_ID);
@@ -446,11 +446,11 @@ class LockerServiceInspectionTest {
         alreadyTaken.setLockerId(LOCKER_ID);
         alreadyTaken.setAssignedTechnicianId(TECH);
         alreadyTaken.setNextDueAt(originalDue);
-        when(scheduleRepository.findByActiveTrueAndLastDueNotifiedAtIsNullAndNextDueAtBefore(any()))
+        when(scheduleRepository.findByActiveTrueAndDeletedAtIsNullAndNextDueAtBefore(any()))
                 .thenReturn(List.of(schedule, unassigned, waitingOnTicket, alreadyTaken));
-        when(scheduleRepository.markDueNotified(eq(SCHEDULE_ID), any())).thenReturn(1);
-        when(scheduleRepository.markDueNotified(eq(4L), any())).thenReturn(1);
-        when(scheduleRepository.markDueNotified(eq(6L), any())).thenReturn(0);
+        when(scheduleRepository.markDueNotifiedForDay(eq(SCHEDULE_ID), any(), any())).thenReturn(1);
+        when(scheduleRepository.markDueNotifiedForDay(eq(4L), any(), any())).thenReturn(1);
+        when(scheduleRepository.markDueNotifiedForDay(eq(6L), any(), any())).thenReturn(0);
         when(userClient.listByRole("LOCKER_TECHNICIAN"))
                 .thenReturn(ApiResponse.ok(List.of(user(TECH, "LOCKER_TECHNICIAN"), user(OTHER_TECH, "LOCKER_TECHNICIAN"))));
 
@@ -463,7 +463,90 @@ class LockerServiceInspectionTest {
                 .map(event -> ((DomainEvent) event).payload().get("userId"))
                 .toList();
         assertEquals(List.of(TECH, TECH, OTHER_TECH), recipients);
-        verify(scheduleRepository, never()).markDueNotified(eq(5L), any());
+        verify(scheduleRepository, never()).markDueNotifiedForDay(eq(5L), any(), any());
+    }
+
+    @Test
+    void remindDueSchedulesNotifiesDayBeforeDueDayOverdueDailyAndAlertsAdmin() {
+        java.time.ZoneId vnZone = java.time.ZoneId.of("Asia/Ho_Chi_Minh");
+        java.time.ZoneId sysZone = java.time.ZoneId.systemDefault();
+        java.time.LocalDate todayVn = java.time.LocalDate.now(vnZone);
+        LocalDateTime tomorrow = todayVn.plusDays(1).atTime(9, 0).atZone(vnZone).withZoneSameInstant(sysZone).toLocalDateTime();
+        LocalDateTime today = todayVn.atTime(9, 0).atZone(vnZone).withZoneSameInstant(sysZone).toLocalDateTime();
+        LocalDateTime overdue3Days = todayVn.minusDays(3).atTime(9, 0).atZone(vnZone).withZoneSameInstant(sysZone).toLocalDateTime();
+
+        MaintenanceSchedule sTomorrow = new MaintenanceSchedule();
+        sTomorrow.setId(301L);
+        sTomorrow.setLockerId(LOCKER_ID);
+        sTomorrow.setTitle("Lịch ngày mai");
+        sTomorrow.setAssignedTechnicianId(TECH);
+        sTomorrow.setNextDueAt(tomorrow);
+
+        MaintenanceSchedule sToday = new MaintenanceSchedule();
+        sToday.setId(302L);
+        sToday.setLockerId(LOCKER_ID);
+        sToday.setTitle("Lịch hôm nay");
+        sToday.setAssignedTechnicianId(TECH);
+        sToday.setNextDueAt(today);
+
+        MaintenanceSchedule sOverdue = new MaintenanceSchedule();
+        sOverdue.setId(303L);
+        sOverdue.setLockerId(LOCKER_ID);
+        sOverdue.setTitle("Lịch quá hạn");
+        sOverdue.setAssignedTechnicianId(TECH);
+        sOverdue.setNextDueAt(overdue3Days);
+
+        when(scheduleRepository.findByActiveTrueAndDeletedAtIsNullAndNextDueAtBefore(any()))
+                .thenReturn(List.of(sTomorrow, sToday, sOverdue));
+        when(scheduleRepository.markDueNotifiedForDay(any(), any(), any())).thenReturn(1);
+        when(userClient.listByRole("ADMIN"))
+                .thenReturn(ApiResponse.ok(List.of(user(1L, "ADMIN"))));
+
+        assertEquals(3, service.remindDueSchedules());
+
+        ArgumentCaptor<DomainEvent> events = ArgumentCaptor.forClass(DomainEvent.class);
+        // 3 thông báo cho KTV (trước 1 ngày, trong ngày, quá hạn 3 ngày) + 1 cảnh báo Admin cho lịch quá hạn >= 2 ngày
+        verify(rabbitTemplate, times(4)).convertAndSend(
+                eq(DomainEventNames.EXCHANGE), eq(DomainEventNames.LOCKER_SCHEDULE_DUE), events.capture());
+
+        List<DomainEvent> all = events.getAllValues();
+        assertTrue(all.get(0).payload().get("message").toString().contains("ngày mai"));
+        assertEquals(TECH, all.get(0).payload().get("userId"));
+        assertTrue(all.get(1).payload().get("message").toString().contains("Hôm nay"));
+        assertEquals(TECH, all.get(1).payload().get("userId"));
+        assertTrue(all.get(2).payload().get("message").toString().contains("quá hạn kiểm tra 3 ngày"));
+        assertEquals(TECH, all.get(2).payload().get("userId"));
+        // Cảnh báo Admin
+        assertEquals(1L, all.get(3).payload().get("userId"));
+        assertTrue(all.get(3).payload().get("title").toString().contains("quá hạn 3 ngày"));
+        assertTrue(all.get(3).payload().get("message").toString().contains("đổi KTV"));
+    }
+
+    @Test
+    void technicianCompletionNotifiesAdminsToRecordAndAppearsInAwaitingReviewFilter() {
+        when(userClient.listByRole("ADMIN"))
+                .thenReturn(ApiResponse.ok(List.of(user(1L, "ADMIN"), user(2L, "ADMIN"))));
+
+        service.completeSchedule(SCHEDULE_ID, items("PASS", "PASS", "PASS"), TECH, false, "LOCKER");
+
+        ArgumentCaptor<DomainEvent> events = ArgumentCaptor.forClass(DomainEvent.class);
+        verify(rabbitTemplate, times(2)).convertAndSend(
+                eq(DomainEventNames.EXCHANGE), eq(DomainEventNames.LOCKER_SCHEDULE_DUE), events.capture());
+        assertEquals(List.of(1L, 2L), events.getAllValues().stream().map(e -> e.payload().get("userId")).toList());
+        assertEquals("KTV đã kiểm tra · Cần QTV ghi nhận", events.getAllValues().get(0).payload().get("title"));
+
+        // Kiểm tra lọc AWAITING_REVIEW trên listSchedulesPaged
+        MaintenanceInspectionLog unreviewedLog = savedLog();
+        unreviewedLog.setId(777L);
+        unreviewedLog.setCreatedAt(LocalDateTime.now());
+        when(scheduleRepository.findByDeletedAtIsNullOrderByNextDueAtAsc()).thenReturn(List.of(schedule));
+        when(inspectionLogRepository.findFirstByScheduleIdOrderByCreatedAtDesc(SCHEDULE_ID))
+                .thenReturn(Optional.of(unreviewedLog));
+
+        var awaitingPage = service.listSchedulesPaged("LOCKER", "AWAITING_REVIEW", null, null, null, null, 0, 10);
+        assertEquals(1L, awaitingPage.awaitingReviewCount());
+        assertEquals(1L, awaitingPage.totalElements());
+        assertEquals(SCHEDULE_ID, awaitingPage.content().get(0).id());
     }
 
     @Test

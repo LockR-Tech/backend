@@ -25,6 +25,7 @@ public class LockerSettingsCatalog implements SettingsCatalog {
     public static final String PENALTY_SUSPENDED_OVERDUE = "app.maintenance.penalty-suspended-overdue";
     public static final String REQUIRE_RESOLUTION_PHOTO = "app.maintenance.require-resolution-photo";
     public static final String SCHEDULE_REMINDER_LEAD_HOURS = "app.maintenance.schedule-reminder-lead-hours";
+    public static final String SCHEDULE_OVERDUE_ADMIN_ALERT_DAYS = "app.maintenance.schedule-overdue-admin-alert-days";
     public static final String REPORT_PHOTOS_PER_REQUEST_REPORTER = "app.maintenance.report-photos-per-request-reporter";
     public static final String REPORT_PHOTOS_PER_REQUEST_STAFF = "app.maintenance.report-photos-per-request-staff";
     public static final String REPORT_PHOTOS_REPORTER_TOTAL = "app.maintenance.report-photos-reporter-total";
@@ -80,9 +81,12 @@ public class LockerSettingsCatalog implements SettingsCatalog {
                         "KTV phải có ít nhất một ảnh nghiệm thu mới hoàn tất được phiếu (admin không bị chặn).",
                         false).asPublic(),
                 integer(SCHEDULE_REMINDER_LEAD_HOURS, MAINTENANCE, "Nhắc lịch kiểm tra trước hạn",
-                        "Mỗi sáng (07:00) nhắc KTV các lịch định kỳ sẽ tới hạn trong số giờ này hoặc đã quá hạn; "
-                                + "mỗi kỳ chỉ nhắc một lần. 0 = chỉ nhắc khi đã tới hạn.",
+                        "Mỗi sáng (07:00) nhắc KTV 1 ngày trước hạn, trong ngày đến hạn và mỗi ngày sau khi quá hạn.",
                         24, 0, 720, "giờ"),
+                integer(SCHEDULE_OVERDUE_ADMIN_ALERT_DAYS, MAINTENANCE, "Cảnh báo admin khi lịch định kỳ quá hạn từ",
+                        "Khi lịch kiểm tra định kỳ quá hạn từ số ngày này trở lên mà KTV chưa kiểm tra, "
+                                + "hệ thống gửi cảnh báo hằng ngày cho quản trị viên để xem xét đôn đốc hoặc đổi KTV.",
+                        2, 1, 30, "ngày"),
                 integer(REPORT_PHOTOS_PER_REQUEST_REPORTER, MAINTENANCE, "Số ảnh người báo gửi mỗi lần",
                         "Số ảnh hiện trường tối đa trong một lần báo sự cố hoặc bổ sung ảnh.", 5, 1, 50, "ảnh")
                         .asPublic(),

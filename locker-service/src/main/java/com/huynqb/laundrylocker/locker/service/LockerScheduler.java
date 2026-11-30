@@ -54,7 +54,8 @@ public class LockerScheduler {
         }
     }
 
-    // Giờ VN (JVM chạy UTC). Mỗi kỳ hạn chỉ nhắc một lần nên chạy lại cũng không nhắc trùng.
+    // Giờ VN (JVM chạy UTC). Hằng ngày 07:00 nhắc KTV 1 ngày trước hạn, trong ngày hạn, mỗi ngày quá hạn
+    // và cảnh báo Admin khi lịch quá hạn nhiều ngày (chống nhắc trùng trong ngày khi nhiều instance cùng chạy).
     @Scheduled(cron = "${app.maintenance.schedule-reminder-cron:0 0 7 * * *}", zone = "Asia/Ho_Chi_Minh")
     public void remindDueSchedules() {
         try {

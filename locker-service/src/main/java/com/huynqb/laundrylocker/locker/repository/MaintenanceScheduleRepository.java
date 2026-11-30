@@ -33,9 +33,22 @@ public interface MaintenanceScheduleRepository extends JpaRepository<Maintenance
     /// Lịch sắp/đã tới hạn mà kỳ hiện tại chưa được nhắc.
     List<MaintenanceSchedule> findByActiveTrueAndLastDueNotifiedAtIsNullAndNextDueAtBefore(LocalDateTime cutoff);
 
+    /// Lịch đang hoạt động chưa xoá mềm có hạn kiểm tra trước mốc cutoff (1 ngày trước hạn, hôm nay, hoặc quá hạn).
+    List<MaintenanceSchedule> findByActiveTrueAndDeletedAtIsNullAndNextDueAtBefore(LocalDateTime cutoff);
+
     /// Đánh dấu đã nhắc có điều kiện — nhiều instance cùng chạy job thì chỉ một bên nhắc.
     @Modifying
     @Query("update MaintenanceSchedule s set s.lastDueNotifiedAt = :now "
             + "where s.id = :id and s.lastDueNotifiedAt is null")
     int markDueNotified(@Param("id") Long id, @Param("now") LocalDateTime now);
+
+    /// Đánh dấu đã nhắc trong ngày hôm nay (theo mốc đầu ngày VN) để hỗ trợ nhắc 1 ngày trước hạn,
+    /// đúng ngày hạn và lặp hằng ngày khi quá hạn mà không bị gửi trùng khi nhiều instance cùng chạy.
+    @Modifying
+    @Query("update MaintenanceSchedule s set s.lastDueNotifiedAt = :now "
+            + "where s.id = :id and (s.lastDueNotifiedAt is null or s.lastDueNotifiedAt < :dayStart)")
+    int markDueNotifiedForDay(
+            @Param("id") Long id,
+            @Param("now") LocalDateTime now,
+            @Param("dayStart") LocalDateTime dayStart);
 }

@@ -48,6 +48,11 @@ public class LockerRules {
         return settings.getInt(SCHEDULE_REMINDER_LEAD_HOURS);
     }
 
+    /// Số ngày quá hạn kiểm tra định kỳ để bắt đầu gửi cảnh báo hằng ngày cho Admin (cân nhắc đổi KTV).
+    public int scheduleOverdueAdminAlertDays() {
+        return settings.getInt(SCHEDULE_OVERDUE_ADMIN_ALERT_DAYS);
+    }
+
     public int reportPhotosPerRequestReporter() {
         return settings.getInt(REPORT_PHOTOS_PER_REQUEST_REPORTER);
     }

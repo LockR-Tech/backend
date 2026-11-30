@@ -373,7 +373,7 @@ public class NotificationService {
                             : "LOCKER".equals(payload.get("referenceType"))
                                     ? "Phân công phụ trách tủ"
                                     : "Bạn được giao việc bảo trì";
-            case DomainEventNames.LOCKER_SCHEDULE_DUE -> "Lịch kiểm tra định kỳ tới hạn";
+            case DomainEventNames.LOCKER_SCHEDULE_DUE -> titleOr(payload, "Lịch kiểm tra định kỳ tới hạn");
             // locker-service gửi sự kiện của KTV drone trên cùng routing key locker.*, type riêng drone.*
             case "drone.report.routed" -> "Phiếu sự cố drone mới cần xử lý";
             case "drone.report.assigned" -> "MAINTENANCE_SCHEDULE".equals(payload.get("referenceType"))
@@ -381,7 +381,7 @@ public class NotificationService {
                     : "LOCKER_REPORT_RATING".equals(payload.get("referenceType"))
                             ? "Đánh giá dịch vụ drone"
                             : "Bạn được giao phiếu sự cố drone";
-            case "drone.schedule.due" -> "Lịch kiểm tra drone tới hạn";
+            case "drone.schedule.due" -> titleOr(payload, "Lịch kiểm tra drone tới hạn");
             case DomainEventNames.LOCKER_INSTALLATION_ASSIGNED -> "Bạn được giao lắp đặt tủ";
             case DomainEventNames.LOCKER_INSTALLATION_REVIEWED -> titleOr(payload, "Kết quả nghiệm thu lắp đặt tủ");
             case DomainEventNames.LOYALTY_POINTS_CHANGED -> titleOr(payload, "Điểm thưởng thay đổi");

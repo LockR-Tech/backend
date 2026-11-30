@@ -587,9 +587,9 @@ class LockerServiceDroneFleetTest {
         schedule.setTitle("Kiểm tra cánh quạt");
         schedule.setAssignedTechnicianId(84L);
         schedule.setNextDueAt(LocalDateTime.now().minusHours(1));
-        when(scheduleRepository.findByActiveTrueAndLastDueNotifiedAtIsNullAndNextDueAtBefore(any()))
+        when(scheduleRepository.findByActiveTrueAndDeletedAtIsNullAndNextDueAtBefore(any()))
                 .thenReturn(List.of(schedule));
-        when(scheduleRepository.markDueNotified(eq(31L), any())).thenReturn(1);
+        when(scheduleRepository.markDueNotifiedForDay(eq(31L), any(), any())).thenReturn(1);
         when(droneUnitRepository.findById(1L)).thenReturn(Optional.of(droneUnit(1L, 84L, DroneStatus.IDLE, 80)));
 
         assertEquals(1, service.remindDueSchedules());
