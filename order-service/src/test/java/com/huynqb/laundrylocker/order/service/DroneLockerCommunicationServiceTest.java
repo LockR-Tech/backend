@@ -1278,6 +1278,45 @@ class DroneLockerCommunicationServiceTest {
         assertEquals("MQTT_NOT_CONNECTED", disconnected.getCode());
     }
 
+    @Test
+    void adminServoTestTimesOutToFailedWhenDroneNeverReplies() {
+        mission.setStatus("COMPLETED");
+        connectedMqtt();
+        List<DroneLockerCommLog> savedLogs = new ArrayList<>();
+        lenient().when(commLogRepository.save(any(DroneLockerCommLog.class))).thenAnswer(call -> {
+            DroneLockerCommLog l = call.getArgument(0);
+            savedLogs.add(l);
+            return l;
+        });
+
+        var result = service.triggerServoTest(DRONE, null);
+        @SuppressWarnings("unchecked")
+        Map<String, Object> pendingMap = (Map<String, Object>) ReflectionTestUtils.getField(service, "pendingServoTests");
+        Object entry = pendingMap.get(result.commandId());
+        assertNotNull(entry);
+
+        // Backdate sentAt so expireServoTestRequests treats it as timed out.
+        var expired = new java.util.concurrent.atomic.AtomicReference<Object>();
+        pendingMap.computeIfPresent(result.commandId(), (k, old) -> {
+            try {
+                var ctor = old.getClass().getDeclaredConstructors()[0];
+                ctor.setAccessible(true);
+                return ctor.newInstance(result.commandId(), "corr", result.sessionId(), DRONE,
+                        LocalDateTime.now().minusSeconds(DroneLockerCommunicationService.SERVO_TEST_TIMEOUT_SECONDS + 5));
+            } catch (Exception e) {
+                throw new RuntimeException(e);
+            }
+        });
+
+        service.expireServoTestRequests();
+
+        verify(commLogRepository).resolvePendingByMessageId(result.commandId(), "FAILED");
+        assertTrue(savedLogs.stream().anyMatch(l ->
+                "SERVO_TEST_FAILED".equals(l.getEventType())
+                        && "SERVO_TEST_TIMEOUT".equals(l.getErrorCode())
+                        && "FAILED".equals(l.getProcessingStatus())));
+    }
+
     private void deliverSigned(String body) {
         String signature = DroneTelemetrySigner.sign(DroneTelemetrySigner.deviceKey(SECRET, DRONE),
                 DroneLockerCommunicationService.DRONE_EVENTS_TOPIC, body);
