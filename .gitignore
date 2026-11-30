@@ -6,3 +6,7 @@
 *.class
 .env
 .serena/
+
+# Python
+__pycache__/
+knowledge-eval.json

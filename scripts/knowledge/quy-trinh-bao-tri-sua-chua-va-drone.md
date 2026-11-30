@@ -1,63 +1,99 @@
 # Quy trình bảo trì, sửa chữa Kiosk/Drone và xử lý sự cố vận hành
 
-Tài liệu nội bộ dành cho kỹ thuật viên tủ (**LOCKER_TECHNICIAN**), kỹ thuật viên drone (**DRONE_TECHNICIAN**) và quản trị viên (**ADMIN**), chuẩn hoá cách phân biệt **Bảo trì (`MaintenanceSchedule`)** với **Sửa chữa / Sự cố (`LockerReport`)** trên cả Web Admin và Mobile KTV, cũng như quy trình vận hành & xử lý sự cố đội bay Drone.
+## Bấm Bảo trì cho Kiosk hoặc Drone thì hệ thống tạo phiếu bảo trì hay phiếu sự cố?
 
-## Nguyên tắc phân biệt Bảo trì và Sửa chữa trên toàn hệ thống
+Tài liệu nội bộ cho KTV tủ, KTV drone và admin.
 
-- **Bảo trì (`MaintenanceSchedule`)**: Áp dụng cho cả kiểm tra **định kỳ theo chu kỳ** (`intervalDays >= 1`) và **bảo trì đột xuất 1 lần** (`intervalDays = 0`). Dùng để kiểm tra sức khoẻ thiết bị, bảo dưỡng phòng ngừa theo checklist.
-- **Sửa chữa / Sự cố (`LockerReport`)**: Áp dụng khi thiết bị bị lỗi thực tế cần sửa chữa (khách báo hỏng ô, KTV/Admin báo sự cố, hoặc phát sinh khi một hạng mục kiểm tra bảo trì bị đánh dấu **Không đạt**). Có mã phiếu dạng `RPT-...`, tính hạn SLA và phân bổ trực tiếp KTV xử lý.
+- Bấm **Bảo trì** tạo **phiếu bảo trì 1 lần** (đột xuất), **không** tạo phiếu sự cố. Áp dụng cho Kiosk và Drone, trên web admin và app KTV.
+- Trên web admin, hộp bảo trì có tuỳ chọn tạo phiếu bảo trì (khuyến nghị bật). Tắt tuỳ chọn thì thiết bị chỉ đổi trạng thái: không có phiếu, không báo KTV và **không tự mở lại** — admin phải tự kích hoạt lại.
+- Trên app, KTV tủ bấm **Bảo trì tủ**; KTV drone chọn **Đang bảo trì** cho drone mình phụ trách. Phiếu giao luôn cho người bấm.
+- Bấm **Báo sự cố**, **Báo hỏng**, hoặc chuyển drone sang **Lỗi** thì tạo **phiếu sự cố** (`RPT-…`) có hạn SLA.
 
-### Hành vi chuẩn khi thao tác "Bảo trì" vs "Báo sự cố / Hỏng"
+## Bảo trì và sửa chữa khác nhau ở điểm nào?
 
-- **Tại Web Admin (`/admin/lockers`, `/admin/lockers/{id}`, `/admin/drones`, `/admin/drones/{id}`) và Mobile KTV Tủ / Mobile KTV Drone**:
-  - Bấm **Bảo trì** (chuyển Kiosk hoặc Drone sang trạng thái `MAINTENANCE`): hệ thống **tạo phiếu bảo trì 1 lần (`MaintenanceSchedule`, `intervalDays = 0`)** cho thiết bị tương ứng, gắn KTV phụ trách nếu có — **không tạo phiếu sự cố (`LockerReport`)**.
-  - Bấm **Hỏng / Báo sự cố** (hoặc chuyển Drone sang `FAULT`): hệ thống tạo **phiếu sự cố (`LockerReport`)** với phân loại `LOCKER`, `BOX`, `LANDING_PAD` hoặc `DRONE`.
-- **Đồng bộ giao diện xem lịch sử**:
-  - Trang **/admin/maintenance** hiển thị hai tab tách biệt: **Kế hoạch Kiosk** và **Kế hoạch Drone** (gồm cả lịch định kỳ lẫn phiếu bảo trì 1 lần).
-  - Trong chi tiết Kiosk (`/admin/lockers/{id}`) và chi tiết Drone (`/admin/drones/{id}`), tab **Sửa chữa & Bảo trì** hiển thị gộp cả danh sách **Phiếu sự cố** và **Lịch sử kiểm tra / bảo trì**.
+- **Bảo trì**: kiểm tra phòng ngừa theo checklist. Định kỳ (chu kỳ từ 1 ngày) hoặc 1 lần. Kết quả là biên bản kiểm tra.
+- **Sửa chữa / sự cố**: thiết bị lỗi thật. Phiếu `RPT-…` thuộc một loại: ô tủ, cả tủ, bãi đáp hoặc drone. Có SLA, nhật ký xử lý và ảnh nghiệm thu.
+- Hai loại nối với nhau: bảo trì có mục **Không đạt** thì tự mở phiếu sự cố; lịch chờ phiếu đó hoàn tất.
+- Xem lịch sử gộp cả hai ở tab **Sửa chữa & Bảo trì** trong chi tiết tủ hoặc chi tiết drone; trang **Bảo trì, sự cố thiết bị** tách riêng Kiosk và Drone.
 
-## Quy trình bảo trì và sửa chữa cho KTV Drone (`DRONE_TECHNICIAN`)
+## Tủ bảo trì 1 lần tự hoạt động lại khi nào?
 
-### Quản lý đội bay và phân công Drone
+- Phiếu bảo trì 1 lần được kiểm tra **đạt**, không còn phiếu sự cố nào đang chặn tủ và không còn phiếu bảo trì 1 lần nào chưa làm: tủ tự về **Hoạt động**.
+- Không đạt: phiếu sự cố được mở và **giữ tủ ở bảo trì**; hoàn tất phiếu cuối cùng thì tủ hoạt động lại.
+- Xoá phiếu bảo trì cũng trả tủ về hoạt động nếu không còn gì chặn.
+- Admin tự kích hoạt tủ thì các phiếu bảo trì 1 lần chưa làm của tủ tự đóng.
+- Tủ do admin bật bảo trì **không kèm phiếu** thì không tự mở.
 
-- Mỗi drone có trạng thái hoạt động: `ACTIVE` (Sẵn sàng), `IN_FLIGHT` (Đang bay), `MAINTENANCE` (Đang bảo trì), `FAULT` (Đang hỏng), hoặc `OFFLINE`.
-- Admin phân công KTV Drone phụ trách từng chiếc drone hoặc KTV chủ động theo dõi đội bay tại trạm mình quản lý trên ứng dụng Mobile KTV Drone.
+## Lập lịch kiểm tra định kỳ cần lưu ý gì?
 
-### Bảo trì Drone (`MaintenanceSchedule`)
+- Mỗi lịch nhắm **đúng một** thiết bị: một tủ hoặc một drone.
+- Checklist không được có hai tiêu chí trùng hoặc chứa nhau (so cả khi bỏ dấu).
+- Có ngày bắt đầu và ngày kết thúc thì chu kỳ không được dài hơn khoảng đó; ngày kết thúc không trước ngày bắt đầu.
+- Lịch drone mới tạo đưa drone sang **Đang bảo trì** cho tới lần kiểm tra đầu tiên đạt; drone đang giữ cho nhiệm vụ hoặc đang bay thì chưa tạo lịch được.
+- KTV được giao nhận thông báo. Lịch đang chờ nghiệm thu hoặc còn phiếu sự cố mở thì không xoá, không đổi KTV được.
 
-1. Khi Admin hoặc KTV Drone chuyển drone sang **Bảo trì**, một phiếu bảo trì 1 lần (`intervalDays = 0`) được mở ngay trong danh sách **Bảo trì (Đội bay Drone)**. Các lịch bảo trì định kỳ (kiểm tra cánh quạt, pin, cảm biến, hook/gripper, mạch Pixhawk, Raspberry Pi) cũng hiển thị cùng màn hình.
-2. KTV Drone kiểm tra theo danh sách hạng mục (checklist) và ghi nhận kết quả từng mục: `ĐẠT`, `KHÔNG ĐẠT`, hoặc `KHÔNG ÁP DỤNG`, kèm ghi chú và ảnh kiểm tra.
-3. **Nếu toàn bộ hạng mục ĐẠT (hoặc Không áp dụng)**:
-   - Phiếu bảo trì định kỳ tự động dời hạn sang chu kỳ mới.
-   - Phiếu bảo trì 1 lần tự đóng; nếu drone đang ở `MAINTENANCE` và không còn phiếu bảo trì 1 lần nào đang mở, hệ thống tự động đưa drone trở về trạng thái **Hoạt động (`ACTIVE`)**.
-4. **Nếu có hạng mục KHÔNG ĐẠT**:
-   - Hệ thống tự động sinh một **Phiếu sự cố Drone (`LockerReport`, type `DRONE`)** liên kết với kế hoạch bảo trì đó và giao cho KTV vừa kiểm tra.
-   - Drone chưa tự mở lại về `ACTIVE`; KTV sửa chữa xong phần lỗi và hoàn tất phiếu sự cố `RPT-...` thì hạn bảo trì mới được giải phóng và cập nhật.
+## Drone có những trạng thái nào và ai đổi được?
 
-### Sửa chữa Drone qua Phiếu sự cố (`LockerReport` - type `DRONE`)
+- **Sẵn sàng** (`IDLE`): nhận nhiệm vụ được.
+- **Đã giữ cho nhiệm vụ** (`RESERVED`) và **Đang bay** (`IN_FLIGHT`): do luồng điều phối đặt, không đổi tay.
+- **Đang sạc** (`CHARGING`), **Đang bảo trì** (`MAINTENANCE`), **Lỗi** (`FAULT`): KTV phụ trách hoặc admin đổi. Lỗi bắt buộc ghi lý do.
+- Drone còn phiếu sự cố mở thì không về **Sẵn sàng** hay **Đang sạc** được — hoàn tất phiếu, drone tự về hoạt động.
+- Drone đã giữ cho nhiệm vụ chỉ được báo Lỗi; drone đang bay phải dùng **Báo chuyến bay thất bại** trên nhiệm vụ.
+- Pin từ 20 % trở xuống (mặc định, admin chỉnh được) thì drone không được cất cánh.
 
-- Khi drone gặp lỗi phần cứng, hạ cánh lỗi, sự cố cơ cấu nhả hàng (`hook/gripper/servo/actuator`) hoặc không đạt bảo trì, phiếu sự cố được tạo cho drone.
-- KTV Drone bấm **Nhận việc**, ghi nhật ký sửa chữa + ảnh kiểm tra linh kiện, thay thế/hiệu chỉnh thiết bị, sau đó bấm **Hoàn tất** (kèm ảnh nghiệm thu nếu bật yêu cầu).
-- Khi phiếu sự cố cuối cùng của drone hoàn tất, drone (nếu không còn ở trạng thái bảo trì chủ động khác) được khôi phục sẵn sàng nhận chuyến bay.
+## Quy trình bảo trì drone cho KTV drone
 
-## Quy trình giao hàng bằng Drone và xử lý sự cố rơi kiện
+1. Tab **Đội bay**, chạm drone, chọn **Đang bảo trì**: app tạo phiếu bảo trì 1 lần giao cho bạn. Lịch định kỳ do admin tạo nằm ở tab **Định kỳ**.
+2. Bấm **Kiểm tra**, chấm đủ từng mục Đạt / Không đạt / Không áp dụng, kèm ghi chú và ảnh. Chưa tới hạn thì chưa ghi được.
+3. **Đạt hết**: lịch định kỳ dời hạn, phiếu 1 lần đóng. Drone về **Sẵn sàng** nếu không còn phiếu sự cố mở và không còn lịch nào chưa kiểm tra lần nào.
+4. **Có mục không đạt**: drone chuyển **Lỗi** và hệ thống mở phiếu sự cố giao cho bạn. Hoàn tất phiếu thì lịch mới dời hạn và drone mới về hoạt động.
 
-### 1. Lấy hàng tận nhà và nạp hàng vào Drone
+Đổi tay drone về Sẵn sàng hoặc Đang sạc sẽ đóng các phiếu bảo trì 1 lần chưa làm.
 
-- KTV Drone nhận lời mời lấy hàng tận nhà (nếu từ chối hoặc để quá hạn lời mời, hệ thống chờ hết thời gian cooldown mặc định `10 phút` mới mời lại cùng đơn).
-- Khi bấm **Đã lấy hàng**, hệ thống kiểm tra GPS ca trực của KTV phải nằm trong bán kính tối đa **300 mét** quanh điểm lấy hàng.
-- KTV kiểm tra kích thước thực tế (chuẩn tối đa mặc định `30 × 25 × 20 cm`), cân nặng và giá trị khai báo (tối đa `2.000.000 đ`). Nếu phát sinh phụ phí chênh lệch cân nặng, chờ khách thanh toán phụ phí (tối đa `60 phút`) trước khi cho phép nạp và phóng.
+## Sửa chữa drone qua phiếu sự cố
 
-### 2. Kiểm tra thời tiết và phóng Drone
+- Phiếu sự cố drone mở khi: KTV hoặc admin báo lỗi, bảo trì không đạt, chuyến bay thất bại, huỷ nhiệm vụ vì drone lỗi, hoặc kiểm tra an toàn sau sự cố rơi kiện.
+- Đổi trạng thái sang Lỗi khi drone đã có phiếu mở thì dùng lại phiếu đó; admin tạo báo cáo trên web thì luôn là phiếu mới.
+- Nhận phiếu cần đang **trong ca** và chưa bị chặn vì trễ SLA. Phiếu định tuyến riêng cho KTV phụ trách drone (nếu người đó trong ca), không thì cả đội drone cùng thấy.
+- Ghi bước xử lý và ảnh, rồi **Nghiệm thu & hoàn tất sự cố**. Hoàn tất phiếu cuối cùng: drone về **Sẵn sàng**, hoặc **Đang bảo trì** nếu còn lịch chưa kiểm tra lần nào.
 
-- Trước khi phóng, hệ thống kiểm tra dữ liệu thời tiết trên toàn tuyến trong cửa sổ `30 phút` (mặc định: gió ≤ `30 km/h`, gió giật ≤ `40 km/h`, tầm nhìn ≥ `1.500 m`, lượng mưa = `0 mm`, chặn mã WMO mưa/dông `51–99`).
-- Mỗi `5 phút`, hệ thống tự rà soát thời tiết tại các trạm có bãi đáp: trạm vượt ngưỡng bị tự động tạm dừng (`Thời tiết`) và tự mở lại khi trời đạt điều kiện an toàn. Lệnh dừng thủ công do Admin tạo không bị tự động mở lại.
-- Khi drone tới tủ nhận và mở nắp trượt thành công, hàng được thả vào ô nhận (`DRONE` -> chuyển `STORING`), nắp trượt đóng xong thì cấp mã lấy hàng cho người nhận.
+## Báo rơi kiện khi drone đang bay như thế nào?
 
-### 3. Xử lý sự cố rơi kiện / hạ cánh khẩn cấp (`DroneParcelIncident`)
+- Người báo: KTV drone đang phụ trách chuyến bay hoặc admin. Chỉ báo được khi chuyến đang ở các chặng từ khởi phóng tới đã đến tủ.
+- App: mở chi tiết đơn đang bay, mục **Giám sát camera trực tiếp**, bấm **Báo rơi kiện**, nhập mô tả quan sát (bắt buộc), ảnh là tuỳ chọn khi camera mất kết nối. Không dùng ảnh giả.
+- Hệ thống dừng luồng giao, ghi vị trí và số đo bay; không có dữ liệu bay thì lưu vị trí ước theo tuyến.
+- Drone chuyển **Lỗi**, phiếu kiểm tra an toàn drone được mở, nhiệm vụ thu hồi kiện được phân công.
+- Lệnh quay về tủ gửi chỉ được yêu cầu khi số đo bay còn mới và pin từ 15 % trở lên (mặc định, admin chỉnh được). Không gửi được thì bước quay về cần xử lý tay: đội bay đưa drone về, admin xác nhận drone đã về trạm.
 
-- Khi chuyến bay ở trạng thái `LAUNCHING`, `DEPARTED`, `EN_ROUTE`, `APPROACHING` hoặc `ARRIVED` gặp sự cố rơi kiện hoặc mất kiểm soát:
-  1. KTV / Hệ thống báo sự cố rơi kiện, ghi nhận toạ độ cuối, snapshot camera và trạng thái pin.
-  2. Nếu pin drone còn từ **15%** trở lên (`app.order.drone-return-min-battery`), KTV có thể ra lệnh drone quay về tủ gửi; nếu pin thấp hơn, drone tự hạ cánh an toàn theo autopilot.
-  3. KTV Drone được điều phối nhận nhiệm vụ thu hồi (`ACCEPT` -> `START_SEARCHING`) di chuyển tới vị trí rơi, tìm kiếm và gửi kết quả (`FOUND`, `NOT_FOUND`, hoặc `UNSAFE`) kèm mô tả tình trạng kiện hàng + ảnh hiện trường.
-  4. KTV mang kiện tìm thấy bàn giao về trạm bay / Hub (`confirmHubHandover`); Admin kiểm tra xác nhận đã về kho (`verifyRecovery`) trước khi lập phương án bồi thường hoặc giao lại cho khách hàng.
+## Sự cố rơi kiện: KTV thu hồi và bàn giao như thế nào?
+
+1. Người thu hồi là KTV **đang trong ca** gần điểm rơi nhất: KTV tủ, hoặc KTV drone không có đơn hay chuyến bay đang chạy. KTV ở mức Hạn chế SLA trở lên không được chọn. Không có ai thì giao KTV phụ trách tủ gần nhất, hoặc chờ admin phân công tay.
+2. **Nhận nhiệm vụ** › **Bắt đầu tìm kiếm** › **Ghi nhận kết quả tìm kiếm** kèm GPS, tình trạng kiện, ghi chú và ít nhất 1 ảnh.
+3. Admin xác minh kết quả. Kiện tìm thấy và còn giao được thì hệ thống chọn trạm bay gần nơi tìm thấy, ưu tiên trạm còn drone. Kiện hư nặng hoặc không dùng được thì không giao lại.
+4. KTV mang kiện tới trạm (hoặc Hub / kho) và xác nhận bàn giao. Chỉ kiện **đã tìm thấy** mới bàn giao được.
+5. Sau bàn giao, kiện chờ phương án xử lý với khách; KTV không phải làm gì thêm.
+
+## Sau khi thu hồi kiện, phương án với khách diễn ra thế nào?
+
+- Admin lập phương án sau khi kết quả thu hồi đã xác minh: giao lại miễn phí, giao lại kèm bồi thường một phần, chỉ bồi thường, hoặc thoả thuận riêng (phải ghi nội dung).
+- Giao lại chỉ đề xuất được khi kiện **đã về Hub / trạm** và không hư nặng.
+- Bồi thường vượt mức gợi ý phải ghi lý do điều chỉnh. Mức gợi ý tính theo tỷ lệ trên giá trị khai báo, mặc định 60 % (admin chỉnh được), chụp lại theo chính sách lúc khách đặt đơn.
+- Chỉ **người gửi** đồng ý hoặc yêu cầu xem xét lại. Yêu cầu xem xét thì admin gửi phiên bản mới.
+- Khách đồng ý giao lại: hệ thống tạo đơn drone 0 đồng, không có bước lấy hàng tận nhà; KTV drone tiếp nhận tại trạm giữ kiện. Đơn này không tự đóng vì quá hạn.
+- Khách đồng ý bồi thường: mặc định cần admin duyệt chi, sau đó chuyển khoản tay ở trang Hoàn tiền.
+- Sự cố tự đóng khi không còn phần giao lại hay chi trả nào dở.
+
+## Đơn drone bị chặn vì sự cố thiết bị: quan hệ giữa phiếu và đơn
+
+- Hệ thống tự rà các đơn drone đã thanh toán. Đơn bị chặn khi: admin tạm dừng bay, trạm dừng, thời tiết tuyến không an toàn, tủ nhận hoặc ô nhận hỏng, bãi đáp không tốt, tủ gửi hỏng hoặc hết drone, drone của nhiệm vụ lỗi, hoặc quá 120 phút sau khi lấy hàng mà chưa phóng (mặc định, admin chỉnh được).
+- Chưa gán drone mà tủ gửi có vấn đề thì hệ thống thử đổi sang tủ gửi khác.
+- Phiếu đóng, thiết bị hoạt động lại thì đơn **tự hết chặn**.
+- Bị chặn quá 30 phút (mặc định, admin chỉnh được) mà chưa khắc phục thì đơn tự đóng "giao không hoàn tất" và hoàn tiền. Ngoại lệ: drone đang bay và đơn giao lại sau sự cố rơi kiện không tự đóng.
+- Vì vậy khi sửa bãi đáp, ô drone hay drone, hãy hoàn tất phiếu ngay khi xong để đơn chạy tiếp.
+
+## Thời tiết: ngưỡng bay và tự dừng trạm hoạt động thế nào?
+
+- Ngưỡng mặc định (admin chỉnh được): gió ≤ 30 km/h, gió giật ≤ 40 km/h, tầm nhìn ≥ 1.500 m, không mưa, không có mã mưa dông; xét dự báo 30 phút tới trên tuyến.
+- Kiểm tra khi khách đặt đơn và khi phóng. Không có dữ liệu thời tiết thì mặc định chặn.
+- Mỗi 5 phút hệ thống rà các trạm có bãi đáp: vượt ngưỡng thì tự dừng trạm, đạt lại thì tự mở. Trạm do **admin** dừng thì hệ thống không tự mở.
+- Admin tắt "Kiểm tra thời tiết trước khi bay" chỉ để thử nghiệm: vẫn hiện dự báo nhưng không chặn; nhớ bật lại.
