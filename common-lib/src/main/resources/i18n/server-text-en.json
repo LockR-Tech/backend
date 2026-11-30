@@ -554,7 +554,7 @@
   "Không tìm thấy đơn của nhiệm vụ #{}": "Order for mission #{} not found",
   "Sự kiện nói đơn #{} nhưng drone đang chở đơn #{}": "The event refers to order #{} but the drone is carrying order #{}",
   "Sự kiện nói tủ #{} nhưng tủ nhận là #{}": "The event refers to locker #{} but the receiving locker is #{}",
-  "Đơn #{} không còn đang giao ({})": "Order #{} is no longer being delivered ({})",
+  "Đơn {} không còn đang giao ({})": "Order {} is no longer being delivered ({})",
   "Đơn đã có phiên giao đang chạy": "The order already has a delivery session running",
   "Mã ArUco phát hiện (#{}, {}) không khớp với ô đích #{} (cần mã #{}, {})": "The detected ArUco code (#{}, {}) does not match target box #{} (expected code #{}, {})",
   "Camera drone nhận diện đúng mã ArUco #{} của ô tủ": "The drone camera detected the correct ArUco code #{} for the box",
