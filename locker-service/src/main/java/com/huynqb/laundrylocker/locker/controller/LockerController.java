@@ -413,10 +413,13 @@ public class LockerController {
             @RequestParam(required = false, defaultValue = "false") boolean mine,
             @RequestParam(required = false) String target,
             @RequestParam(required = false) String status,
+            @RequestParam(required = false) Long lockerId,
+            @RequestParam(required = false) Long droneUnitId,
             @RequestHeader(value = "X-User-Id", required = false) Long userId,
             @RequestHeader(value = "X-User-Roles", required = false) String roles) {
         String allowedTarget = scheduleTargetForRoles(target, roles);
-        return ApiResponse.ok(lockerService.listSchedules(mine ? userId : null, allowedTarget, status));
+        return ApiResponse.ok(lockerService.listSchedules(
+                mine ? userId : null, allowedTarget, status, lockerId, droneUnitId));
     }
 
     @GetMapping({"/api/admin/lockers/schedules/paged", "/api/maintenance/schedules/paged"})
@@ -424,13 +427,16 @@ public class LockerController {
             @RequestParam(required = false) String target,
             @RequestParam(required = false) String status,
             @RequestParam(required = false) Long technicianId,
+            @RequestParam(required = false) Long lockerId,
+            @RequestParam(required = false) Long droneUnitId,
             @RequestParam(required = false) String search,
             @RequestParam(required = false, defaultValue = "0") int page,
             @RequestParam(required = false, defaultValue = "10") int size,
             @RequestHeader(value = "X-User-Roles", required = false) String roles) {
         String allowedTarget = scheduleTargetForRoles(target, roles);
         return ApiResponse.ok(
-                lockerService.listSchedulesPaged(allowedTarget, status, technicianId, search, page, size));
+                lockerService.listSchedulesPaged(
+                        allowedTarget, status, technicianId, lockerId, droneUnitId, search, page, size));
     }
 
     @PostMapping("/api/maintenance/schedules")

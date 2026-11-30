@@ -2488,12 +2488,20 @@ public class LockerService {
     /// `status` = ALL | ONGOING | UPCOMING | ENDED; sắp xếp lịch gần hạn nhất lên đầu.
     @Transactional(readOnly = true)
     public List<MaintenanceScheduleResponse> listSchedules(Long technicianId, String target, String status) {
+        return listSchedules(technicianId, target, status, null, null);
+    }
+
+    @Transactional(readOnly = true)
+    public List<MaintenanceScheduleResponse> listSchedules(
+            Long technicianId, String target, String status, Long lockerId, Long droneUnitId) {
         Map<Long, String> technicianNames = new HashMap<>();
         String normalizedStatus = StringUtils.hasText(status) ? status.trim().toUpperCase(Locale.ROOT) : "ALL";
         return scheduleRepository.findByDeletedAtIsNullOrderByNextDueAtAsc().stream()
                 .filter(s -> technicianId == null || technicianId.equals(s.getAssignedTechnicianId()))
                 .filter(s -> !"LOCKER".equalsIgnoreCase(target) || s.getLockerId() != null)
                 .filter(s -> !"DRONE".equalsIgnoreCase(target) || s.getDroneUnitId() != null)
+                .filter(s -> lockerId == null || lockerId.equals(s.getLockerId()))
+                .filter(s -> droneUnitId == null || droneUnitId.equals(s.getDroneUnitId()))
                 .map(s -> toSchedule(s, technicianNames))
                 .filter(dto -> "ALL".equals(normalizedStatus) || normalizedStatus.equalsIgnoreCase(dto.lifecycleStatus()))
                 .sorted(SCHEDULE_NEAREST_FIRST)
@@ -2504,6 +2512,19 @@ public class LockerService {
     @Transactional(readOnly = true)
     public PagedMaintenanceSchedulesResponse listSchedulesPaged(
             String target, String status, Long technicianId, String search, int page, int size) {
+        return listSchedulesPaged(target, status, technicianId, null, null, search, page, size);
+    }
+
+    @Transactional(readOnly = true)
+    public PagedMaintenanceSchedulesResponse listSchedulesPaged(
+            String target,
+            String status,
+            Long technicianId,
+            Long lockerId,
+            Long droneUnitId,
+            String search,
+            int page,
+            int size) {
         int safePage = Math.max(0, page);
         int safeSize = Math.min(Math.max(1, size), 100);
         String normalizedSearch = normalizeCriteria(search);
@@ -2514,6 +2535,8 @@ public class LockerService {
                 .filter(s -> !"LOCKER".equalsIgnoreCase(target) || s.getLockerId() != null)
                 .filter(s -> !"DRONE".equalsIgnoreCase(target) || s.getDroneUnitId() != null)
                 .filter(s -> technicianId == null || technicianId.equals(s.getAssignedTechnicianId()))
+                .filter(s -> lockerId == null || lockerId.equals(s.getLockerId()))
+                .filter(s -> droneUnitId == null || droneUnitId.equals(s.getDroneUnitId()))
                 .map(s -> toSchedule(s, technicianNames))
                 .filter(dto -> normalizedSearch.isEmpty() || matchesScheduleSearch(dto, normalizedSearch))
                 .sorted(SCHEDULE_NEAREST_FIRST)

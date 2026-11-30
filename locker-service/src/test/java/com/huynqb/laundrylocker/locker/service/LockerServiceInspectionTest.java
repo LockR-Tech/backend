@@ -785,6 +785,64 @@ class LockerServiceInspectionTest {
         assertFalse(Boolean.TRUE.equals(activeSchedule.getActive()));
     }
 
+    @Test
+    void listSchedulesPagedFiltersByDeviceForBothKioskAndDrone() {
+        MaintenanceSchedule kiosk1 = new MaintenanceSchedule();
+        kiosk1.setId(201L);
+        kiosk1.setLockerId(10L);
+        kiosk1.setTitle("Kiểm tra Kiosk A");
+        kiosk1.setIntervalDays(7);
+        kiosk1.setStartDate(LocalDateTime.now().minusDays(2));
+        kiosk1.setNextDueAt(LocalDateTime.now().plusDays(2));
+        kiosk1.setEndDate(LocalDateTime.now().plusDays(30));
+        kiosk1.setActive(true);
+
+        MaintenanceSchedule kiosk2 = new MaintenanceSchedule();
+        kiosk2.setId(202L);
+        kiosk2.setLockerId(20L);
+        kiosk2.setTitle("Kiểm tra Kiosk B");
+        kiosk2.setIntervalDays(7);
+        kiosk2.setStartDate(LocalDateTime.now().plusDays(5));
+        kiosk2.setNextDueAt(LocalDateTime.now().plusDays(5));
+        kiosk2.setEndDate(LocalDateTime.now().plusDays(30));
+        kiosk2.setActive(true);
+
+        MaintenanceSchedule drone1 = new MaintenanceSchedule();
+        drone1.setId(203L);
+        drone1.setDroneUnitId(501L);
+        drone1.setTitle("Kiểm tra Drone 01");
+        drone1.setIntervalDays(14);
+        drone1.setStartDate(LocalDateTime.now().minusDays(1));
+        drone1.setNextDueAt(LocalDateTime.now().plusDays(3));
+        drone1.setEndDate(LocalDateTime.now().plusDays(30));
+        drone1.setActive(true);
+
+        MaintenanceSchedule drone2 = new MaintenanceSchedule();
+        drone2.setId(204L);
+        drone2.setDroneUnitId(502L);
+        drone2.setTitle("Kiểm tra Drone 02");
+        drone2.setIntervalDays(14);
+        drone2.setStartDate(LocalDateTime.now().minusDays(10));
+        drone2.setNextDueAt(LocalDateTime.now().minusDays(2));
+        drone2.setEndDate(LocalDateTime.now().minusDays(1));
+        drone2.setActive(true);
+
+        when(scheduleRepository.findByDeletedAtIsNullOrderByNextDueAtAsc())
+                .thenReturn(List.of(kiosk1, kiosk2, drone1, drone2));
+
+        var kioskFiltered = service.listSchedulesPaged("LOCKER", "ALL", null, 10L, null, null, 0, 10);
+        assertEquals(1, kioskFiltered.totalElements());
+        assertEquals(201L, kioskFiltered.content().get(0).id());
+        assertEquals(1, kioskFiltered.ongoingCount());
+        assertEquals(0, kioskFiltered.upcomingCount());
+
+        var droneFiltered = service.listSchedulesPaged("DRONE", "ALL", null, null, 502L, null, 0, 10);
+        assertEquals(1, droneFiltered.totalElements());
+        assertEquals(204L, droneFiltered.content().get(0).id());
+        assertEquals(1, droneFiltered.endedCount());
+        assertEquals(0, droneFiltered.ongoingCount());
+    }
+
     private MaintenanceInspectionLog savedLog() {
         ArgumentCaptor<MaintenanceInspectionLog> log = ArgumentCaptor.forClass(MaintenanceInspectionLog.class);
         verify(inspectionLogRepository, atLeastOnce()).save(log.capture());
