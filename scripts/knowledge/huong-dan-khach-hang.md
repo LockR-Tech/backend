@@ -1,129 +1,135 @@
 # Hướng dẫn sử dụng Lock.R cho khách hàng
 
-Lock.R là hệ thống tủ khoá thông minh hỗ trợ ba dịch vụ chính: **Gửi hàng qua tủ (SEND)**, **Thuê ô tủ theo giờ (RENTAL)** và **Giao hàng bằng drone (DRONE_DELIVERY)**. Mọi thao tác đặt đơn, thanh toán và theo dõi đơn được thực hiện trên ứng dụng Lock.R; bạn có thể mở ô tại màn hình kiosk của tủ bằng mã PIN/QR hoặc mở trực tiếp từ ứng dụng (hỗ trợ cả Bluetooth khi tủ bật tính năng).
+Lock.R là hệ thống tủ khoá thông minh với ba dịch vụ: **Gửi hàng** qua tủ, **Thuê tủ** giữ đồ theo giờ hoặc theo ngày, và **Giao bằng drone**. Bạn đặt đơn, thanh toán và theo dõi trên ứng dụng Lock.R; mở ô bằng mã PIN/QR tại màn hình kiosk của tủ hoặc mở ngay từ ứng dụng.
 
-## Đăng nhập và đăng ký
+## Lock.R có những dịch vụ gì, nên chọn dịch vụ nào?
 
-- Đăng nhập bằng **số điện thoại**: nhập số di động Việt Nam, nhận mã OTP 6 số qua tin nhắn SMS rồi nhập mã. Nếu chưa có tài khoản, hệ thống tự tạo tài khoản mới và hỏi họ tên ở bước "Hoàn tất đăng ký". Không nhận được mã thì chờ hết đếm ngược rồi bấm "Gửi lại mã".
-- Đăng nhập bằng **email**: nhập email để nhận mã OTP 6 số qua hộp thư điện tử.
-- Đăng nhập bằng **tài khoản Google**: sử dụng tài khoản Google sẵn có để đăng nhập nhanh.
+- **Gửi hàng**: bạn bỏ hàng vào ô, người nhận tới lấy bằng mã riêng. Dùng khi muốn gửi đồ cho người khác mà hai bên không cần gặp nhau.
+- **Thuê tủ**: giữ đồ của chính bạn trong một ô theo giờ hoặc theo ngày, mở ra đóng vào nhiều lần bằng cùng một mã.
+- **Giao bằng drone**: kỹ thuật viên tới tận nhà lấy kiện, drone chở tới tủ nhận có bãi đáp, người nhận lấy tại tủ.
+- Ô thường dùng cho cả gửi hàng và thuê. **Ô vali (XL)** chỉ để thuê giữ đồ, không nhận gửi hàng. Ô dành cho drone không cho thuê.
 
-## Phí và thời hạn
+## Đăng nhập và đăng ký bằng cách nào?
 
-Phí gửi hàng, giá thuê ô theo giờ (ô Tiêu chuẩn và ô XL), gói giá trần theo ngày, số giờ tối thiểu/tối đa, thời hạn giữ hàng, phí quá giờ và phí giao hàng bằng drone do Lock.R cấu hình theo thời điểm và luôn hiển thị rõ trên màn hình xác nhận trước khi bạn thanh toán. Đơn đã tạo thành công sẽ giữ nguyên mức giá và thời hạn đã áp dụng lúc tạo đơn.
+- **Số điện thoại**: nhập số di động Việt Nam, nhận mã OTP qua SMS rồi nhập mã. Chưa có tài khoản thì hệ thống tự tạo và hỏi họ tên ở bước "Hoàn tất đăng ký". Không nhận được mã thì chờ hết đếm ngược rồi gửi lại.
+- **Email**: đăng nhập bằng email và mật khẩu, hoặc nhận mã OTP qua email.
+- **Google**: dùng tài khoản Google có sẵn.
+- Lần đầu đăng nhập, ứng dụng yêu cầu đọc và đồng ý Điều khoản dịch vụ, Chính sách bảo mật và bổ sung thông tin liên hệ còn thiếu.
 
-## Thanh toán
+## Giá và thời hạn xem ở đâu?
 
-- Mọi đơn hàng và giao dịch phát sinh (gửi hàng, thuê ô, gia hạn, phí quá hạn, giao bằng drone, phụ phí cân nặng) chỉ thanh toán bằng **chuyển khoản ngân hàng qua mã VietQR (SePay)**.
-- Hệ thống **không nhận tiền mặt**, **không còn ví điện tử trong ứng dụng**, và **không dùng MoMo hay VNPay**.
-- Nếu đơn có áp dụng **mã giảm giá (voucher)** hoặc **điểm thưởng** làm tổng tiền phải trả về `0 đ`, đơn sẽ được xác nhận thanh toán ngay lập tức mà không cần chuyển khoản.
+- Phí gửi hàng, giá thuê theo giờ và theo ngày, phí quá giờ, thời hạn giữ hàng và phí giao drone do Lock.R quy định theo từng thời điểm. Xem tài liệu "Bảng giá và thời hạn đang áp dụng".
+- Trước khi bạn đặt, màn hình luôn hiện phần tạm tính đã trừ mã giảm giá và điểm thưởng. Giá tại lúc đặt là giá áp dụng cho đơn đó; phần gia hạn sau này tính theo giá lúc gia hạn.
 
-### Cách thanh toán qua VietQR
+## Lock.R nhận thanh toán bằng gì, có trả tiền mặt được không?
 
-1. Sau khi tạo đơn hoặc gia hạn, ứng dụng hiển thị mã VietQR cùng số tài khoản, số tiền chính xác và nội dung chuyển khoản (có nút "Sao chép").
-2. Quét mã QR bằng ứng dụng ngân hàng (giữ nguyên số tiền và nội dung chuyển khoản) hoặc bấm "Thanh toán bằng app ngân hàng" để mở nhanh ứng dụng ngân hàng với thông tin điền sẵn.
-3. Chuyển khoản xong, quay lại ứng dụng: đơn tự động chuyển sang "Đã thanh toán" sau vài giây, hoặc bấm "Tôi đã chuyển khoản — Kiểm tra ngay".
-4. Nếu đã bị trừ tiền nhưng sau vài phút đơn chưa cập nhật "Đã thanh toán", hãy làm mới trang chi tiết đơn hoặc liên hệ bộ phận hỗ trợ; **không tự ý chuyển khoản lại lần thứ hai**.
+- Đơn trên ứng dụng và kiosk thanh toán bằng **chuyển khoản ngân hàng qua mã VietQR**. Lock.R không còn ví trong ứng dụng, không dùng MoMo hay VNPay và không thu tiền mặt khi đặt đơn.
+- Ngoại lệ duy nhất: khi bạn tới quầy nhận đồ đã chuyển về kho mà còn phí chưa trả, nhân viên có thể thu tiền mặt hoặc chuyển khoản tại quầy.
+- Đơn được mã giảm giá hoặc điểm thưởng trừ hết về 0 đồng được coi là đã thanh toán ngay, không cần chuyển khoản.
+- Cách trả, xử lý chuyển thiếu, chuyển trùng hay tiền chưa được ghi nhận: xem tài liệu "Thanh toán chuyển khoản VietQR".
 
-## Gửi hàng qua tủ
+## Đã chuyển khoản mà đơn chưa cập nhật thì làm gì?
 
-1. Trong ứng dụng, chọn **Gửi hàng**, chọn tủ, kích thước/loại ô (mặc định ô Tiêu chuẩn) và thời gian giữ hàng mong muốn.
-2. Nhập thông tin người nhận: **số điện thoại**, **họ tên** và **email người nhận** (bắt buộc để hệ thống luôn gửi được mã nhận hàng, kể cả khi người nhận chưa có tài khoản Lock.R).
-3. Thanh toán đơn hàng bằng VietQR. Mã mở ô chỉ sử dụng được sau khi đơn đã thanh toán thành công.
-4. Đến tủ đã chọn, mở ô bằng cách bấm "Mở ô để bỏ hàng" trong ứng dụng hoặc nhập mã PIN gửi hàng trên màn hình kiosk, đặt hàng vào ô và đóng kín cửa.
-5. Bấm **"Tôi đã bỏ hàng vào ô"** trong ứng dụng hoặc chọn **"Đã bỏ hàng xong"** trên kiosk. Hệ thống yêu cầu ô phải được mở thực tế ít nhất một lần mới cho xác nhận.
+- Giữ màn hình thanh toán mở: ứng dụng tự kiểm tra vài giây một lần và tự báo thanh toán thành công khi nhận được tiền.
+- Nếu đã thoát màn hình, mở lại đơn trong **Đơn của tôi** và kéo xuống để làm mới.
+- **Không chuyển khoản lại lần thứ hai.** Nếu tiền đã bị trừ mà sau vài phút đơn vẫn chưa thanh toán, chụp lại biên lai rồi liên hệ hỗ trợ ở **Hồ sơ › Liên hệ**.
 
-### Gửi mã lấy hàng và theo dõi nhận hàng
+## Làm sao để gửi hàng cho người khác qua tủ?
 
-- Ngay sau khi xác nhận đã bỏ hàng, mã PIN gửi hàng cũ bị vô hiệu hoá (người gửi không còn tự mở lại ô đó) và hệ thống sinh **mã lấy hàng mới** cho người nhận.
-- Bạn có thể bấm "Chia sẻ mã cho người nhận" (Zalo, Messenger, SMS), "Sao chép tin nhắn" hoặc gửi lại email thông báo cho người nhận từ chi tiết đơn.
-- Nếu người nhận có tài khoản Lock.R trùng số điện thoại, đơn tự hiện trong mục **"Hàng chờ nhận"** kèm thông báo trong ứng dụng.
-- Đơn đã tạo nhưng quá hạn không bỏ hàng vào ô sẽ tự động huỷ và giải phóng ô.
+1. Chọn **Gửi hàng**, chọn tủ, loại ô nhỏ, vừa hoặc lớn và thời gian giữ hàng.
+2. Nhập **số điện thoại** và **email người nhận** (bắt buộc), tên và lời nhắn tuỳ chọn. Áp mã giảm giá hoặc điểm thưởng nếu có.
+3. Bấm **Tạo đơn & lấy PIN bỏ hàng** rồi thanh toán VietQR. Ô được giữ trong lúc chờ; quá thời gian chờ thanh toán đơn tự huỷ và ô được trả lại.
+4. Tới tủ, bấm **Mở ô để bỏ hàng** trong ứng dụng hoặc nhập PIN bỏ hàng trên kiosk. Đặt hàng vào, đóng kín cửa.
+5. Bấm **Tôi đã bỏ hàng vào ô** trong ứng dụng, hoặc **Đã bỏ hàng xong** trên kiosk. Hệ thống chỉ cho xác nhận khi ô đã thực sự được mở.
 
-### Gia hạn giữ hàng và uỷ quyền lấy hộ
+## Sau khi bỏ hàng thì người nhận lấy mã mở tủ ở đâu?
 
-- **Gia hạn giữ hàng**: Trước khi hết hạn giữ hàng (hoặc khi cần thêm thời gian), chủ đơn có thể chọn gia hạn ngay trong chi tiết đơn. Với đơn đã thanh toán trước đó, phần phí gia hạn được tạo thành khoản chờ thanh toán riêng — chỉ khi bạn thanh toán xong thì hạn lấy hàng mới được cộng thêm.
-- **Uỷ quyền lấy hộ**: Khi hàng đang nằm trong tủ (`STORING` / `RETURNED`), chủ đơn có thể uỷ quyền cho người khác lấy hộ bằng cách nhập số điện thoại, tên và ghi chú. Hệ thống tự tạo mã PIN mới cho người được uỷ quyền, vô hiệu hoá mã cũ và hiển thị đơn trong mục **"Được uỷ quyền"** của người nhận hộ (nếu có tài khoản).
-- **Đổi mã PIN**: Chủ đơn có thể tạo lại mã mở ô mới trong chi tiết đơn nếu nghi ngờ lộ mã cũ.
+- Khi bạn xác nhận đã bỏ hàng, PIN bỏ hàng hết hiệu lực và hệ thống tạo **mã lấy hàng mới** cho người nhận.
+- Người nhận được gửi mã qua **email** đã nhập trên đơn; nếu họ có tài khoản Lock.R trùng email hoặc số điện thoại thì mã còn hiện ở **Đơn hàng › Hàng chờ nhận** kèm thông báo trong ứng dụng.
+- Bạn có thể gửi thêm bằng **Chia sẻ mã cho người nhận**, **Nhắn SMS** hoặc **Sao chép tin nhắn**, và bấm **Gửi lại thông tin cho người nhận** trong chi tiết đơn nếu họ chưa thấy thư.
+- Từ lúc này người gửi **không tự mở lại ô** được nữa, trừ khi người nhận chính là tài khoản của bạn.
 
-## Nhận hàng tại tủ
+## Người nhận tới tủ lấy hàng thế nào?
 
-1. Lấy mã lấy hàng từ email, tin nhắn người gửi chia sẻ, hoặc mục **"Hàng chờ nhận"** / **"Được uỷ quyền"** trên ứng dụng Lock.R.
-2. Tại tủ, nhập mã lấy hàng trên màn hình kiosk hoặc quét mã QR. Nếu đơn có phát sinh phí quá giờ, hoàn tất thanh toán phí trên ứng dụng trước khi mở ô.
-3. Cửa ô tự mở, lấy hết hàng và đóng kín cửa ô; đơn chuyển sang trạng thái **Hoàn tất**.
+1. Lấy mã từ email, tin nhắn người gửi chia sẻ, hoặc mục **Hàng chờ nhận** trong ứng dụng.
+2. Tại tủ, nhập mã trên kiosk hoặc đưa mã QR vào; đứng cạnh tủ thì có thể bấm **Mở … lấy hàng** ngay trên ứng dụng.
+3. Lấy hết hàng và đóng kín cửa. Mở ô lấy hàng được tính là đã nhận: đơn chuyển sang **Hoàn tất** và mã hết hiệu lực.
 
-## Thuê ô theo giờ
+Hàng chưa được bỏ vào ô thì chưa có mã lấy hàng. Đơn đã quá hạn lấy có thể phát sinh phí; khi đó nhờ người gửi mở đơn để gia hạn giữ hàng.
 
-1. Trong ứng dụng (hoặc thao tác trực tiếp tại màn hình kiosk bằng email để nhận mã mở ô), chọn **Thuê tủ**, chọn tủ, loại ô (**Tiêu chuẩn** hoặc **XL**) và số giờ thuê.
-2. Thanh toán đơn hàng. Thời gian thuê bắt đầu tính từ lúc bạn xác nhận đã cất đồ vào ô (mốc `STORING`).
-3. Mở ô bằng ứng dụng hoặc mã thuê trên kiosk, cất đồ, đóng cửa và xác nhận.
-4. Trong suốt thời hạn thuê, bạn có thể **mở lại ô nhiều lần** bằng cùng một mã thuê hoặc nút mở ô trong app. Khi mở tại kiosk, chọn **"Đóng cửa, tiếp tục thuê"** nếu vẫn giữ ô.
-5. Khi không dùng nữa, lấy hết đồ ra khỏi ô và chọn **"Lấy hết đồ & kết thúc thuê"** trên kiosk hoặc xác nhận kết thúc thuê trong ứng dụng để giải phóng ô và hoàn tất đơn.
+## Người gửi có huỷ, đổi mã hay gia hạn giữ hàng được không?
 
-### Gia hạn thuê và phí quá giờ
+- **Đổi mã PIN**: mã cũ hết hiệu lực ngay. Nếu hàng đã ở trong tủ, hệ thống gửi mã mới tới email người nhận.
+- **Đổi email người nhận** hoặc **Gửi lại thông tin cho người nhận**: mỗi đơn gửi lại cách nhau ít nhất một phút.
+- **Gia hạn giữ hàng**: thêm giờ cho người nhận, trước hoặc sau khi bỏ hàng; đơn đã thanh toán thì trả xong phần gia hạn hạn lấy mới được dời.
+- **Hủy đơn**: chỉ khi chưa bỏ hàng vào ô. Đơn đã trả tiền thì yêu cầu hoàn tiền được ghi nhận tự động.
+- Chức năng uỷ quyền cho người khác lấy hộ **đã được gỡ**. Muốn nhờ người khác lấy thay, người nhận tự chuyển mã lấy hàng cho người mình tin tưởng; ai có mã đều mở được ô nên chỉ đưa cho đúng người.
 
-- Bạn có thể bấm **Gia hạn** bất kỳ lúc nào (trước hoặc sau khi hết giờ thuê) ngay trong chi tiết đơn và thanh toán phần phí phát sinh qua VietQR.
-- Khi hết giờ thuê, mã mở ô sẽ tạm khoá không mở được cửa cho tới khi bạn gia hạn hoặc thanh toán phí quá giờ trong ứng dụng.
-- Nếu gia hạn khi đã ở trạng thái quá giờ, hệ thống chốt phí các giờ đã quá trước rồi mới cộng tiếp số giờ gia hạn mới tính từ mốc đó.
-- Nếu hàng/đồ lưu lại vượt quá ngưỡng thời gian tối đa của tủ, hệ thống sẽ chuyển đơn sang lưu kho (`EXPIRED`) và giải phóng ô; bạn cần liên hệ quầy hỗ trợ/Admin để nhận lại tại kho.
+## Thuê ô theo giờ hoặc theo ngày như thế nào, có mở lại ô nhiều lần được không?
 
-## Khi mã không mở được ô
+1. Chọn **Thuê tủ**, chọn tủ, **Ô thường** hoặc **Ô vali (XL)**, rồi chọn **Theo giờ** hoặc **Theo ngày** (mỗi ngày là 24 giờ).
+2. Bấm **Thuê ngay** và thanh toán VietQR. Bạn cũng có thể thuê trực tiếp tại màn hình kiosk sau khi xác thực số điện thoại hoặc email.
+3. Tới tủ, mở ô bằng ứng dụng hoặc PIN, cất đồ rồi đóng cửa và xác nhận. **Giờ thuê chỉ bắt đầu tính từ lúc xác nhận đã cất đồ**, không tính từ lúc đặt.
+4. Trong kỳ thuê, mở lại ô **bao nhiêu lần cũng được** bằng cùng một mã.
 
-Màn hình kiosk sẽ thông báo nguyên nhân cụ thể:
+## Làm sao kết thúc lượt thuê ô?
 
-- **Đơn chưa thanh toán (hoặc chưa thanh toán phí gia hạn/quá giờ)**: hoàn tất chuyển khoản VietQR trong ứng dụng rồi thử lại. Thao tác này không bị tính là nhập sai mã.
-- **Hết thời gian thuê / quá hạn lấy hàng**: mở đơn trong ứng dụng để gia hạn hoặc thanh toán phí quá giờ, sau đó mở lại ô.
-- **Sai mã PIN**: kiểm tra lại mã mới nhất (lưu ý nếu chủ đơn vừa đổi PIN hoặc uỷ quyền lấy hộ thì mã cũ đã mất hiệu lực). Nhập sai liên tiếp nhiều lần, ô sẽ tự động tạm khoá trong ít phút để bảo vệ an toàn.
+- Tại kiosk: nhập mã, lấy hết đồ, chọn **Lấy hết đồ & kết thúc thuê**. Nếu chỉ lấy hoặc cất thêm đồ thì chọn **Chỉ lấy/cất đồ — tiếp tục thuê**.
+- Trên ứng dụng: mở đơn, bấm **Kết thúc thuê & lấy đồ**, mở ô lấy hết đồ, đóng cửa rồi xác nhận **Đã lấy đồ và đóng tủ**.
+- Kết thúc thuê là trả ô và mã mở ô hết hiệu lực. Nếu còn phí chưa trả thì phải trả trước khi kết thúc.
 
-## Báo ô hỏng hoặc sự cố tại tủ
+## Hết giờ thuê mà đồ vẫn còn trong ô thì sao?
 
-- Nếu ô không mở, kẹt cửa, mất nguồn hoặc hỏng chốt, mở đơn trong ứng dụng và chọn **Báo ô hỏng**, nhập mô tả sự cố và đính kèm ảnh chụp thực tế.
-- Bạn cũng có thể báo cáo sự cố chung của cả tủ (màn hình kiosk liệt, cúp điện, hư kết nối) tại trang thông tin tủ.
-- Khi bạn báo ô của đơn đang chứa hàng gặp sự cố, ô chuyển sang trạng thái chờ kiểm tra (`PENDING_CHECK`), **đồng hồ tính phí quá giờ được tạm dừng ngay tại thời điểm báo sự cố** và kỹ thuật viên phụ trách tủ nhận thông báo ngay lập tức.
-- Nếu ô hỏng trước khi bạn bỏ hàng vào ô (đơn chưa cất đồ), hệ thống tự huỷ đơn để hoàn tiền/đặt lại ô khác.
-- Nếu ô đã chứa hàng của bạn, đồ vẫn được bảo vệ an toàn bên trong; sau khi kỹ thuật viên sửa xong và nghiệm thu, bạn nhận thông báo để ra tủ lấy hàng bình thường. Bạn có thể đánh giá chất lượng xử lý trong mục báo cáo của tôi.
+- Đồ vẫn nằm trong ô, nhưng mã mở ô **tạm khoá** tới khi bạn trả phí quá giờ hoặc gia hạn. Phí quá giờ tính theo giờ, giờ đã bắt đầu tính trọn giờ.
+- Mở đơn trong ứng dụng và chọn **Gia hạn thuê**, hoặc **Thanh toán (…) & Lấy đồ hoàn tất** để trả phí và kết thúc, hoặc **Thanh toán phí quá giờ (…) & Mở ô**.
+- Hệ thống gửi thông báo nhắc khi đã hết giờ. Đồ thuê tiếp tục ở lại ô và phí tiếp tục tính cho tới khi bạn lấy, trừ khi Lock.R bật chế độ tự dời đồ thuê quá hạn về kho.
 
-## Tủ đang bảo trì
+## Vì sao màn hình kiosk không mở ô dù tôi nhập đúng mã?
 
-Tủ đang ở trạng thái **Bảo trì** hoặc tạm ngưng hoạt động sẽ không nhận tạo đơn mới, kể cả đơn gửi, thuê ô hoặc nhận hàng drone, và hiển thị không có ô trống. Vui lòng chọn tủ hoạt động gần nhất hoặc quay lại sau khi tủ hoàn tất bảo trì.
+- **Đơn chưa thanh toán**, hoặc còn phí gia hạn, phí quá giờ chưa trả: thanh toán trong ứng dụng rồi thử lại. Trường hợp này không bị tính là nhập sai mã.
+- **Hết thời gian thuê** hoặc **quá hạn lấy hàng**: mở đơn trong ứng dụng để gia hạn hoặc trả phí.
+- **Ô đang chờ kỹ thuật viên xử lý sự cố**: đồ vẫn an toàn, phí quá giờ tạm dừng, Lock.R báo khi lấy được.
+- **Mã cũ**: mã đổi mỗi khi đổi PIN, khi hàng chuyển từ bước bỏ hàng sang bước lấy hàng, hoặc khi kỹ thuật viên chuyển đồ sang ô khác. Xem mã mới nhất trong đơn.
+- **Nhập sai mã nhiều lần liên tiếp**: ô tự tạm khoá một thời gian để chống dò mã; chờ hết thời gian rồi thử lại.
 
-## Giao hàng bằng drone
+## Ô tủ bị kẹt, không mở được thì báo ở đâu?
 
-- Dịch vụ **Giao hàng bằng drone** cho phép gửi kiện giữa các trạm tủ có bãi đáp drone (kích thước, cân nặng và giá trị khai báo tối đa theo quy định hiện hành hiển thị khi đặt đơn).
-- Hệ thống kiểm tra thời tiết thực tế (gió, gió giật, tầm nhìn, mưa) trước khi đặt đơn và trước khi phóng drone. Khi thời tiết xấu vượt ngưỡng an toàn, trạm sẽ tự tạm dừng bay và tự mở lại khi trời an toàn.
-- Nếu kiện hàng thực tế lớn/nặng hơn khai báo khi KTV tới lấy, hệ thống tính phụ phí chênh lệch để bạn duyệt thanh toán trước khi bay; nếu bạn từ chối hoặc quá hạn không thanh toán phụ phí, đơn được huỷ và hoàn lại phần tiền đã trả ban đầu.
-- Trường hợp hiếm gặp xảy ra sự cố rơi kiện/hạ cánh khẩn cấp, Admin sẽ lập phương án xử lý (giao lại miễn phí, bồi thường hoặc hoàn phí giao) gửi bạn xem và phản hồi ngay trong ứng dụng.
+- Mở đơn, chọn **Báo ô lỗi**, mô tả sự cố và đính kèm ảnh nếu có; hoặc vào **Hồ sơ › Báo cáo của tôi** để báo sự cố chung của tủ.
+- Nếu đồ đang ở trong ô: **phí quá giờ dừng ngay từ lúc báo**. Trong lúc chờ kiểm tra bạn vẫn mở ô bằng mã được; nếu kỹ thuật viên xác nhận ô hỏng, ô tạm khoá mở bằng mã cho tới khi xử lý xong.
+- Xử lý xong, hạn lấy đồ được cộng bù đúng thời gian bị kẹt và bạn nhận thông báo. Nếu kỹ thuật viên chuyển đồ sang ô khác, bạn nhận số ô và mã mở ô mới.
+- Đơn **chưa thanh toán và chưa bỏ đồ**: báo ô lỗi thì đơn tự huỷ để bạn đặt ô khác. Đơn **đã thanh toán nhưng chưa bỏ đồ** không tự huỷ; bạn chọn **Hủy đơn** để được ghi nhận hoàn tiền.
 
-## Huỷ đơn và hoàn tiền
+## Tủ đang bảo trì thì có đặt ô được không?
 
-### Khi nào đơn được huỷ và hoàn tiền
+- Không. Tủ đang **Bảo trì**, tạm ngưng, hoặc chưa có kỹ thuật viên phụ trách sẽ không nhận đơn mới (gửi hàng, thuê ô, giao drone).
+- Hãy chọn tủ khác đang **Hoạt động** hoặc quay lại sau. Đơn bạn đang có tại tủ đó vẫn được giữ; xem thông báo và chi tiết đơn để biết khi nào lấy được.
 
-- **Đơn chưa thanh toán**: bạn có thể tự huỷ trực tiếp trong ứng dụng bất kỳ lúc nào trước khi thanh toán.
-- **Hoàn tiền tự động sang chờ xử lý (`REFUND_PENDING`)**:
-  - Đơn Gửi hàng hoặc Thuê tủ đã thanh toán nhưng chưa bỏ đồ vào ô (`INITIALIZED`) mà bạn huỷ, hoặc quá hạn bỏ đồ nên hệ thống tự huỷ, hoặc tiền chuyển khoản VietQR vào chậm sau khi đơn đã huỷ.
-  - Đơn Giao hàng Drone đã thanh toán nhưng bị huỷ trước khi KTV lấy hàng, quá hạn điều phối đội bay, lỗi phần cứng/thời tiết buộc huỷ bay, hoặc từ chối/quá hạn phụ phí thay đổi cân nặng.
-- **Khách chủ động gửi yêu cầu hoàn tiền**: áp dụng cho đơn đã thanh toán phát sinh sự cố hợp lệ (tủ lỗi không mở được ô và không có ô thay thế, thanh toán trùng 2 lần cùng đơn, tính sai phí quá hạn…) trong vòng **7 ngày** kể từ lúc thanh toán (giá trị hoàn tối thiểu `1.000 đ`).
-- **Đơn `0 đ`** thanh toán hoàn toàn bằng voucher/điểm thưởng không phát sinh khoản tiền thực thu để hoàn tiền mặt.
+## Giao hàng bằng drone hoạt động ra sao?
 
-### Quy trình nhận hoàn tiền về tài khoản ngân hàng
+- Kỹ thuật viên tới địa chỉ của bạn lấy kiện, gắn vào drone; drone bay tới tủ nhận có bãi đáp và thả kiện vào ô. Người nhận được gửi mã mở ô khi hàng đã vào tủ.
+- Cần thanh toán trước thì hệ thống mới tìm kỹ thuật viên. Kích thước, cân nặng, giá trị khai báo tối đa hiện khi đặt đơn.
+- Chuyến bay phụ thuộc thời tiết và tình trạng drone, bãi đáp; đơn có thể tạm dừng hoặc kết thúc "giao không hoàn tất", khi đó tiền đã trả được ghi nhận hoàn.
+- Theo dõi hành trình bằng nút **Theo dõi giao drone** trong đơn.
 
-1. Vào **Hồ sơ / Tài khoản ngân hàng nhận hoàn tiền** trong ứng dụng để lưu sẵn: Tên ngân hàng, Mã ngân hàng, Số tài khoản và Tên chủ tài khoản. Nếu chưa lưu tài khoản khi hệ thống tự động tạo phiếu hoàn, ứng dụng sẽ gửi thông báo nhắc bạn cập nhật để Admin có thông tin chuyển khoản.
-2. Nếu tự gửi yêu cầu, vào **Chi tiết đơn hàng -> Yêu cầu hoàn tiền**, chọn lý do hợp lệ, kiểm tra số tiền hoàn, thông tin tài khoản nhận và đính kèm ảnh minh chứng (nếu có).
-3. Theo dõi trạng thái phiếu tại mục **Yêu cầu hoàn tiền** (`Đang chờ xử lý`, `Đã hoàn tiền`, hoặc `Từ chối`).
-4. Quản trị viên đối chiếu giao dịch, chuyển khoản qua VietQR và tải lên ảnh minh chứng chuyển khoản. Hệ thống cập nhật trạng thái **Đã hoàn tiền** và gửi thông báo kèm ảnh đối soát cho bạn.
+## Muốn huỷ đơn đã thanh toán và lấy lại tiền thì làm thế nào?
 
-Lưu ý: Nếu đơn đã hoàn tất từng được cộng điểm thưởng mà sau đó phát sinh hoàn tiền, hệ thống sẽ tự động thu hồi lại số điểm đã tích tương ứng theo tỉ lệ số tiền được hoàn.
+- Đơn gửi hàng hoặc thuê tủ: huỷ được khi **chưa bỏ đồ** (trạng thái **Chờ bỏ đồ**). Đơn drone: huỷ được tới khi kỹ thuật viên cầm kiện.
+- Huỷ xong, hệ thống **tự ghi yêu cầu hoàn toàn bộ khoản đã thu**; đơn chuyển sang **Chờ hoàn tiền**. Quản trị viên chuyển khoản về tài khoản ngân hàng của bạn rồi đơn thành **Đã hoàn tiền**.
+- Nên lưu trước tài khoản ở **Hồ sơ › Tài khoản nhận hoàn tiền**. Điểm thưởng và mã giảm giá đã dùng cho đơn cũng được trả lại.
+- Chi tiết điều kiện: xem tài liệu "Quy trình và điều kiện hoàn tiền Lock.R".
 
-## Điểm thưởng và hạng thành viên
+## Đánh giá, khiếu nại hoặc đặt lại một đơn ở đâu?
 
-- Khi đơn có thực thu tiền hoàn tất (`COMPLETED`), bạn tích **1 điểm cho mỗi 10 đ** đã thanh toán (mặc định). Tổng điểm tích luỹ quyết định các hạng Bạc, Vàng, Bạch kim; việc tiêu điểm không làm tụt hạng.
-- Bạn có thể dùng điểm để giảm trực tiếp tối đa một phần giá trị đơn mới hoặc đổi lấy voucher ưu đãi trong mục **Đổi điểm lấy voucher**. Khi đơn huỷ hợp lệ trước lúc hoàn tất, phần điểm đã khấu trừ cho đơn đó được hoàn lại vào tài khoản.
+- Mở đơn đã xong, kéo xuống phần đánh giá: **Đánh giá đơn hàng** bằng sao và nhận xét, hoặc **Gửi khiếu nại** khi có vấn đề. Khi Lock.R trả lời, bạn nhận thông báo.
+- **Đặt lại đơn** tạo nhanh một đơn gửi hàng hoặc thuê tủ giống đơn cũ (đơn drone không đặt lại được). Đơn gửi cũ chưa có email người nhận thì cần tạo đơn mới.
 
-## Trợ lý hỏi đáp
+## Trợ lý AI Lock.R trả lời được những gì?
 
-Trợ lý trong ứng dụng trả lời dựa trên tài liệu chính thức của Lock.R và trích dẫn rõ nguồn. Bạn có thể gõ tiếng Việt có dấu hoặc không dấu (ví dụ: `"lam sao de gui hang qua tu?"`).
+- Mở ở **Hồ sơ › Trợ lý AI Lock.R**. Trợ lý trả lời theo tài liệu chính thức và ghi rõ nguồn; gõ tiếng Việt có dấu hay không dấu đều được.
+- Trợ lý tra được trạng thái đơn của chính tài khoản đang đăng nhập: đã lấy chưa, đã thanh toán chưa, hạn lấy hàng, giờ thuê còn lại, chặng bay drone, hàng người khác đang gửi cho bạn.
+- Trợ lý **không hiển thị mã PIN, mã QR hay mã mở ô**. Xem mã ở **Đơn hàng › Đơn của tôi** hoặc **Hàng chờ nhận**.
 
-### Hỏi về đơn hàng của chính bạn
+## Liên hệ hỗ trợ Lock.R ở đâu?
 
-- Trợ lý tra cứu được trạng thái đơn của tài khoản đang đăng nhập ngay tại thời điểm hỏi: đơn đã có người lấy chưa, trạng thái thanh toán, hạn lấy hàng, thời gian thuê còn lại, vị trí chặng bay drone hoặc hàng người khác đang gửi cho bạn.
-- Trợ lý **không bao giờ hiển thị mã PIN, mã QR hay mã mở ô** vì lý do bảo mật. Để lấy mã mở ô, vui lòng mở mục **Đơn hàng -> Đơn của tôi** (hoặc **Hàng chờ nhận** / **Được uỷ quyền**).
+- Vào **Hồ sơ › Liên hệ** để xem email hỗ trợ, website và giờ hỗ trợ (08:00 – 22:00 hằng ngày theo thông tin trong ứng dụng).
+- **Hồ sơ › Trợ giúp nhanh** tóm tắt cách gửi hàng, thuê tủ, xử lý khi không mở được ô và thanh toán.

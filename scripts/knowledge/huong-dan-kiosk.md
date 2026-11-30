@@ -1,0 +1,134 @@
+# Hướng dẫn dùng màn hình kiosk tại tủ
+
+Kiosk là màn hình cảm ứng gắn trên tủ Lock.R. Tại kiosk bạn mở được ô bằng mã, thuê ô cất đồ và báo sự cố mà không cần điện thoại hay ứng dụng.
+
+## Màn hình kiosk làm được những gì?
+
+Ở màn hình chờ có ba việc:
+
+- **Mở Tủ / Nhận Đồ**: nhập mã PIN hoặc mã QR để lấy hàng, bỏ hàng (đơn gửi đã tạo trên ứng dụng) hoặc mở lại ô đang thuê. Không cần đăng nhập.
+- **Gửi Đồ / Thuê Tủ**: thuê một ô trống để cất đồ ngay tại tủ. Cần đăng nhập bằng mã OTP.
+- **Báo sự cố**: báo ô hoặc cả tủ bị lỗi. Cần đăng nhập để kỹ thuật viên liên hệ lại.
+
+Màn hình cũng hiện tên, địa chỉ tủ, số ô **Trống** và nút **VI** / **EN** để đổi ngôn ngữ.
+
+## Không cài ứng dụng có dùng được tủ Lock.R không?
+
+Được, tại kiosk bạn có thể:
+
+- Nhận hàng bằng mã lấy hàng (từ email hoặc người gửi nhắn).
+- Thuê ô cất đồ: đăng nhập bằng mã OTP qua số điện thoại hoặc email, chưa có tài khoản thì được tạo nhanh, thanh toán chuyển khoản VietQR.
+- Mở lại ô đang thuê, kết thúc thuê, báo sự cố.
+
+Những việc cần ứng dụng: **gửi hàng cho người khác**, giao bằng drone, **gia hạn thuê**, trả phí quá giờ, theo dõi đơn, yêu cầu hoàn tiền. Đăng nhập ứng dụng bằng đúng số điện thoại hoặc email đã dùng ở kiosk để thấy đơn.
+
+## Gửi hàng cho người khác ngay tại kiosk được không?
+
+Chưa được. Mục **Gửi Đồ / Thuê Tủ** trên kiosk dùng để **thuê ô cất đồ** của chính bạn. Muốn gửi hàng cho người khác, hãy tạo đơn **Gửi hàng** trên ứng dụng Lock.R (nhập thông tin người nhận và thanh toán), sau đó tới tủ, chạm **Mở Tủ / Nhận Đồ**, nhập mã gửi hàng để mở ô, đặt hàng, đóng cửa và bấm **Đã bỏ hàng xong**.
+
+## Đăng nhập trên kiosk bằng số điện thoại thế nào?
+
+1. Chạm **Gửi Đồ / Thuê Tủ** (hoặc **Báo sự cố**).
+2. Chọn **Số điện thoại**, nhập số di động (ví dụ 0901234567) và bấm **Gửi mã OTP**.
+3. Nhập mã 6 số trong tin nhắn SMS, bấm **Xác nhận**.
+4. Chưa nhận được mã: chờ hết 60 giây đếm ngược rồi bấm **Gửi lại mã** — mã cũ hết hiệu lực.
+
+Số chưa có tài khoản sẽ được tạo tài khoản nhanh. Nhớ dùng đúng số này đăng nhập ứng dụng để xem lại đơn và mã mở ô. Nếu SMS không tới, quay lại chọn **Email**.
+
+## Đăng nhập trên kiosk bằng email thế nào?
+
+1. Chạm **Gửi Đồ / Thuê Tủ** (hoặc **Báo sự cố**), chọn **Email**.
+2. Nhập email (bàn phím có sẵn phím `@`, `.com`, `@gmail.com`) và bấm **Gửi mã OTP**.
+3. Mở hộp thư lấy mã 6 số (xem cả Spam), nhập vào kiosk rồi bấm **Xác nhận**.
+
+Thuê ô bằng email có lợi: mã mở ô và toàn bộ thông tin lượt thuê được gửi về email. Thuê bằng số điện thoại thì không có thư, hãy ghi lại hoặc chụp mã.
+
+## Thuê ô cất đồ tại kiosk từng bước
+
+1. Chạm **Gửi Đồ / Thuê Tủ** và đăng nhập bằng mã OTP.
+2. Trên sơ đồ tủ, chạm một ô **Trống**, xem ô tiêu chuẩn hay ô lớn (XL) rồi bấm **Tiếp tục đặt tủ**.
+3. Chọn **Theo giờ** hoặc **Theo ngày**, chọn mức có sẵn hoặc bấm − / +. Giá hiện ngay trên từng mức.
+4. Nhập **Ghi chú**, **Mã giảm giá** nếu có, xem **Tổng cộng** rồi bấm **Đặt tủ ngay**.
+5. Quét mã VietQR bằng ứng dụng ngân hàng, giữ nguyên số tiền và nội dung.
+6. Tiền về, kiosk tự mở ô. Đặt đồ, đóng cửa rồi bấm **Đã bỏ hàng xong** — từ lúc này mới tính giờ thuê.
+7. Ghi lại **Mã mở ô tủ của bạn** để mở lại ô.
+
+Giá thuê theo mức đang áp dụng, xem tài liệu "Bảng giá và thời hạn đang áp dụng".
+
+## Màu sắc các ô trên sơ đồ kiosk nghĩa là gì?
+
+- **Trống**: chọn được để thuê.
+- **Đang chọn**: ô bạn vừa chạm.
+- **Ô của bạn**: ô bạn đang thuê — chạm để quản lý.
+- **Đang dùng**, **Đã đặt**: đang có người sử dụng.
+- **Drone**: ô chỉ nhận hàng drone, không cho thuê.
+- **Lỗi / bảo trì**, **Chờ kiểm tra**: tạm không dùng được.
+
+Không có ô **Trống** nào thì chọn tủ khác hoặc quay lại sau; ứng dụng cho xem số ô trống của từng tủ.
+
+## Thanh toán VietQR trên kiosk thế nào, chờ bao lâu?
+
+- Mở ứng dụng ngân hàng, quét mã VietQR trên màn hình; **giữ nguyên số tiền và nội dung chuyển khoản**.
+- Kiosk chờ tiền về tối đa 10 phút, tự kiểm tra vài giây một lần và tự mở ô khi nhận được tiền — không cần bấm gì.
+- Hết 10 phút chưa thấy tiền: nếu **đã chuyển**, bấm **Kiểm tra lại** để kiosk chờ thêm 10 phút; nếu **chưa chuyển** và không muốn thuê nữa, bấm **Huỷ & Trả lại ô tủ**.
+- Đã chuyển tiền rồi thì **đừng bấm Huỷ** hoặc mũi tên quay lại — cả hai đều huỷ đơn.
+- Không tạo được mã VietQR: bấm **Chuyển khoản VietQR** để tạo lại, hoặc **Hủy đặt & Trả lại ô tủ**.
+
+## Đã trả tiền ở kiosk mà ô không mở thì làm gì?
+
+1. Không chuyển khoản thêm lần nữa. Màn hình hiện **Đã nhận thanh toán cho đơn …** nghĩa là đơn đã được trả.
+2. Ghi lại hoặc chụp **Mã mở ô tủ của bạn** (thuê bằng email thì mã cũng được gửi về hộp thư).
+3. Bấm **Mở ô tủ #…** để thử mở lại; lý do lỗi hiện ngay bên dưới.
+4. Vẫn không mở: về màn hình chờ, chạm **Mở Tủ / Nhận Đồ** và nhập mã.
+5. Ô hỏng thật: dùng **Báo sự cố** và liên hệ hỗ trợ ở **Hồ sơ** › **Liên hệ** trên ứng dụng.
+
+Nếu kiosk báo giao dịch không hợp lệ (số tiền không khớp với đơn), hãy liên hệ hỗ trợ Lock.R, kèm ảnh biên lai chuyển khoản.
+
+## Mở lại ô đang thuê tại kiosk thế nào?
+
+1. Chạm **Mở Tủ / Nhận Đồ** và nhập mã của lượt thuê.
+2. Ô mở, kiosk hỏi bước tiếp theo:
+   - **Chỉ lấy/cất đồ — tiếp tục thuê**: lấy bớt hoặc cất thêm, đóng cửa; lượt thuê và giờ thuê vẫn chạy, mã vẫn dùng được.
+   - **Lấy hết đồ & kết thúc thuê**: trả ô và hoàn tất đơn; kiosk hỏi lại **"Kết thúc thuê?"** trước khi làm.
+
+Cách khác: đăng nhập kiosk, chạm **Ô của bạn** › **Mở tủ**. Quá giờ thuê thì phải trả phí quá giờ hoặc gia hạn trên ứng dụng trước khi mở.
+
+## Kết thúc thuê và trả ô tại kiosk thế nào?
+
+1. Mở ô (nhập mã ở **Mở Tủ / Nhận Đồ**, hoặc đăng nhập › **Ô của bạn**).
+2. Lấy **hết** đồ ra, đóng cửa ô.
+3. Bấm **Lấy hết đồ & kết thúc thuê** (hoặc **Kết thúc thuê & trả ô**), chọn **Kết thúc thuê** để xác nhận; chọn **Chưa** nếu còn đồ.
+4. Màn hình báo **Đã kết thúc thuê!**.
+
+Chỉ mở ô thì đơn **vẫn đang thuê và vẫn tính giờ**. Kết thúc rồi thì mã mở ô hết hiệu lực, không mở lại được. Nếu kiosk báo **"Vui lòng mở ô bằng mã và lấy hết đồ trước khi kết thúc thuê."**, hãy mở ô lại rồi kết thúc ngay sau đó.
+
+## Gia hạn thuê trên kiosk được không?
+
+Chưa gia hạn trực tiếp trên kiosk được. Nút **Gia hạn thuê** ở kiosk chỉ nhắc bạn làm trên ứng dụng: mở ứng dụng Lock.R › **Đơn hàng** › **Đơn của tôi** › chọn đơn › **Gia hạn thuê**, rồi thanh toán phần gia hạn. Đăng nhập ứng dụng bằng đúng số điện thoại hoặc email đã dùng ở kiosk để thấy đơn.
+
+## Quên mã mở ô đã thuê tại kiosk thì làm sao?
+
+- Thuê bằng **email**: xem thư Lock.R gửi sau khi thanh toán (cả mục Spam).
+- Thuê bằng **số điện thoại**: cài ứng dụng Lock.R, đăng nhập bằng đúng số đó, vào **Đơn hàng** › **Đơn của tôi** để xem mã.
+- Hoặc đăng nhập lại trên kiosk, chạm **Ô của bạn** để xem mã và bấm **Mở tủ**.
+
+## Mã QR dán ô và máy quét ở kiosk dùng thế nào?
+
+- Nếu tủ có máy quét, đưa **mã QR của đơn** (trong chi tiết đơn trên ứng dụng hoặc email) vào máy quét khi đang ở màn **Mở Tủ / Nhận Đồ**; mã được điền vào ô nhập và gửi đi.
+- **Tem QR dán trên ô** không dùng với máy quét của kiosk: tem để quét bằng ứng dụng Lock.R (nút quét ở **Trang chủ**).
+- Tủ không có máy quét thì nhập mã PIN 6 số.
+
+## Bàn phím trên kiosk dùng thế nào?
+
+- Chạm vào ô nhập để hiện bàn phím. Ô mã, OTP và số điện thoại hiện bàn phím số cỡ lớn; ô chữ/email hiện bàn phím chữ.
+- **Xóa** xoá hết, phím lùi xoá một ký tự, mũi tên lên để viết hoa, mũi tên xuống để ẩn bàn phím.
+- Ô email có phím gõ nhanh `@`, `.com`, `@gmail.com`.
+- **OK** gửi nội dung đang nhập.
+
+## Kiosk có tự đăng xuất không?
+
+Sau mỗi việc, màn kết quả tự về màn hình chờ khi đếm ngược hết (màn có mã mở ô được giữ lâu hơn để bạn kịp ghi mã) và tự đăng xuất, ngôn ngữ về tiếng Việt. Muốn kết thúc ngay thì bấm **Về trang chủ**. Ở các bước khác, bấm mũi tên góc trên bên trái để quay lại; về tới màn hình chờ là đã đăng xuất. Đừng rời tủ khi màn hình còn đang đăng nhập tài khoản của bạn.
+
+## Vì sao kiosk hiện "Bộ điều khiển chưa gán vào tủ"?
+
+Màn hình này dành cho kỹ thuật viên khi tủ đang lắp đặt, tủ chưa nhận đơn. Khách hàng vui lòng dùng tủ khác hoặc quay lại sau. Nếu tủ trước đó đang hoạt động bình thường mà hiện màn này và bạn có đồ trong ô, hãy báo sự cố trên ứng dụng.

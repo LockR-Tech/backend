@@ -1,103 +1,275 @@
 # Quy trình vận hành và bảo trì tủ cho kỹ thuật viên
 
-Tài liệu dành cho kỹ thuật viên tủ (**KTV tủ / LOCKER_TECHNICIAN**) và quản trị viên (**ADMIN**). KTV tủ phụ trách vận hành, lắp đặt, sửa chữa sự cố và bảo trì định kỳ/đột xuất cho hệ thống tủ khoá (Kiosk), ô tủ và bãi đáp drone trên nóc tủ.
+## KTV tủ làm những việc gì trên ứng dụng?
 
-## Phân công tủ và quyền xử lý
+Tài liệu dành cho kỹ thuật viên tủ (KTV tủ) và quản trị viên. Trang KTV tủ trên app có sáu tab: **Kiểm tra tủ**, **Sự cố**, **Việc của tôi**, **Định kỳ**, **Thiết bị IoT** và **Thu hồi kiện**; nút **Lắp đặt tủ** ở đầu trang.
 
-- Admin phân công một KTV tủ phụ trách chính cho từng tủ trên Web Admin (chi tiết tủ -> tab *Phụ trách & vị trí*).
-- Phiếu sự cố mới của một tủ được thông báo ngay cho KTV phụ trách tủ đó. Nếu tủ **chưa phân công KTV phụ trách**, thông báo được gửi cho **toàn bộ KTV tủ** để bất kỳ KTV nào rảnh đều có thể vào nhận xử lý.
-- Khi Admin thay đổi KTV phụ trách của tủ, các phiếu sự cố đang ở trạng thái chờ tiếp nhận (`OPEN`) và các lịch kiểm tra định kỳ đang gắn KTV cũ của tủ có thể được điều chuyển sang KTV mới.
-- Trên ứng dụng Mobile KTV, mục **"Tủ tôi phụ trách"** hiển thị các phiếu và tủ mình quản lý trực tiếp.
+- **Kiểm tra tủ**: xem sơ đồ ô, cảm biến cửa, bãi đáp drone; báo hỏng, ngưng dùng, vệ sinh, mở khẩn cấp.
+- **Sự cố**: mọi phiếu sự cố Kiosk, cảnh báo cửa mở, ô đang lỗi; bấm **Nhận việc** để nhận phiếu.
+- **Việc của tôi**: phiếu bạn đang xử lý, mức SLA và đánh giá của khách.
+- **Định kỳ**: lịch kiểm tra và phiếu bảo trì 1 lần của trạm.
+- **Thiết bị IoT**: bộ điều khiển của các tủ bạn phụ trách.
+- **Thu hồi kiện**: nhiệm vụ tìm kiện khi drone rơi hàng.
 
-## Phân biệt Phiếu sự cố / Sửa chữa và Phiếu / Kế hoạch bảo trì
+## Vào ca, hết ca và vị trí GPS hoạt động ra sao?
 
-Hệ thống tách bạch rõ hai loại công việc để không bị lẫn số liệu SLA và lịch sử bảo dưỡng:
+- Bấm **Vào ca** trên thẻ ca làm khi bắt đầu làm; app xin quyền vị trí để điều phối việc gần bạn. Bấm **Hết ca** khi nghỉ: ngừng nhận sự cố mới và tắt định vị.
+- **Ngoài ca thì không nhận được phiếu**: app báo "Kỹ thuật viên đang ngoài ca trực. Vui lòng bật Vào ca trước khi nhận việc."
+- Phiếu mới và thông báo phiếu chờ nhận chỉ gửi cho KTV **đang trong ca**.
+- Nút cập nhật GPS gửi lại vị trí hiện tại. Vị trí dùng để chọn người gần nhất khi có kiện drone rơi; vị trí cũ quá 60 phút (mặc định, admin chỉnh được) không được xét.
+- Hệ thống chỉ đọc vị trí khi bạn trong ca. Giờ vào ca, hết ca và toạ độ lúc đó được ghi nhật ký.
+- Đăng xuất cũng kết thúc ca.
 
-- **Phiếu sự cố / Sửa chữa (`LockerReport`)**: Tạo ra khi khách hàng báo ô hỏng, KTV/Admin báo sự cố thiết bị (ô hỏng, lỗi cả tủ, hỏng bãi đáp), hoặc được hệ thống tự động sinh ra khi một lần kiểm tra bảo trì có hạng mục bị đánh dấu **Không đạt**.
-- **Phiếu / Kế hoạch bảo trì (`MaintenanceSchedule`)**: Bao gồm **Bảo trì định kỳ** (lặp lại theo chu kỳ `>= 1` ngày) và **Bảo trì đột xuất 1 lần** (`intervalDays = 0`).
-  - Khi Admin bấm **Bảo trì** tại danh sách Kiosk hoặc chi tiết Kiosk trên Web Admin, hoặc KTV bấm **Bảo trì** tại chi tiết tủ trên app Mobile, tủ chuyển sang trạng thái **Bảo trì (`MAINTENANCE`)** và hệ thống tự động tạo một **phiếu bảo trì 1 lần (`MaintenanceSchedule`)** — **không tạo phiếu sự cố**.
-  - Phiếu bảo trì hiển thị trong mục **Kế hoạch bảo trì -> Trạm Kiosk** (`/admin/maintenance` và màn hình Bảo trì trên app Mobile) và trong tab **Sửa chữa & Bảo trì** ở chi tiết từng tủ.
+## Phiếu sự cố được chuyển tới KTV nào?
 
-## Nhận và xử lý phiếu sự cố / sửa chữa
+- Admin phân công một KTV phụ trách cho từng tủ (chi tiết tủ, tab **Phụ trách & vị trí**).
+- Phiếu mới của tủ được định tuyến riêng cho KTV phụ trách **nếu người đó đang trong ca**. Phiếu đã định tuyến riêng thì KTV khác không nhận được.
+- Tủ chưa có KTV phụ trách, hoặc người phụ trách đang ngoài ca: phiếu báo cho mọi KTV tủ đang trong ca, ai nhận trước thì làm.
+- Phiếu do chính KTV tạo được giao luôn cho người tạo, ở trạng thái đang xử lý. Admin cũng có thể giao thẳng phiếu cho một KTV.
+- Đổi KTV phụ trách: phiếu đang chờ chưa ai nhận chuyển sang người mới (nếu người mới đang trong ca). Phiếu đã có người nhận giữ nguyên.
 
-### Tiếp nhận phiếu
+## Vì sao tủ không nhận đơn mới dù không hỏng?
 
-- Phiếu do khách báo bắt đầu ở trạng thái **Chờ tiếp nhận (`OPEN`)**. KTV bấm **Nhận việc** để chuyển phiếu sang **Đang xử lý (`IN_PROGRESS`)** và bắt đầu tính trách nhiệm SLA trên người nhận.
-- Phiếu do chính KTV tạo cho ô/tủ/bãi đáp được tự động giao luôn cho người tạo ở trạng thái đang xử lý. Admin cũng có thể chỉ định giao trực tiếp phiếu cho một KTV.
-- Nếu cùng một ô đang có phiếu mở, các lần báo hỏng bổ sung cho ô đó sẽ được **gộp vào phiếu đang mở** (bổ sung ghi chú/ảnh) thay vì tạo phiếu trùng.
-- **Ràng buộc SLA**: KTV đang giữ số lượng phiếu trễ hạn SLA chạm ngưỡng hạn chế do Admin cấu hình sẽ bị chặn không nhận thêm phiếu mới cho tới khi hoàn tất xử lý các phiếu trễ.
+Tủ chỉ nhận đơn mới khi đang hoạt động **và** có KTV phụ trách. Ba lý do tủ tạm ngưng nhận đơn:
 
-### Nhật ký xử lý và hoàn tất phiếu sự cố
+- Tủ **đang lắp đặt**.
+- Tủ **đang bảo trì** hoặc ngưng hoạt động.
+- Tủ **chưa có KTV phụ trách**: admin cần phân công thì tủ mới mở lại cho khách đặt.
 
-1. Trong quá trình kiểm tra, sửa chữa tại hiện trường, KTV ghi nhật ký công việc và đính kèm ảnh chụp tình trạng trước/trong khi sửa.
-2. Khi đã khắc phục xong, bấm **Hoàn tất** trên phiếu, nhập ghi chú nghiệm thu và chụp ảnh nghiệm thu (bắt buộc tối thiểu 1 ảnh nếu hệ thống bật cấu hình *"Bắt buộc ảnh nghiệm thu"*).
-3. Chỉ KTV đang được giao phiếu hoặc Admin mới có quyền hoàn tất phiếu.
-4. Khi hoàn tất phiếu sự cố, hệ thống tự động khôi phục trạng thái tài sản:
-   - **Ô tủ**: trở về trạng thái trước khi hỏng (ô đang chứa hàng của đơn quay về `OCCUPIED` để khách tiếp tục mở lấy hàng; ô trống quay về `AVAILABLE`). Nếu ô có gắn đơn đang đóng băng phí quá giờ (`PENDING_CHECK`/`FAULT`), hệ thống mở khoá lại cho đơn.
-   - **Bãi đáp drone**: trở về `OK`.
-   - **Cả tủ**: nếu tủ bị ngưng do phiếu sự cố toàn tủ, tủ tự động hoạt động lại (`ACTIVE`) khi phiếu chặn cuối cùng được hoàn tất (nhưng nếu tủ còn đang được Admin bật bảo trì thì vẫn giữ `MAINTENANCE`).
-   - Khách hàng báo hỏng nhận được thông báo hoàn tất và có thể gửi đánh giá chất lượng xử lý.
+Việc tạm ngưng chỉ chặn đơn mới (gửi hàng, thuê ô, nhận hàng drone). Đơn đang có hàng trong tủ vẫn lấy bình thường.
 
-### Nút "Đã sửa" trên ô hỏng
+## Phiếu sự cố khác phiếu bảo trì thế nào?
 
-- Nếu ô hỏng đang có phiếu sự cố mở: bấm **Đã sửa** sẽ mở thẳng màn hình hoàn tất phiếu đó (nhập ghi chú + ảnh nghiệm thu). Nếu phiếu chưa giao cho bạn, hệ thống nhắc nhận phiếu trước rồi mới hoàn tất.
-- Nếu ô hỏng không có phiếu sự cố nào gắn kèm: bấm **Đã sửa** đưa ô về trạng thái trước khi hỏng ngay lập tức.
+- **Phiếu sự cố** (mã `RPT-…`): có lỗi thật cần sửa. Sinh ra khi khách báo ô hỏng, KTV hoặc admin báo sự cố, tủ tự báo mở ô thất bại do kẹt hoặc lỗi khoá, hoặc một lần kiểm tra có mục **Không đạt**. Có hạn SLA.
+- **Phiếu / lịch bảo trì**: kiểm tra phòng ngừa theo checklist. Gồm **định kỳ** (lặp theo chu kỳ từ 1 ngày) và **bảo trì 1 lần** (đột xuất).
+- Bấm **Bảo trì tủ** tạo phiếu bảo trì 1 lần, **không** tạo phiếu sự cố. Bấm **Báo sự cố cả tủ** tạo phiếu sự cố.
 
-## Thực hiện phiếu bảo trì định kỳ và bảo trì đột xuất
+## Ô "Chờ KTV kiểm tra" khác ô "Hỏng" thế nào?
 
-- Trong mục **Bảo trì / Định kỳ** trên app Mobile (dùng bộ lọc *"Của tôi"*), KTV thấy danh sách các kế hoạch định kỳ và các phiếu bảo trì đột xuất 1 lần (`intervalDays = 0`). Chỉ KTV được phân công (hoặc tủ chưa phân công nếu mở quyền phù hợp) hoặc Admin mới ghi kết quả kiểm tra.
-- Khi kiểm tra, KTV đánh giá **đủ tất cả các mục checklist**: `ĐẠT`, `KHÔNG ĐẠT` hoặc `KHÔNG ÁP DỤNG`, kèm ghi chú và ảnh hiện trường.
-- **Nếu tất cả các mục đều ĐẠT hoặc KHÔNG ÁP DỤNG (Kết quả ĐẠT)**:
-  - Với **lịch định kỳ** (`intervalDays >= 1`): hạn kiểm tra kế tiếp tự động dời thêm một chu kỳ.
-  - Với **phiếu bảo trì đột xuất 1 lần** (`intervalDays = 0`): phiếu tự động đóng sau khi hoàn tất; nếu tủ đang ở trạng thái `MAINTENANCE` và không còn phiếu bảo trì 1 lần nào khác đang mở, tủ tự động khôi phục về **Hoạt động (`ACTIVE`)**.
-- **Nếu có ít nhất 1 mục KHÔNG ĐẠT (Kết quả KHÔNG ĐẠT)**:
-  - Hệ thống tự động mở một **Phiếu sự cố (`LockerReport`)** gắn trực tiếp với kế hoạch bảo trì đó và giao cho KTV vừa kiểm tra; các ô bị đánh dấu hỏng chuyển ngay sang `FAULT`.
-  - Lịch/phiếu bảo trì chuyển sang trạng thái chờ sửa phiếu sự cố (`chờ phiếu RPT-...`), không ghi được lần kiểm tra mới và chưa dời hạn / chưa tự mở lại tủ cho tới khi phiếu sự cố đó được hoàn tất xong.
-- Mỗi sáng lúc **07:00**, hệ thống tự động gửi thông báo nhắc các kế hoạch bảo trì sắp tới hạn hoặc đã tới hạn (mỗi kỳ hạn chỉ nhắc một lần).
+- **Chờ KTV kiểm tra** (`PENDING_CHECK`): khách báo, chưa ai xác nhận. Ô không cấp cho đơn mới, nhưng **chủ đồ vẫn mở ô được**. Người báo là chủ đơn hoặc người nhận thì phí quá giờ tạm dừng từ lúc báo; người khác báo thì chờ KTV xác nhận.
+- **Hỏng** (`FAULT`): KTV, admin hoặc chính tủ đã xác nhận lỗi. Ô khoá, đơn có đồ bên trong **không mở được bằng mã** cho tới khi KTV xử lý; phí quá giờ cũng tạm dừng.
+- Quá 24 giờ (mặc định, admin chỉnh được) chưa ai kiểm tra thì ô chờ kiểm tra **tự trở lại hoạt động**, phiếu vẫn mở để KTV xử lý.
+- Trên sơ đồ ô, chọn ô rồi bấm **Xác nhận ô hỏng (khoá ô)** để chuyển sang Hỏng.
+- Báo thêm về ô đang có phiếu mở thì được **gộp** vào phiếu đó (thêm ghi chú và ảnh), không tạo phiếu trùng.
 
-## Báo sự cố cả tủ, bãi đáp drone, tạm ngưng ô và mở khẩn cấp
+## Nhận phiếu sự cố như thế nào?
 
-### Báo sự cố cả tủ
+- Vào tab **Sự cố**, phiếu chờ nhận có mã RPT, nhãn "MỚI", đồng hồ SLA, tủ / ô và số ảnh. Bấm **Nhận việc** (hoặc **Nhận việc ngay** trong hồ sơ phiếu): phiếu từ `OPEN` sang `IN_PROGRESS`.
+- Lọc **Tủ tôi phụ trách** để chỉ xem phiếu định tuyến cho bạn và ô lỗi ở tủ của bạn.
+- Người báo được thông báo phiếu đang được xử lý.
+- Phiếu do KTV khác giữ thì bạn chỉ xem được, không hoàn tất thay.
 
-- Khi KTV hoặc Admin tạo phiếu sự cố cấp toàn tủ ở chế độ **ngưng tủ** (cúp điện tổng, hỏng bo mạch chính, hỏng màn hình Kiosk), tủ lập tức chuyển sang trạng thái ngừng nhận đơn và giữ cho tới khi phiếu được hoàn tất.
-- Tủ đang bảo trì hoặc vô hiệu không nhận đặt đơn gửi, thuê ô, cũng như không nhận giao hàng drone.
+## Vì sao tôi không nhận thêm được phiếu mới?
 
-### Bãi đáp drone trên nóc tủ
+- **Đang ngoài ca**: bấm **Vào ca** trước.
+- **Đang giữ từ 3 phiếu trễ hạn SLA** trở lên (mặc định, admin chỉnh được): xử lý dứt điểm các phiếu trễ rồi nhận tiếp. Chỉ phiếu đang xử lý và đã quá hạn mới tính.
+- **Phiếu đã định tuyến riêng** cho KTV phụ trách thiết bị.
+- **Phiếu không còn chờ nhận**: người khác vừa nhận hoặc phiếu đã đóng.
 
-- KTV tủ cập nhật trạng thái bãi đáp: `OK`, `FAULT` (Hỏng) hoặc `MAINTENANCE` (Bảo trì) kèm lý do.
-- Chuyển bãi đáp sang `FAULT` hoặc `MAINTENANCE` sẽ mở một phiếu bãi đáp (mỗi bãi đáp chỉ có 1 phiếu mở tại một thời điểm) và giao cho người báo. Chuyển lại `OK` khi đang có phiếu đồng nghĩa với hoàn tất phiếu đó.
+## Các bước xử lý một phiếu sự cố tại tủ
 
-### Ô tạm ngưng, vệ sinh và mở ô khẩn cấp
+1. Nhận phiếu, bấm **Chỉ đường tới tủ**.
+2. Tới nơi, chụp hiện trạng: nút **Nghiệm thu** trên thẻ phiếu mở bảng **Xác nhận hiện trường** (cần ít nhất 1 ảnh).
+3. Mở hồ sơ phiếu, bấm **Kiểm tra ô & Khóa sự cố tại Kiosk**: chọn ô, xem ô có đồ của khách không, chọn phương án và khoá ô hay không.
+4. Ghi từng bước bằng **Thêm bước xử lý / ghi chú nhanh...**, kèm ảnh.
+5. Sửa xong, bấm **Nghiệm thu & Hoàn tất xử lý**: thêm ảnh sau khi sửa, ghi chú kỹ thuật, có thể bật mở thử ô.
+6. Bấm xác nhận để đóng phiếu. Ô, bãi đáp hoặc tủ trở lại hoạt động; người báo được thông báo và có thể đánh giá bạn.
 
-- **Tạm ngưng / Vệ sinh**: Chỉ áp dụng được cho ô **đang trống** (`AVAILABLE`); chuyển sang `DISABLED` (tạm ngưng dùng, bắt buộc nhập lý do) hoặc `CLEANING` (đang vệ sinh). Ô đang giữ hàng không được thao tác mục này. Khôi phục bằng nút *Khôi phục*.
-- **Mở ô khẩn cấp**: Mở khoá điện từ của ô mà không cần mã PIN khách hàng (chỉ dùng khi hỗ trợ khách bị kẹt đồ hoặc xử lý sự cố). Mọi lượt mở khẩn cấp đều ghi lại nhật ký kiểm toán (`Audit Log`) gồm người thực hiện và thời điểm.
+## Ô hỏng đang có đồ của khách thì xử lý thế nào?
 
-## Quy trình lắp đặt và nghiệm thu tủ mới
+Trong bảng kiểm tra ô, app tự tra đơn và báo ô có đồ hay không. Có đồ thì chọn một phương án:
 
-Khi triển khai một tủ mới trên thực địa, quy trình hồ sơ lắp đặt đi qua 4 giai đoạn trạng thái (`SCHEDULED` -> `IN_PROGRESS` -> `SUBMITTED` -> `APPROVED`), tương ứng trạng thái tủ `PLANNED` -> `INSTALLING` -> `COMMISSIONING` -> `ACTIVE`:
+- **Điều chuyển sang ô trống mới (Khuyến nghị)**: dọn đồ sang ô trống khác cùng Kiosk.
+- **Khách hàng có mặt - Bàn giao trực tiếp**: trao đồ tận tay khách tại tủ.
+- **Kiosk hết ô trống - Niêm phong đưa về Hub**: bắt buộc nhập mã Seal in trên túi niêm phong; mã mở ô của khách hết hiệu lực và khách được báo.
+- **Kiểm tra & Xử lý tại chỗ**: sửa được ngay, giữ nguyên đồ trong ô.
+- **Xác nhận lỗi phần cứng & Khóa ô bảo trì (FAULT)**: cần linh kiện hoặc sửa sâu.
 
-1. **Lập hồ sơ lắp đặt (Admin)**: Admin tạo hồ sơ chọn tủ, ngày hẹn, KTV lắp đặt, ghi chú hiện trường và phần cứng -> tủ chuyển sang `PLANNED` (khách chưa thấy).
-2. **Thi công và kiểm tra 8 hạng mục (KTV)**: KTV bấm bắt đầu lắp đặt (`IN_PROGRESS` / tủ `INSTALLING`) và thực hiện 8 bước checklist:
-   - `Lắp đặt cố định & cấp điện` (KTV xác nhận tay + bắt buộc ảnh)
-   - `Kết nối mạng (bộ điều khiển online)` (Hệ thống tự xác nhận qua IoT)
-   - `Gán bộ điều khiển & cài sơ đồ ô` (Hệ thống tự xác nhận qua IoT)
-   - `Áp cấu hình phần cứng` (Hệ thống tự xác nhận qua IoT)
-   - `Mở thử từng ô` (Hệ thống tự xác nhận qua IoT)
-   - `Thử nắp trượt / bãi đáp` (Hệ thống tự xác nhận qua IoT, cho phép Không áp dụng với tủ không có bãi đáp)
-   - `Màn hình kiosk hoạt động` (KTV xác nhận tay + bắt buộc ảnh)
-   - `Mở ô bằng Bluetooth` (KTV xác nhận tay, cho phép Không áp dụng nếu chưa kích hoạt BLE)
-3. **Chụp ảnh hiện trường và gửi duyệt**: KTV tải lên tối thiểu **2 ảnh hiện trường chung** (ngoài ảnh theo bước), đảm bảo mọi mục hợp lệ đã đạt rồi bấm **Gửi duyệt nghiệm thu (`SUBMITTED`)**, tủ chuyển sang `COMMISSIONING`.
-4. **Admin nghiệm thu**: Admin kiểm tra ảnh và kết quả tự động, bấm **Duyệt kích hoạt** -> tủ chuyển sang **Hoạt động (`ACTIVE`)** sẵn sàng nhận đơn (hoặc **Trả lại** KTV sửa bổ sung nếu chưa đạt, hoặc Huỷ hồ sơ). Thông tin hồ sơ và lịch sử lắp đặt luôn xem lại được trong tab **Lắp đặt** của chi tiết tủ trên Web Admin và Mobile KTV.
+Cần xem bên trong thì dùng **Mở khẩn cấp** ngay trong bảng này. Mọi phương án đều ghi vào nhật ký phiếu kèm ảnh.
 
-## SLA và chế tài
+## Điều chuyển đồ của khách sang ô khác làm sao?
 
-- Mỗi phiếu sự cố có **hạn xử lý SLA** tính theo giờ kể từ khi tạo phiếu (thời hạn do Admin cấu hình tại Cài đặt hệ thống). Phiếu quá hạn không hoàn tất bị đánh dấu trễ hạn SLA.
-- KTV có thể gửi yêu cầu **gia hạn SLA** kèm lý do chính đáng; mọi lần gia hạn đều lưu vào nhật ký phiếu.
-- Khi số lượng phiếu trễ hạn SLA vượt các ngưỡng cấu hình, KTV sẽ áp dụng các mức chế tài tăng dần: **Cảnh báo**, **Hạn chế nhận việc mới**, và **Đình chỉ**. Mức hiệu suất, điểm đánh giá của khách và số phiếu trễ hạn hiển thị trong hồ sơ KTV.
+- Chọn **Điều chuyển sang ô trống mới**, chọn ô đích đang trống cùng tủ. Ô đích không được là ô drone nếu ô cũ không phải ô drone.
+- Hệ thống đổi đơn sang ô mới, cấp **mã PIN mới** và báo cho khách. Sự cố trên đơn đóng lại; thời gian chờ KTV được bù vào hạn lấy đồ.
+- Ô cũ: chọn khoá để bảo trì, hoặc không khoá thì về trống.
+- Phiếu vẫn mở để sửa ô cũ; sửa xong mới hoàn tất phiếu.
 
-## Thông báo KTV nhận được
+## Bàn giao trực tiếp đồ cho khách cần những gì?
 
-- Có phiếu sự cố mới tại tủ mình phụ trách (hoặc toàn bộ tủ chưa có người phụ trách).
-- Được Admin giao trực tiếp một phiếu sự cố hoặc phân công phụ trách một tủ mới.
-- Nhắc lịch bảo trì định kỳ sắp tới hạn / quá hạn lúc 07:00 hàng ngày, hoặc khi có phiếu bảo trì 1 lần mới được tạo.
-- Kết quả duyệt / trả lại hồ sơ lắp đặt tủ mới.
+- Chọn **Khách hàng có mặt - Bàn giao trực tiếp** và nhập **Mã PIN 6 số hoặc mã QR của đơn (bắt buộc)** do khách đọc hoặc đưa.
+- Mã sai, hoặc đơn không còn mã hiệu lực, thì không bàn giao được. Không bàn giao khi chưa xác minh được người nhận.
+- Đúng mã thì đơn hoàn tất; phí quá giờ chốt ở mức lúc báo sự cố.
+
+## Khoá ô hay giữ ô hoạt động sau khi kiểm tra?
+
+- Công tắc **Khóa ô tủ để bảo trì (Trạng thái: FAULT)** quyết định ô có ngưng nhận đơn không. Phương án khoá bảo trì luôn khoá ô; xử lý tại chỗ mặc định không khoá.
+- Không khoá mà ô có đồ: đồ vẫn giữ trong ô, ô trở lại trạng thái đang giữ hàng và khách mở được ngay.
+- Không khoá mà ô trống: ô về **Trống**, nhận đơn lại.
+- Khoá khi đồ còn trong ô: khách không mở được bằng mã, phí quá giờ tạm dừng tới khi bạn xử lý xong.
+
+## Nghiệm thu và hoàn tất phiếu sự cố
+
+- Chỉ KTV **đang được giao phiếu** hoặc admin hoàn tất được; phiếu phải đang xử lý.
+- Ảnh trước khi sửa và trong khi sửa là tuỳ chọn. Ảnh sau khi sửa bắt buộc ít nhất 1 tấm **nếu admin bật "Bắt buộc ảnh nghiệm thu"** (mặc định tắt; admin hoàn tất không bị chặn).
+- Mở thử ô sau sửa chỉ hiện khi ô không giữ đơn và mặc định tắt.
+- Mặc định mỗi lần KTV gửi tối đa 10 ảnh, một phiếu tối đa 30 ảnh (admin chỉnh được).
+
+## Hoàn tất phiếu sự cố xong thì ô tủ trở về trạng thái nào?
+
+Tài sản chỉ được khôi phục khi không còn phiếu mở nào khác giữ nó:
+
+- **Ô tủ**: về trạng thái trước khi hỏng — ô đang giữ hàng về **Có đồ** (`OCCUPIED`) để khách lấy tiếp, ô trống về **Trống** (`AVAILABLE`).
+- **Đơn có đồ trong ô**: mở lại được; hạn lấy đồ cộng bù thời gian chờ KTV và còn ít nhất 2 giờ kể từ lúc xử lý xong (mặc định, admin chỉnh được).
+- **Bãi đáp drone**: về **Hoạt động tốt**.
+- **Cả tủ**: phiếu chặn tủ cuối cùng đóng thì tủ hoạt động lại. Tủ do admin chủ động bật bảo trì thì giữ nguyên bảo trì.
+- **Lịch kiểm tra đang chờ phiếu này**: lịch định kỳ dời hạn thêm một chu kỳ, phiếu bảo trì 1 lần đóng.
+
+## Nút "Đã sửa" hoạt động ra sao khi ô đang có phiếu?
+
+- Ô hỏng **đang có phiếu**: bấm **Đã sửa** mở luồng nghiệm thu phiếu đó. Phiếu chưa giao cho bạn thì hệ thống báo phải nhận phiếu rồi hoàn tất phiếu để khôi phục ô.
+- Ô hỏng **không có phiếu**: ô về trạng thái trước khi hỏng ngay.
+- Ô đang hỏng không được đi đường vòng qua **Ngưng dùng** hay **Vệ sinh** rồi khôi phục.
+
+## Kiểm tra thấy ô bình thường, không đúng như khách báo thì làm gì?
+
+- Bấm **Không đúng mô tả** trong hồ sơ phiếu và ghi phản hồi cho người báo (bắt buộc).
+- Phiếu đóng ở trạng thái từ chối, ô trở lại trạng thái trước đó, khách lấy đồ được và được bù thời gian chờ. Người báo nhận được phản hồi của bạn.
+- Chỉ KTV đang giữ phiếu hoặc admin dùng được nút này.
+
+## Không xử lý tiếp được thì trả phiếu thế nào?
+
+- Bấm **Trả lại phiếu về hàng chờ**, nhập lý do (bắt buộc, ví dụ cần linh kiện không có sẵn, đổi ca). Lý do ghi vào nhật ký phiếu.
+- Phiếu về `OPEN`, định tuyến lại như lúc mới tạo nhưng không quay về chính bạn; các KTV có thể nhận được thông báo.
+
+## Gia hạn SLA cho phiếu được mấy lần?
+
+- Chỉ KTV đang được giao phiếu thấy nút **Gia hạn**. Bắt buộc chọn số giờ và nhập lý do.
+- Mặc định tối đa **2 lần** mỗi phiếu, mỗi lần tối đa **24 giờ** (admin chỉnh được). Hết lượt thì liên hệ admin; admin gia hạn trên web không tính vào lượt của bạn.
+- Phiếu còn hạn thì cộng thêm vào hạn cũ; phiếu đã quá hạn thì tính từ lúc gia hạn. Mỗi lần gia hạn ghi vào nhật ký phiếu.
+
+## SLA và chế tài KTV tính thế nào?
+
+- Hạn xử lý mặc định **4 giờ** kể từ khi tạo phiếu (admin chỉnh được). Quá hạn mà chưa hoàn tất là trễ hạn SLA.
+- Mức chế tài theo số phiếu đang trễ hạn (mặc định, admin chỉnh được): **Cảnh báo** từ 1 phiếu, **Hạn chế nhận việc** từ 3 phiếu, **Đình chỉ** từ 5 phiếu. Không có phiếu trễ là **Bình thường**.
+- Mức Hạn chế trở lên không được tự động phân công thu hồi kiện drone. Từ 3 phiếu trễ đang xử lý (mặc định) thì không nhận thêm phiếu.
+- Mức Đình chỉ là đề xuất để admin xem xét; hệ thống không tự khoá tài khoản.
+- Hoàn tất hoặc được gia hạn thì phiếu hết trễ và mức chế tài tự giảm. Xem ở tab **Việc của tôi** hoặc chạm ảnh đại diện.
+
+## Báo sự cố cả tủ và chặn tủ làm sao?
+
+- Tab **Kiểm tra tủ** › **Báo sự cố cả tủ**: nhập tiêu đề, mô tả, ảnh tuỳ chọn.
+- Bật **Chặn cả tủ (ngưng nhận đơn)** thì tủ chuyển sang bảo trì tới khi phiếu hoàn tất.
+- Tủ đã giao cho KTV khác thì bạn **không chặn cả tủ được**, chỉ báo lỗi từng ô. KTV phụ trách tủ hoặc admin mới ngưng được cả tủ.
+- Khách báo sự cố cả tủ thì chỉ tạo phiếu, không làm tủ ngưng nhận đơn.
+
+## Đưa tủ vào bảo trì 1 lần như thế nào?
+
+- Tab **Kiểm tra tủ** › **Bảo trì tủ**: nhập tiêu đề và nội dung. App tạo **phiếu bảo trì 1 lần** giao cho bạn ở tab **Định kỳ**; bật chặn cả tủ thì tủ ngưng nhận đơn tới khi kiểm tra đạt.
+- Chỉ KTV phụ trách tủ (hoặc tủ chưa có người phụ trách) và admin làm được.
+- Kiểm tra **đạt**: phiếu đóng và tủ tự hoạt động lại nếu không còn phiếu chặn hay phiếu bảo trì 1 lần nào khác.
+- Kiểm tra **không đạt**: hệ thống mở phiếu sự cố, tủ giữ bảo trì tới khi phiếu đó hoàn tất.
+
+## Kiểm tra định kỳ thực hiện thế nào?
+
+- Tab **Định kỳ**, lọc **Của tôi** hoặc **Tất cả**, **Đến hạn** hoặc **Sắp tới**. Bấm **Kiểm tra** trên thẻ lịch (hoặc **Kiểm tra ngay** trong hồ sơ).
+- **Chưa tới hạn thì chưa ghi được kết quả**; lịch đã qua ngày kết thúc cũng không ghi được.
+- Lịch đã giao cho KTV khác thì bạn chỉ xem; lịch chưa giao ai thì KTV tủ nào cũng làm được.
+- Chấm **đủ mọi mục**: Đạt / Không đạt / Không áp dụng, kèm ghi chú và ảnh. Thiếu một mục thì chưa gửi được.
+- Một mục Không đạt là cả lần kiểm tra không đạt.
+- Đạt hết: lịch định kỳ dời sang chu kỳ sau; chu kỳ sau vượt ngày kết thúc thì lịch tự dừng.
+
+## Kiểm tra định kỳ có mục không đạt thì xử lý thế nào?
+
+- Hệ thống tự mở **phiếu sự cố** gắn với lịch và giao cho người kiểm tra. Chọn ô hỏng trong biên bản thì ô đó chuyển **Hỏng** và phiếu gắn vào ô; không chọn thì là phiếu cấp tủ.
+- Lịch báo đang chờ phiếu `RPT-…`: không ghi lần kiểm tra mới và không dời hạn cho tới khi phiếu đó hoàn tất.
+- Hoàn tất phiếu xong, lịch định kỳ tự dời hạn thêm một chu kỳ tính từ lúc đó.
+
+## Admin nghiệm thu biên bản kiểm tra của KTV ra sao?
+
+- Sau khi KTV ghi kết quả, admin có thể nghiệm thu lại biên bản trên web: chấm từng mục, ghi chú, thêm ảnh.
+- Admin chấm không đạt mà biên bản của KTV chưa mở phiếu thì hệ thống mở phiếu sự cố giao cho KTV phụ trách lịch.
+- Lịch đang chờ nghiệm thu hoặc còn phiếu sự cố mở thì không xoá và không đổi KTV được.
+
+## Cập nhật trạng thái bãi đáp drone như thế nào?
+
+- Trong tab **Kiểm tra tủ**, tủ có bãi đáp hiện mục **Bãi đáp drone**: **Hoạt động tốt**, **Hỏng** hoặc **Đang bảo trì**.
+- Chọn Hỏng hoặc Đang bảo trì phải ghi lý do và mở **một phiếu bãi đáp** giao cho bạn (mỗi bãi đáp chỉ một phiếu mở).
+- Chuyển lại **Hoạt động tốt** khi còn phiếu nghĩa là nghiệm thu phiếu đó.
+- Bãi đáp không tốt thì tủ không nhận đơn drone mới, drone không được phóng tới, và đơn drone liên quan bị báo đang gặp sự cố.
+
+## Ngưng dùng, vệ sinh và khôi phục ô
+
+- Chạm ô trên sơ đồ: **Ngưng dùng ô** (nhập lý do) hoặc **Đánh dấu đang vệ sinh**. Ô bị loại khỏi phân phối cho khách.
+- Ô đang có đơn giữ chỗ hoặc có đồ thì không ngưng dùng và không vệ sinh được. Ô đang hỏng phải xử lý qua phiếu.
+- **Khôi phục ô** hoặc **Hoàn tất vệ sinh** đưa ô về **Trống**.
+
+## Mở ô khẩn cấp khi nào và ghi lại những gì?
+
+- Chạm ô, chọn **Mở tủ khẩn cấp**, nhập **Lý do can thiệp (bắt buộc)** và ghi chú rồi **Xác nhận mở**. Dùng khi khách quên mã, cửa kẹt, kiểm tra theo phiếu hoặc trường hợp khẩn cấp.
+- Lệnh mở được ghi nhật ký truy cập kèm lý do và người thực hiện. Ô có phiếu giao cho bạn thì lý do, ghi chú và ảnh lưu thêm vào phiếu; ảnh chỉ lưu được khi có phiếu.
+- Kết quả có ba loại: tủ xác nhận đã mở; tủ không phản hồi (ô có thể chưa mở, kiểm tra tại tủ); tủ báo lỗi phần cứng (ô bị đánh dấu hỏng và mở phiếu).
+- Mở khẩn cấp không đổi trạng thái đơn của khách.
+
+## Cảnh báo cửa mở và tình trạng phần cứng ô đọc ở đâu?
+
+- Tab **Sự cố** có mục cảnh báo cửa mở: ô có cửa **đang mở** mà không có đồ trên mọi tủ, kèm nút chỉ đường.
+- Tab **Kiểm tra tủ** đặt trạng thái cửa từ cảm biến (đóng, đang mở, chưa có tín hiệu) cạnh trạng thái theo đơn; cửa mở mà ô không có đồ được báo "cần chú ý".
+- Cảnh báo dựa trên lần báo gần nhất của tủ. Tủ đang mất kết nối thì số liệu là cũ.
+
+## Quản lý thiết bị IoT của tủ trên app
+
+- Tab **Thiết bị IoT** chỉ hiện bộ điều khiển của các tủ bạn phụ trách, kèm tín hiệu cuối và trạng thái.
+- **Khởi động lại bộ điều khiển**: khởi động lại tiến trình điều khiển tủ, không khởi động lại cả máy; trong lúc đó tủ tạm không mở ô. Kết quả: đã nhận lệnh, tủ không phản hồi, hoặc không gửi được lệnh.
+- **Đánh dấu mất kết nối** hoặc **Đánh dấu lỗi** chỉ là ghi chú tay tới khi thiết bị gửi tín hiệu lại. Không đặt tay được trạng thái trực tuyến.
+- Nhật ký hoạt động hiện 30 sự kiện gần nhất của tủ.
+
+## Quy trình lắp đặt và nghiệm thu tủ mới gồm những bước nào?
+
+1. Admin lập hồ sơ lắp đặt, chọn KTV và lịch hẹn. Tủ chuyển sang chờ lắp đặt, khách chưa thấy; KTV lắp đặt thành KTV phụ trách tủ.
+2. KTV mở **Lắp đặt tủ**, tới nơi bấm **Bắt đầu lắp đặt**.
+3. Làm 8 bước nghiệm thu:
+   - Lắp đặt cố định & cấp điện (KTV xác nhận, bắt buộc ảnh)
+   - Kết nối mạng (hệ thống tự kiểm: bộ điều khiển online)
+   - Gán bộ điều khiển & cài sơ đồ ô (hệ thống tự kiểm)
+   - Áp cấu hình phần cứng (hệ thống tự kiểm, admin áp từ web)
+   - Mở thử từng ô (hệ thống tự kiểm)
+   - Thử nắp trượt / bãi đáp (hệ thống tự kiểm, được chọn Không áp dụng)
+   - Màn hình kiosk hoạt động (KTV xác nhận, bắt buộc ảnh)
+   - Mở ô bằng Bluetooth (KTV xác nhận, được chọn Không áp dụng)
+4. Thêm ít nhất **2 ảnh hiện trường chung**, đủ mục rồi bấm **Gửi duyệt nghiệm thu**.
+5. Admin duyệt thì tủ hoạt động; trả lại thì hồ sơ quay về đang lắp kèm lý do; huỷ thì tủ về trạng thái trước đó.
+
+Báo lỗi hoặc chọn Không áp dụng phải ghi lý do. Xoá hết ảnh của bước bắt buộc ảnh thì bước đó mất trạng thái đạt. Một hồ sơ tối đa 60 ảnh.
+
+## Vì sao chưa gửi duyệt được hồ sơ lắp đặt?
+
+- Nút gửi ghi số mục còn thiếu; phần **Còn thiếu để gửi duyệt** liệt kê cụ thể.
+- Các bước tự động chỉ đạt khi tủ thật sự báo về: bộ điều khiển online, cài sơ đồ ô xong, cấu hình phần cứng đã được tủ nhận, mọi ô mở thử thành công, nắp mở rồi đóng thành công.
+- App báo chưa đọc được dữ liệu tủ: các bước tự động đang hiện kết quả cũ, kéo xuống để thử lại; khi đó chưa gửi duyệt được.
+
+## Nhiệm vụ thu hồi kiện khi drone rơi hàng làm thế nào?
+
+1. Hệ thống giao cho KTV đang trong ca gần điểm rơi nhất; KTV tủ hoặc KTV drone đang rảnh. Không có ai phù hợp thì giao KTV phụ trách tủ gần điểm rơi, hoặc chờ admin phân công.
+2. Tab **Thu hồi kiện** › mở nhiệm vụ › **Nhận nhiệm vụ** › **Bắt đầu tìm kiếm**.
+3. Bấm **Ghi nhận kết quả tìm kiếm**: xác nhận GPS tại hiện trường, chọn **Đã tìm thấy kiện hàng**, **Không tìm thấy kiện hàng** hoặc **Khu vực không an toàn để tìm**; tìm thấy thì chọn tình trạng kiện; ghi chú và ít nhất 1 ảnh chụp trực tiếp là bắt buộc.
+4. Chờ admin xác minh. Kiện còn giao được thì hệ thống chỉ định **trạm nhận kiện** gần nơi tìm thấy; bạn được báo tên và địa chỉ trạm.
+5. Mang kiện tới nơi, bấm xác nhận đã giao kiện tại trạm (hoặc **Xác nhận bàn giao kiện về Hub / kho**). Chỉ xác nhận khi đã có người nhận bàn giao.
+
+Khu vực nguy hiểm thì không mạo hiểm, chọn kết quả không an toàn.
+
+## KTV tủ nhận những thông báo nào?
+
+- Phiếu sự cố mới đang chờ nhận (chỉ khi bạn trong ca).
+- Admin giao thẳng phiếu, giao phụ trách tủ, hoặc giao lịch kiểm tra.
+- Nhắc lịch kiểm tra lúc **07:00** mỗi sáng cho lịch đã tới hạn hoặc còn trong 24 giờ (mặc định, admin chỉnh được); mỗi kỳ hạn nhắc một lần. Lịch chưa giao ai thì nhắc mọi KTV tủ.
+- Hồ sơ lắp đặt mới, được duyệt, bị trả lại hoặc bị huỷ.
+- Nhiệm vụ thu hồi kiện và trạm nhận kiện.
+
+## Thao tác nào của KTV được ghi nhật ký?
+
+Admin xem ở **Nhật ký thao tác**: vào ca, hết ca; tạo, gộp, nhận, trả, gia hạn, hoàn tất và từ chối phiếu; xử lý sự cố ô; mở ô khẩn cấp kèm lý do; tạo và hoàn tất lịch kiểm tra; các bước lắp đặt và ảnh; đổi trạng thái và khởi động lại thiết bị; các bước thu hồi kiện. Mỗi dòng ghi người làm, thời điểm, giá trị cũ → mới và ghi chú.
+
+## KTV sửa hồ sơ và đổi vai trò ở đâu?
+
+- Trang hồ sơ KTV: đổi ảnh đại diện, họ tên, số điện thoại, ngôn ngữ (Tiếng Việt hoặc English); email và vai trò cố định.
+- **Đổi vai trò** chỉ hiện khi tài khoản có nhiều vai trò, ví dụ vừa là khách vừa là kỹ thuật viên. Lần đăng nhập sau app hỏi lại vào với vai trò nào.
