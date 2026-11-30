@@ -25,6 +25,8 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.math.BigDecimal;
 import java.util.ArrayList;
@@ -95,6 +97,39 @@ class PaymentServiceMoneyRulesTest {
         assertEquals(0, BigDecimal.valueOf(1000).compareTo(recorded.getAmount()));
         assertTrue(recorded.getDescription().contains("Chuyển thiếu"), recorded.getDescription());
         assertEquals(0, BigDecimal.valueOf(1000).compareTo((BigDecimal) publishedPayload().get("amount")));
+    }
+
+    /// Webhook chạy trong transaction: khoá theo mã giao dịch ngân hàng trước khi tra, và sự kiện "đã thanh
+    /// toán" chỉ gửi sau khi commit — bản trùng thua tranh chấp và bị huỷ thì không gửi gì.
+    @Test
+    void webhookLocksTheBankTransactionAndPublishesOnlyAfterCommit() {
+        TransactionSynchronizationManager.initSynchronization();
+        try {
+            service.handleSepayWebhook(transfer("PAY-55", "15000", "FT009"), "Apikey " + API_KEY);
+
+            verify(repository).lockBankTransaction("FT009");
+            verify(rabbitTemplate, never()).convertAndSend(any(String.class), any(String.class), any(Object.class));
+            for (TransactionSynchronization sync : TransactionSynchronizationManager.getSynchronizations()) {
+                sync.afterCommit();
+            }
+            verify(rabbitTemplate).convertAndSend(eq(DomainEventNames.EXCHANGE), eq(DomainEventNames.PAYMENT_COMPLETED), any(Object.class));
+        } finally {
+            TransactionSynchronizationManager.clearSynchronization();
+        }
+    }
+
+    @Test
+    void rolledBackWebhookPublishesNothing() {
+        TransactionSynchronizationManager.initSynchronization();
+        try {
+            service.handleSepayWebhook(transfer("PAY-55", "15000", "FT010"), "Apikey " + API_KEY);
+            for (TransactionSynchronization sync : TransactionSynchronizationManager.getSynchronizations()) {
+                sync.afterCompletion(TransactionSynchronization.STATUS_ROLLED_BACK);
+            }
+            verify(rabbitTemplate, never()).convertAndSend(any(String.class), any(String.class), any(Object.class));
+        } finally {
+            TransactionSynchronizationManager.clearSynchronization();
+        }
     }
 
     /// Khách chuyển bù phần còn thiếu với cùng nội dung: là khoản mới của đơn, không bị coi là webhook lặp.
