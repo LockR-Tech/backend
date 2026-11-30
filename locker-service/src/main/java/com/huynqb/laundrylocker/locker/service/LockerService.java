@@ -2531,20 +2531,55 @@ public class LockerService {
         String normalizedStatus = StringUtils.hasText(status) ? status.trim().toUpperCase(Locale.ROOT) : "ALL";
         Map<Long, String> technicianNames = new HashMap<>();
 
-        List<MaintenanceScheduleResponse> base = scheduleRepository.findByDeletedAtIsNullOrderByNextDueAtAsc().stream()
+        List<MaintenanceScheduleResponse> targetAndSearch = scheduleRepository.findByDeletedAtIsNullOrderByNextDueAtAsc().stream()
                 .filter(s -> !"LOCKER".equalsIgnoreCase(target) || s.getLockerId() != null)
                 .filter(s -> !"DRONE".equalsIgnoreCase(target) || s.getDroneUnitId() != null)
-                .filter(s -> technicianId == null || technicianId.equals(s.getAssignedTechnicianId()))
-                .filter(s -> lockerId == null || lockerId.equals(s.getLockerId()))
-                .filter(s -> droneUnitId == null || droneUnitId.equals(s.getDroneUnitId()))
                 .map(s -> toSchedule(s, technicianNames))
                 .filter(dto -> normalizedSearch.isEmpty() || matchesScheduleSearch(dto, normalizedSearch))
                 .sorted(SCHEDULE_NEAREST_FIRST)
                 .toList();
 
+        // Thống kê theo trạng thái (lọc theo KTV + thiết bị, bỏ qua status)
+        List<MaintenanceScheduleResponse> base = targetAndSearch.stream()
+                .filter(dto -> technicianId == null || technicianId.equals(dto.assignedTechnicianId()))
+                .filter(dto -> lockerId == null || lockerId.equals(dto.lockerId()))
+                .filter(dto -> droneUnitId == null || droneUnitId.equals(dto.droneUnitId()))
+                .toList();
+
         long ongoingCount = base.stream().filter(s -> "ONGOING".equals(s.lifecycleStatus())).count();
         long upcomingCount = base.stream().filter(s -> "UPCOMING".equals(s.lifecycleStatus())).count();
         long endedCount = base.stream().filter(s -> "ENDED".equals(s.lifecycleStatus())).count();
+
+        // Thống kê theo thiết bị (lọc theo KTV + status, giữ nguyên đếm của từng thiết bị để chuyển đổi nhanh)
+        List<MaintenanceScheduleResponse> deviceFacetPool = targetAndSearch.stream()
+                .filter(dto -> technicianId == null || technicianId.equals(dto.assignedTechnicianId()))
+                .filter(dto -> "ALL".equals(normalizedStatus) || normalizedStatus.equalsIgnoreCase(dto.lifecycleStatus()))
+                .toList();
+        Map<Long, Long> deviceCounts = new HashMap<>();
+        boolean droneTarget = "DRONE".equalsIgnoreCase(target);
+        for (MaintenanceScheduleResponse dto : deviceFacetPool) {
+            Long deviceId = droneTarget
+                    ? dto.droneUnitId()
+                    : ("LOCKER".equalsIgnoreCase(target)
+                            ? dto.lockerId()
+                            : (dto.droneUnitId() != null ? dto.droneUnitId() : dto.lockerId()));
+            if (deviceId != null) {
+                deviceCounts.merge(deviceId, 1L, Long::sum);
+            }
+        }
+
+        // Thống kê theo KTV phụ trách (lọc theo thiết bị + status, giữ nguyên đếm của từng KTV)
+        List<MaintenanceScheduleResponse> techFacetPool = targetAndSearch.stream()
+                .filter(dto -> lockerId == null || lockerId.equals(dto.lockerId()))
+                .filter(dto -> droneUnitId == null || droneUnitId.equals(dto.droneUnitId()))
+                .filter(dto -> "ALL".equals(normalizedStatus) || normalizedStatus.equalsIgnoreCase(dto.lifecycleStatus()))
+                .toList();
+        Map<Long, Long> technicianCounts = new HashMap<>();
+        for (MaintenanceScheduleResponse dto : techFacetPool) {
+            if (dto.assignedTechnicianId() != null) {
+                technicianCounts.merge(dto.assignedTechnicianId(), 1L, Long::sum);
+            }
+        }
 
         List<MaintenanceScheduleResponse> filtered = "ALL".equals(normalizedStatus)
                 ? base
@@ -2558,7 +2593,9 @@ public class LockerService {
 
         return new PagedMaintenanceSchedulesResponse(
                 content, safePage, safeSize, totalElements, totalPages,
-                ongoingCount, upcomingCount, endedCount);
+                ongoingCount, upcomingCount, endedCount,
+                deviceCounts, technicianCounts,
+                deviceFacetPool.size(), techFacetPool.size());
     }
 
     private static final java.util.Comparator<MaintenanceScheduleResponse> SCHEDULE_NEAREST_FIRST =

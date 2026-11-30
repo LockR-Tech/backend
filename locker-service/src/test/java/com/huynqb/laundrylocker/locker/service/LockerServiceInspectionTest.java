@@ -790,6 +790,7 @@ class LockerServiceInspectionTest {
         MaintenanceSchedule kiosk1 = new MaintenanceSchedule();
         kiosk1.setId(201L);
         kiosk1.setLockerId(10L);
+        kiosk1.setAssignedTechnicianId(TECH);
         kiosk1.setTitle("Kiểm tra Kiosk A");
         kiosk1.setIntervalDays(7);
         kiosk1.setStartDate(LocalDateTime.now().minusDays(2));
@@ -800,6 +801,7 @@ class LockerServiceInspectionTest {
         MaintenanceSchedule kiosk2 = new MaintenanceSchedule();
         kiosk2.setId(202L);
         kiosk2.setLockerId(20L);
+        kiosk2.setAssignedTechnicianId(OTHER_TECH);
         kiosk2.setTitle("Kiểm tra Kiosk B");
         kiosk2.setIntervalDays(7);
         kiosk2.setStartDate(LocalDateTime.now().plusDays(5));
@@ -810,6 +812,7 @@ class LockerServiceInspectionTest {
         MaintenanceSchedule drone1 = new MaintenanceSchedule();
         drone1.setId(203L);
         drone1.setDroneUnitId(501L);
+        drone1.setAssignedTechnicianId(TECH);
         drone1.setTitle("Kiểm tra Drone 01");
         drone1.setIntervalDays(14);
         drone1.setStartDate(LocalDateTime.now().minusDays(1));
@@ -820,6 +823,7 @@ class LockerServiceInspectionTest {
         MaintenanceSchedule drone2 = new MaintenanceSchedule();
         drone2.setId(204L);
         drone2.setDroneUnitId(502L);
+        drone2.setAssignedTechnicianId(TECH);
         drone2.setTitle("Kiểm tra Drone 02");
         drone2.setIntervalDays(14);
         drone2.setStartDate(LocalDateTime.now().minusDays(10));
@@ -835,12 +839,24 @@ class LockerServiceInspectionTest {
         assertEquals(201L, kioskFiltered.content().get(0).id());
         assertEquals(1, kioskFiltered.ongoingCount());
         assertEquals(0, kioskFiltered.upcomingCount());
+        // Facet đếm theo thiết bị giữ nguyên tổng số các thiết bị để chuyển nhanh; KTV lọc theo thiết bị đang chọn
+        assertEquals(2L, kioskFiltered.deviceTotalCount());
+        assertEquals(1L, kioskFiltered.deviceCounts().get(10L));
+        assertEquals(1L, kioskFiltered.deviceCounts().get(20L));
+        assertEquals(1L, kioskFiltered.technicianTotalCount());
+        assertEquals(1L, kioskFiltered.technicianCounts().get(TECH));
+        assertNull(kioskFiltered.technicianCounts().get(OTHER_TECH));
 
         var droneFiltered = service.listSchedulesPaged("DRONE", "ALL", null, null, 502L, null, 0, 10);
         assertEquals(1, droneFiltered.totalElements());
         assertEquals(204L, droneFiltered.content().get(0).id());
         assertEquals(1, droneFiltered.endedCount());
         assertEquals(0, droneFiltered.ongoingCount());
+        assertEquals(2L, droneFiltered.deviceTotalCount());
+        assertEquals(1L, droneFiltered.deviceCounts().get(501L));
+        assertEquals(1L, droneFiltered.deviceCounts().get(502L));
+        assertEquals(1L, droneFiltered.technicianTotalCount());
+        assertEquals(1L, droneFiltered.technicianCounts().get(TECH));
     }
 
     private MaintenanceInspectionLog savedLog() {

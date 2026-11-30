@@ -1,8 +1,9 @@
 package com.huynqb.laundrylocker.locker.dto;
 
 import java.util.List;
+import java.util.Map;
 
-/// Trang danh sách lịch kiểm tra định kỳ kèm thống kê theo trạng thái vòng đời.
+/// Trang danh sách lịch kiểm tra định kỳ kèm thống kê theo trạng thái vòng đời, thiết bị và KTV.
 public record PagedMaintenanceSchedulesResponse(
         List<MaintenanceScheduleResponse> content,
         int page,
@@ -11,5 +12,9 @@ public record PagedMaintenanceSchedulesResponse(
         int totalPages,
         long ongoingCount,
         long upcomingCount,
-        long endedCount) {
+        long endedCount,
+        Map<Long, Long> deviceCounts,
+        Map<Long, Long> technicianCounts,
+        long deviceTotalCount,
+        long technicianTotalCount) {
 }
