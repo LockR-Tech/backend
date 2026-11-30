@@ -1070,6 +1070,41 @@ class LockerServiceInspectionTest {
         assertFalse(okAlloc.blocked());
     }
 
+    @Test
+    void stationWithSingleDroneIsNotRestrictedAndHasNoWarning() {
+        java.time.ZoneId vnZone = java.time.ZoneId.of("Asia/Ho_Chi_Minh");
+        java.time.ZoneId sysZone = java.time.ZoneId.systemDefault();
+        java.time.LocalDate todayVn = java.time.LocalDate.now(vnZone);
+        java.time.LocalDate day2 = todayVn.plusDays(2);
+        java.time.LocalDate day20 = todayVn.plusDays(20);
+
+        DroneUnit soloDrone = new DroneUnit();
+        soloDrone.setId(520L);
+        soloDrone.setCode("DRN-SOLO");
+        soloDrone.setLockerId(LOCKER_ID);
+        soloDrone.setStatus("IDLE");
+        soloDrone.setActive(true);
+
+        when(droneUnitRepository.findById(520L)).thenReturn(Optional.of(soloDrone));
+        when(droneUnitRepository.findByLockerIdAndActiveTrueAndDeletedAtIsNullOrderByCodeAsc(LOCKER_ID))
+                .thenReturn(List.of(soloDrone));
+        when(scheduleRepository.findByDroneUnitIdInAndActiveTrueAndDeletedAtIsNullOrderByNextDueAtAsc(any()))
+                .thenReturn(List.of());
+        when(userClient.getUser(TECH)).thenReturn(ApiResponse.ok(user(TECH, "DRONE_TECHNICIAN")));
+
+        var alloc = service.getStationDroneAllocation(520L, day2, day20, 7, null);
+        assertEquals(1, alloc.totalActiveDrones());
+        assertFalse(alloc.blocked());
+        assertNull(alloc.warningMessage());
+        assertTrue(alloc.conflictDays().isEmpty());
+
+        LocalDateTime day2Dt = day2.atTime(0, 0).atZone(vnZone).withZoneSameInstant(sysZone).toLocalDateTime();
+        LocalDateTime day20Dt = day20.atTime(23, 59).atZone(vnZone).withZoneSameInstant(sysZone).toLocalDateTime();
+        assertDoesNotThrow(() -> service.createSchedule(new com.huynqb.laundrylocker.locker.dto.MaintenanceScheduleRequest(
+                null, 520L, "Bảo trì DRN-SOLO", 7, TECH, "NORMAL",
+                null, "Cánh quạt", day2Dt, null, null, false, day20Dt)));
+    }
+
     private MaintenanceInspectionLog savedLog() {
         ArgumentCaptor<MaintenanceInspectionLog> log = ArgumentCaptor.forClass(MaintenanceInspectionLog.class);
         verify(inspectionLogRepository, atLeastOnce()).save(log.capture());

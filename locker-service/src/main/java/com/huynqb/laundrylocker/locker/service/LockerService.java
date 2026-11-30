@@ -2796,7 +2796,8 @@ public class LockerService {
             }
         }
 
-        boolean blocked = !conflictDays.isEmpty();
+        // Quy tắc chỉ áp dụng cho trạm có từ 2 Drone hoạt động trở lên; trạm 1 Drone không xét và vẫn bảo trì bình thường.
+        boolean blocked = totalActiveDrones >= 2 && !conflictDays.isEmpty();
         String warningMessage = null;
         if (blocked) {
             String conflictDateList = conflictDays.stream()
@@ -2810,8 +2811,6 @@ public class LockerService {
             warningMessage = "Không thể tạo/lưu lịch: Toàn bộ " + totalActiveDrones + "/" + totalActiveDrones
                     + " Drone tại trạm " + stationName + " sẽ cùng bảo trì vào ngày " + conflictDateList + extra
                     + ", làm gián đoạn hoàn toàn việc nhận đơn giao hàng bằng Drone." + suggestion;
-        } else if (totalActiveDrones <= 1) {
-            warningMessage = "Trạm " + stationName + " hiện chỉ có 1 Drone hoạt động duy nhất — ngày bảo trì sẽ tạm gián đoạn giao hàng bằng Drone tại trạm này.";
         }
 
         // Giới hạn tối đa 12 ngày gần nhất cho mỗi Drone và 20 ngày bận của trạm để payload gọn nhẹ trên UI
