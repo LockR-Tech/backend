@@ -70,6 +70,33 @@ public class DroneMission {
     @Column(name = "loading_note", length = 500)
     private String loadingNote;
 
+    /// F1-G15 — ảnh lúc gắn kiện lên drone ở trạm.
+    @Column(name = "loading_photo_public_id", length = 255)
+    private String loadingPhotoPublicId;
+
+    @Column(name = "loading_photo_url", length = 1000)
+    private String loadingPhotoUrl;
+
+    @Column(name = "loading_photo_captured_at")
+    private LocalDateTime loadingPhotoCapturedAt;
+
+    /// Lưu ý về hàng cho người vận hành kiểm tra trước khi gắn lên drone / phóng.
+    @Column(name = "operator_note", length = 500)
+    private String operatorNote;
+
+    /// Cân ở trạm trừ cân tại nhà (gram), chỉ ghi khi lệch quá sai số ⇒ chặn phóng tới khi admin duyệt.
+    @Column(name = "weight_mismatch_grams")
+    private Integer weightMismatchGrams;
+
+    @Column(name = "weight_mismatch_approved_by")
+    private Long weightMismatchApprovedBy;
+
+    @Column(name = "weight_mismatch_approved_at")
+    private LocalDateTime weightMismatchApprovedAt;
+
+    @Column(name = "weight_mismatch_note", length = 500)
+    private String weightMismatchNote;
+
     @Column(name = "loaded_by_user_id")
     private Long loadedByUserId;
 
