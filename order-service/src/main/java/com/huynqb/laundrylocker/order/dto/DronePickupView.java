@@ -30,5 +30,17 @@ public record DronePickupView(
         /// Ghi chú của KTV lúc lấy hàng.
         String technicianNote,
         String pickupPhotoUrl,
-        LocalDateTime pickupPhotoCapturedAt) {
+        LocalDateTime pickupPhotoCapturedAt,
+        /// F1-G15 — checklist tại nhà người gửi: số cân (lần gần nhất), lúc cân, số lần cân, ảnh kiện trên cân.
+        Integer weighedGrams,
+        LocalDateTime weighedAt,
+        Integer weighCount,
+        String scalePhotoUrl,
+        /// Phụ phí cân lệch tính tại nhà; null khi không lệch.
+        java.math.BigDecimal weightSurcharge,
+        /// Người giao kiện ký xác nhận.
+        String signerName,
+        String signatureUrl,
+        /// Mã điểm bất thường (DronePickupAnomalies).
+        java.util.List<String> anomalies) {
 }

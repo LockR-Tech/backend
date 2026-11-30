@@ -30,7 +30,12 @@ public record DroneTelemetryFrame(
     private static final Set<String> AIRBORNE_STATES = Set.of("IN_AIR", "TAKEOFF", "LANDING");
 
     @JsonIgnoreProperties(ignoreUnknown = true)
-    public record PiInfo(String macAddress, String ipAddress, String firmware, String cameraStreamUrl, String cameraStatus) {
+    /// `cameraStreamUrl` = địa chỉ LAN của Pi; `cameraPublicUrl` = địa chỉ https qua Cloudflare Tunnel (F1-G16).
+    public record PiInfo(String macAddress, String ipAddress, String firmware, String cameraStreamUrl, String cameraStatus,
+                         String cameraPublicUrl) {
+        public PiInfo(String macAddress, String ipAddress, String firmware, String cameraStreamUrl, String cameraStatus) {
+            this(macAddress, ipAddress, firmware, cameraStreamUrl, cameraStatus, null);
+        }
     }
 
     @JsonIgnoreProperties(ignoreUnknown = true)

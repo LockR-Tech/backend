@@ -333,7 +333,12 @@ public class OrderController {
     @PostMapping("/api/orders/{orderId}/drone-delivery/decline-surcharge")
     public ApiResponse<DroneDeliveryOrderResponse> declineDroneSurcharge(
             @PathVariable Long orderId, @RequestHeader("X-User-Id") Long userId) {
-        droneOrderMaintenanceService.cancelUnpaidSurcharge(orderId, userId, null);
+        if (dronePickupService.owesPickupSurcharge(orderId)) {
+            // F1-G15: phụ phí tính khi KTV cân tại nhà — KTV chưa nhận kiện, đơn đóng và hoàn đủ phần đã trả.
+            dronePickupService.declinePickupSurcharge(orderId, userId, false);
+        } else {
+            droneOrderMaintenanceService.cancelUnpaidSurcharge(orderId, userId, null);
+        }
         droneRefundService.refundCanceledOrder(orderId, userId);
         return ApiResponse.ok(
                 "DRONE_SURCHARGE_DECLINED",
@@ -566,9 +571,24 @@ public class OrderController {
             @Valid @RequestBody DronePickupConfirmRequest request,
             @RequestHeader("X-User-Id") Long userId) {
         dronePickupService.confirmPickedUp(
-                orderId, userId, request.pickupCode(), request.parcelMatched(), request.note(), request.pickupPhoto());
+                orderId, userId, request.pickupCode(), request.parcelMatched(), request.note(), request.pickupPhoto(),
+                request.signerName(), request.signature(), request.anomalies());
         return ApiResponse.ok(
                 "DRONE_PARCEL_PICKED_UP", "Parcel picked up", droneDeliveryQueryService.getForTechnician(orderId, userId));
+    }
+
+    /// F1-G15 — KTV cân kiện tại nhà người gửi (kèm ảnh kiện trên cân). Nặng hơn khai báo ⇒ phụ phí, người gửi trả
+    /// bằng QR trên app; người gửi bớt hàng thì gọi lại để cân lại.
+    @PostMapping("/api/drone-technician/drone-orders/{orderId}/pickup/weigh")
+    public ApiResponse<DroneDeliveryOrderResponse> weighDronePickup(
+            @PathVariable Long orderId,
+            @Valid @RequestBody DronePickupWeighRequest request,
+            @RequestHeader("X-User-Id") Long userId) {
+        var result = dronePickupService.weighAtPickup(orderId, userId, request.weightGrams(), request.scalePhoto());
+        return ApiResponse.ok(
+                result.amountDue().signum() > 0 ? "DRONE_PICKUP_SURCHARGE_DUE" : "DRONE_PICKUP_WEIGHED",
+                result.amountDue().signum() > 0 ? "Weight surcharge due" : "Parcel weighed",
+                droneDeliveryQueryService.getForTechnician(orderId, userId));
     }
 
     /// KTV tới nơi nhưng không lấy được kiện: đơn giao không hoàn tất, hoàn tiền.
@@ -577,7 +597,13 @@ public class OrderController {
             @PathVariable Long orderId,
             @Valid @RequestBody DroneDeliveryFailRequest request,
             @RequestHeader("X-User-Id") Long userId) {
-        dronePickupService.failPickup(orderId, userId, failureReason(request), request.note());
+        String reason = failureReason(request);
+        if (com.huynqb.laundrylocker.order.model.DroneFailureReasons.PICKUP_SURCHARGE_DECLINED.equals(reason)) {
+            // Người gửi nói không trả phụ phí cân lệch: bỏ phụ phí chưa trả rồi đóng đơn, hoàn đúng phần đã trả.
+            dronePickupService.declinePickupSurcharge(orderId, userId, true);
+        } else {
+            dronePickupService.failPickup(orderId, userId, reason, request.note());
+        }
         droneRefundService.refundCanceledOrder(orderId, userId);
         return ApiResponse.ok(
                 "DRONE_PICKUP_FAILED", "Pickup reported as failed", droneDeliveryQueryService.getForAdmin(orderId));
@@ -597,6 +623,17 @@ public class OrderController {
     @GetMapping("/api/admin/drone-orders/{orderId}/pickup/candidates")
     public ApiResponse<List<DroneTechnicianCandidate>> dronePickupCandidates(@PathVariable Long orderId) {
         return ApiResponse.ok(dronePickupService.candidates(orderId));
+    }
+
+    /// F1-G15 — admin cho phóng dù cân ở trạm lệch so với lúc lấy tại nhà.
+    @PostMapping("/api/admin/drone-orders/{orderId}/weight-mismatch/approve")
+    public ApiResponse<DroneDeliveryOrderResponse> approveDroneWeightMismatch(
+            @PathVariable Long orderId,
+            @Valid @RequestBody(required = false) ApproveWeightMismatchRequest request,
+            @RequestHeader("X-User-Id") Long adminId) {
+        droneOrderMaintenanceService.approveWeightMismatch(orderId, adminId, request == null ? null : request.note());
+        return ApiResponse.ok("DRONE_WEIGHT_MISMATCH_APPROVED", "Weight mismatch approved",
+                droneDeliveryQueryService.getForAdmin(orderId));
     }
 
     @PostMapping("/api/admin/drone-orders/{orderId}/pickup/assign")

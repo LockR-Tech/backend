@@ -127,6 +127,14 @@ app:
     delivery:
       # Tủ không phản hồi lệnh mở nắp quá số giây này thì huỷ phiên giao (admin chỉnh được ở trang cấu hình).
       open-lid-max-wait-seconds: ${APP_DRONE_DELIVERY_OPEN_LID_MAX_WAIT_SECONDS:600}
+    # Camera drone xem qua Internet (F1-G16): Pi mở luồng MJPEG qua Cloudflare Tunnel, backend cấp link ký có hạn
+    # cho đúng người được xem. stream-url-template: link cố định của tunnel, vd
+    # https://drone-cam.locker-drone.tech/stream.mjpg ({droneCode} nếu mỗi drone một tên miền); trống ⇒ dùng link
+    # https Pi tự báo qua telemetry (quick tunnel). stream-secret phải trùng DRONE_CAMERA_STREAM_SECRET trên Pi.
+    camera:
+      stream-url-template: ${DRONE_CAMERA_STREAM_URL_TEMPLATE:}
+      stream-secret: ${DRONE_CAMERA_STREAM_SECRET:}
+      link-ttl-seconds: ${DRONE_CAMERA_LINK_TTL_SECONDS:600}
     # Telemetry drone thật qua MQTT (đơn STANDARD) — docs/01-overview/drone-telemetry-contract.md.
     # Tắt mặc định; bật thì phải có secret ký bản tin hoặc tài khoản broker riêng.
     telemetry:

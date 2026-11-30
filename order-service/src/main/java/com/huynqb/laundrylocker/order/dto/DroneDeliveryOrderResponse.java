@@ -114,7 +114,9 @@ public record DroneDeliveryOrderResponse(
         BigDecimal discount,
         String promotionCode,
         Integer pointsUsed,
-        BigDecimal pointsDiscount) {
+        BigDecimal pointsDiscount,
+        /// F1-G15 — kiểm hàng ở trạm; null khi chưa có nhiệm vụ bay.
+        DroneLoadingCheckView loadingCheck) {
 
     /** Constructor tương thích cho response ngay sau khi tạo đơn/chưa có mission. */
     public DroneDeliveryOrderResponse(
@@ -136,6 +138,6 @@ public record DroneDeliveryOrderResponse(
                 null, null, null, null, null, null, null, null, null, null, null, null,
                 null, null, null, null, null, null,
                 null, null, null, null, null,
-                null, null, null, null, null);
+                null, null, null, null, null, null);
     }
 }

@@ -5,6 +5,7 @@ import com.huynqb.laundrylocker.common.dto.ApiResponse;
 import com.huynqb.laundrylocker.common.dto.NotificationRequest;
 import com.huynqb.laundrylocker.common.exception.BusinessException;
 import com.huynqb.laundrylocker.common.exception.NotFoundException;
+import com.huynqb.laundrylocker.common.media.MediaPurpose;
 import com.huynqb.laundrylocker.order.client.LockerClient;
 import com.huynqb.laundrylocker.order.client.LockerDroneClient;
 import com.huynqb.laundrylocker.order.client.LockerLookupClient;
@@ -56,6 +57,14 @@ public class DroneOrderMaintenanceService {
 
     @Autowired(required = false)
     private ObjectProvider<ActionLog> actionLog;
+
+    /// Ảnh lúc nạp kiện lên drone (F1-G15); null trong test dịch vụ.
+    @Autowired(required = false)
+    private com.huynqb.laundrylocker.common.media.CloudinaryMediaStorage mediaStorage;
+
+    /// Báo admin khi cân ở trạm lệch so với lúc lấy tại nhà (F1-G15).
+    @Autowired(required = false)
+    private com.huynqb.laundrylocker.order.client.UserClient userClient;
 
     private static final java.security.SecureRandom SEAL_RANDOM = new java.security.SecureRandom();
     private static final java.time.ZoneId FLIGHT_ZONE = java.time.ZoneId.of("Asia/Ho_Chi_Minh");
@@ -167,7 +176,32 @@ public class DroneOrderMaintenanceService {
         String sealCode = StringUtils.hasText(request.sealCode())
                 ? request.sealCode().trim()
                 : generateSealCode();
-        BigDecimal surcharge = applyWeightSurcharge(order, request.payloadWeightGrams(), mission.getWeightSurcharge());
+        // F1-G15: đơn đã cân tại nhà người gửi thì phụ phí đã chốt ở đó — ở trạm chỉ đối chiếu; lệch quá sai số ⇒ chặn
+        // phóng tới khi admin duyệt. Đơn chưa cân tại nhà (đơn cũ, đơn gửi tại tủ) giữ cách thu phụ phí ở trạm.
+        DronePickup weighedPickup = pickupRepository.findByOrderId(orderId)
+                .filter(p -> p.getWeighedGrams() != null)
+                .orElse(null);
+        BigDecimal surcharge = weighedPickup == null
+                ? applyWeightSurcharge(order, request.payloadWeightGrams(), mission.getWeightSurcharge())
+                : null;
+        Integer mismatch = null;
+        if (weighedPickup != null) {
+            int diff = request.payloadWeightGrams() - weighedPickup.getWeighedGrams();
+            if (Math.abs(diff) > rules.droneWeightToleranceGrams()) {
+                mismatch = diff;
+            }
+        }
+        mission.setWeightMismatchGrams(mismatch);
+        mission.setWeightMismatchApprovedAt(null);
+        mission.setWeightMismatchApprovedBy(null);
+        mission.setWeightMismatchNote(null);
+        if (request.loadingPhoto() != null && mediaStorage != null) {
+            var photo = mediaStorage.verify(request.loadingPhoto(), MediaPurpose.DRONE_PICKUP, userId);
+            mission.setLoadingPhotoPublicId(photo.publicId());
+            mission.setLoadingPhotoUrl(photo.secureUrl());
+            mission.setLoadingPhotoCapturedAt(LocalDateTime.now());
+        }
+        mission.setOperatorNote(StringUtils.hasText(request.operatorNote()) ? request.operatorNote().trim() : null);
         mission.setPayloadWeightGrams(request.payloadWeightGrams());
         mission.setSealCode(sealCode);
         BigDecimal earlier = mission.getWeightSurcharge();
@@ -206,7 +240,54 @@ public class DroneOrderMaintenanceService {
         if (surcharge != null) {
             notifyWeightSurchargeQuietly(order, request.payloadWeightGrams(), surcharge);
         }
+        if (mismatch != null) {
+            String note = "Cân ở trạm " + request.payloadWeightGrams() + " g, lúc lấy tại nhà "
+                    + weighedPickup.getWeighedGrams() + " g (lệch " + (mismatch > 0 ? "+" : "") + mismatch
+                    + " g) — chờ admin duyệt mới được phóng";
+            addJourneyEvent(order.getId(), "ACCEPTED", "ACCEPTED", userId, note);
+            notifyAdminsWeightMismatch(order, note);
+        }
         return toResponse(order, mission, drone);
+    }
+
+    /// Báo mọi admin đơn có cân ở trạm lệch so với lúc lấy tại nhà (F1-G15) — đơn chờ duyệt mới được phóng.
+    private void notifyAdminsWeightMismatch(LockerOrder order, String note) {
+        if (userClient == null) {
+            return;
+        }
+        try {
+            var admins = userClient.getUsersByRole("ADMIN");
+            for (var admin : admins == null || admins.data() == null ? java.util.List.<com.huynqb.laundrylocker.common.dto.UserSummary>of() : admins.data()) {
+                notifyQuietly(admin.id(), "Cân lệch ở trạm — chờ duyệt",
+                        "Đơn " + order.getOrderCode() + ": " + note + ".", order);
+            }
+        } catch (RuntimeException ignored) {
+            // Trang đơn drone vẫn hiện "chờ duyệt cân lệch"; thông báo chỉ là kênh báo nhanh.
+        }
+    }
+
+    /// Admin cho phóng dù cân ở trạm lệch so với lúc lấy tại nhà (F1-G15).
+    @Transactional
+    public DroneMissionResponse approveWeightMismatch(Long orderId, Long adminUserId, String note) {
+        LockerOrder order = findDroneOrder(orderId);
+        DroneMission mission =
+                missionRepository.findByOrderId(orderId).orElseThrow(() -> new NotFoundException("DroneMission", orderId));
+        if (mission.getWeightMismatchGrams() == null || mission.getWeightMismatchApprovedAt() != null) {
+            throw new BusinessException("DRONE_WEIGHT_MISMATCH_NOT_PENDING", "No weight mismatch waiting for approval");
+        }
+        String trimmed = StringUtils.hasText(note) ? note.trim() : null;
+        mission.setWeightMismatchApprovedAt(LocalDateTime.now());
+        mission.setWeightMismatchApprovedBy(adminUserId);
+        mission.setWeightMismatchNote(trimmed);
+        missionRepository.save(mission);
+        addJourneyEvent(order.getId(), order.getDeliveryStage(), order.getDeliveryStage(), adminUserId,
+                "Admin duyệt cân lệch " + mission.getWeightMismatchGrams() + " g — cho phép phóng"
+                        + (trimmed == null ? "" : " · " + trimmed));
+        OrderActionAudit.recordOrder(actionLog, "DRONE_WEIGHT_MISMATCH_APPROVED", order,
+                String.valueOf(mission.getWeightMismatchGrams()), "APPROVED", trimmed, adminUserId);
+        notifyQuietly(mission.getAssignedByUserId(), "Đã duyệt cân lệch — được phóng",
+                "Đơn " + order.getOrderCode() + ": admin đã duyệt cân lệch, có thể phóng drone.", order);
+        return toResponse(order, mission, fetchDrone(mission.getDroneUnitId()));
     }
 
     @Transactional
@@ -222,6 +303,10 @@ public class DroneOrderMaintenanceService {
         }
         if (!"READY_TO_LAUNCH".equals(mission.getStatus())) {
             throw new BusinessException("DRONE_MISSION_STATUS_INVALID", "Drone mission is not ready to launch");
+        }
+        if (mission.getWeightMismatchGrams() != null && mission.getWeightMismatchApprovedAt() == null) {
+            throw new BusinessException("DRONE_WEIGHT_MISMATCH_PENDING",
+                    "Cân ở trạm lệch so với lúc lấy tại nhà — chờ admin duyệt rồi mới phóng");
         }
         if (!isLoadingConfirmed(mission)) {
             throw new BusinessException(

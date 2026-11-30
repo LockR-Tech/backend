@@ -45,6 +45,14 @@ public class DroneParcelIncidentController {
         return ApiResponse.ok(service.camera(orderId, userId, roles));
     }
 
+    /// F1-G16 — người gửi / người nhận xem camera drone trong lúc drone đang bay.
+    @GetMapping("/api/orders/{orderId}/drone-delivery/camera")
+    public ApiResponse<Map<String, Object>> customerCamera(
+            @PathVariable Long orderId,
+            @RequestHeader("X-User-Id") Long userId) {
+        return ApiResponse.ok(service.cameraForCustomer(orderId, userId));
+    }
+
     @PostMapping({
             "/api/drone-technician/drone-orders/{orderId}/drop-incident",
             "/api/admin/drone-orders/{orderId}/drop-incident"

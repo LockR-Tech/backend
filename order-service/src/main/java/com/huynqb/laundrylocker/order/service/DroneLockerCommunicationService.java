@@ -484,7 +484,7 @@ public class DroneLockerCommunicationService {
                     throw reject("LOCKER_MISMATCH", "Sự kiện nói tủ #" + claimedLockerId + " nhưng tủ nhận là #" + destLockerId);
                 }
                 if (!"AWAITING_DISPATCH".equals(order.getStatus())) {
-                    throw reject("ORDER_NOT_IN_DELIVERY", "Đơn #" + order.getId() + " không còn đang giao (" + order.getStatus() + ")");
+                    throw reject("ORDER_NOT_IN_DELIVERY", "Đơn " + order.getOrderCode() + " không còn đang giao (" + order.getStatus() + ")");
                 }
                 if (parcelReleaseFailed(order.getId())) {
                     throw reject("PARCEL_RELEASE_FAILED", PARCEL_RELEASE_FAILED_MESSAGE);

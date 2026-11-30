@@ -108,6 +108,14 @@ public class DroneParcelIncidentService {
     @Value("${app.drone.camera.stream-url-template:}")
     private String cameraStreamUrlTemplate;
 
+    /// Khoá chung với Pi để ký link xem camera qua Cloudflare Tunnel (F1-G16); trống = không ký (dev / LAN).
+    @Value("${app.drone.camera.stream-secret:}")
+    private String cameraStreamSecret;
+
+    /// Link xem camera dùng được trong bao lâu; app / web xin link mới trước khi hết hạn.
+    @Value("${app.drone.camera.link-ttl-seconds:600}")
+    private long cameraLinkTtlSeconds = 600;
+
     /// Thư cho người gửi / người nhận khi có sự cố sau lúc đã báo "đơn đang trên đường" (không bắt buộc trong test).
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private DroneDeliveryMailer mailer;
@@ -288,6 +296,33 @@ public class DroneParcelIncidentService {
         if (!UserRoles.isAdmin(roles) && !assignedDroneTechnician) {
             throw new BusinessException("DRONE_JOURNEY_FORBIDDEN", "Only the assigned technician or Admin may view camera", HttpStatus.FORBIDDEN);
         }
+        return cameraView(order, mission);
+    }
+
+    /**
+     * Người gửi / người nhận xem camera drone của đơn mình (F1-G16) — chỉ trong lúc drone đang bay tới tủ nhận
+     * (LAUNCHING … ARRIVED). Ngoài khoảng đó không cấp link, để không ai xem được camera khi drone đang ở trạm.
+     */
+    @Transactional(readOnly = true)
+    public Map<String, Object> cameraForCustomer(Long orderId, Long actorUserId) {
+        LockerOrder order = orderRepository.findById(orderId)
+                .orElseThrow(() -> new NotFoundException("LockerOrder", orderId));
+        Long receiverUserId = order.getReceiverUserId() != null ? order.getReceiverUserId() : order.getReceiverId();
+        boolean party = actorUserId != null
+                && (actorUserId.equals(order.getUserId()) || actorUserId.equals(receiverUserId));
+        if (!"DRONE_DELIVERY".equals(order.getType()) || !party) {
+            throw new BusinessException("DRONE_JOURNEY_FORBIDDEN", "Only the sender or receiver may view this camera",
+                    HttpStatus.FORBIDDEN);
+        }
+        if (!DroneMissionProgressService.IN_FLIGHT_STAGES.contains(order.getDeliveryStage())) {
+            throw new BusinessException("DRONE_CAMERA_NOT_LIVE", "Camera chỉ xem được khi drone đang bay", HttpStatus.CONFLICT);
+        }
+        DroneMission mission = missionRepository.findByOrderId(orderId)
+                .orElseThrow(() -> new BusinessException("DRONE_MISSION_NOT_FOUND", "Drone mission not found"));
+        return cameraView(order, mission);
+    }
+
+    private Map<String, Object> cameraView(LockerOrder order, DroneMission mission) {
         DroneTelemetryFrame frame = telemetryRegistry.latest(mission.getDroneCode()).orElse(null);
         boolean telemetryLive = telemetryRegistry.isLive(mission.getDroneCode());
         // Số đo bay luôn đi kèm, kể cả khi chưa cấu hình luồng camera: KTV vẫn cần pin, chế độ bay
@@ -318,15 +353,29 @@ public class DroneParcelIncidentService {
         result.put("altitudeM", frame == null || frame.position() == null ? null : frame.position().relativeAltM());
         result.put("headingDeg", frame == null ? null : frame.headingDeg());
         result.put("groundSpeedMs", frame == null ? null : frame.groundSpeedMs());
-        if (!StringUtils.hasText(cameraStreamUrlTemplate)) {
+        // Địa chỉ camera: tên miền cố định của tunnel (cấu hình) — hoặc địa chỉ https Pi tự báo khi chạy quick tunnel.
+        String reported = frame == null || frame.pi() == null ? null
+                : DroneCameraLinkSigner.isPublicHttps(frame.pi().cameraPublicUrl())
+                ? frame.pi().cameraPublicUrl() : frame.pi().cameraStreamUrl();
+        String streamBase = StringUtils.hasText(cameraStreamUrlTemplate)
+                ? cameraStreamUrlTemplate.replace("{droneCode}", mission.getDroneCode())
+                : DroneCameraLinkSigner.isPublicHttps(reported) ? reported.trim() : null;
+        if (streamBase == null) {
             result.put("status", "UNAVAILABLE");
             result.put("integrationAvailable", false);
             return result;
         }
+        DroneCameraLinkSigner.SignedLink link = DroneCameraLinkSigner.sign(
+                streamBase, mission.getDroneCode(), cameraStreamSecret, cameraLinkTtlSeconds, Instant.now());
         result.put("status", "CONNECTING");
         result.put("integrationAvailable", true);
-        result.put("streamType", "HLS");
-        result.put("streamUrl", cameraStreamUrlTemplate.replace("{droneCode}", mission.getDroneCode()));
+        result.put("streamType", streamBase.toLowerCase().contains(".m3u8") ? "HLS" : "MJPEG");
+        result.put("streamUrl", link.url());
+        result.put("streamSigned", link.expiresAt() != null);
+        // Giờ UTC (ISO-8601): client xin link mới trước lúc này.
+        if (link.expiresAt() != null) {
+            result.put("streamExpiresAt", link.expiresAt().toString());
+        }
         return result;
     }
 
