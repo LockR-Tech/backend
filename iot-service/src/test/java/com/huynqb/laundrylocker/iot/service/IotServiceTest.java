@@ -20,6 +20,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.cloud.client.circuitbreaker.NoFallbackAvailableException;
 
 import java.time.LocalDateTime;
 import java.util.Map;
@@ -28,12 +29,13 @@ import java.util.concurrent.CompletableFuture;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -73,7 +75,9 @@ class IotServiceTest {
                 lockerClient,
                 lockerMqttService,
                 TestIotRules.of(Map.of("app.iot.lockout.max-attempts", 5, "app.iot.lockout.minutes", 15)),
-                gatewayDeviceRepository);
+                gatewayDeviceRepository,
+                new CodeGuessGuard(TestIotRules.of(
+                        Map.of("app.iot.lockout.max-attempts", 5, "app.iot.lockout.minutes", 15))));
     }
 
     @Test
@@ -86,7 +90,7 @@ class IotServiceTest {
         assertFalse(Boolean.TRUE.equals(result.get("accepted")));
         assertEquals("Mã không hợp lệ hoặc đã hết hạn", result.get("message"));
         assertFalse(result.containsKey("boxId"));
-        verify(accessAttemptRepository, never()).save(any(AccessAttempt.class));
+        verify(accessAttemptRepository, never()).countFailure(anyLong(), anyInt(), any(), any());
         verify(lockerMqttService, never()).sendUnlockCommandAsync(org.mockito.ArgumentMatchers.anyLong(), org.mockito.ArgumentMatchers.anyLong());
         verify(lockerClient, never()).openBox(org.mockito.ArgumentMatchers.anyLong());
     }
@@ -97,22 +101,116 @@ class IotServiceTest {
                 repository, accessLogRepository, boxHardwareStatusRepository, accessAttemptRepository,
                 rabbitTemplate, orderClient, lockerClient, lockerMqttService,
                 TestIotRules.of(Map.of("app.iot.lockout.max-attempts", 2, "app.iot.lockout.minutes", 60)),
-                gatewayDeviceRepository);
-        AccessAttempt previous = new AccessAttempt();
-        previous.setBoxId(9002L);
-        previous.setFailedCount(1);
-        when(accessAttemptRepository.findById(9002L)).thenReturn(Optional.of(previous));
+                gatewayDeviceRepository, new CodeGuessGuard(TestIotRules.defaults()));
+        when(accessAttemptRepository.findById(9002L)).thenReturn(Optional.empty());
+        when(accessAttemptRepository.countFailure(eq(9002L), eq(2), any(), any())).thenReturn(2);
         when(orderClient.getByAccess("WRONG")).thenThrow(orderServiceError(404));
 
         var result = strict.verifyAccess(9002L, "WRONG");
 
         assertFalse(Boolean.TRUE.equals(result.valid()));
-        ArgumentCaptor<AccessAttempt> saved = ArgumentCaptor.forClass(AccessAttempt.class);
-        verify(accessAttemptRepository).save(saved.capture());
-        assertEquals(2, saved.getValue().getFailedCount());
-        assertNotNull(saved.getValue().getLockedUntil());
+        assertEquals("E_IOT_PIN_LOCKED", result.reasonCode());
+        ArgumentCaptor<LocalDateTime> lockUntil = ArgumentCaptor.forClass(LocalDateTime.class);
+        verify(accessAttemptRepository).countFailure(eq(9002L), eq(2), lockUntil.capture(), any());
         // Khoá theo cấu hình 60 phút (mặc định chỉ 15 phút và cần 5 lần sai).
-        assertTrue(saved.getValue().getLockedUntil().isAfter(LocalDateTime.now().plusMinutes(55)));
+        assertTrue(lockUntil.getValue().isAfter(LocalDateTime.now().plusMinutes(55)));
+    }
+
+    /// Feign của iot-service chạy qua circuit breaker: lỗi 4xx của order-service tới đây nằm trong
+    /// NoFallbackAvailableException. Không nhìn vào bên trong thì mọi mã sai bị coi là sự cố và không được đếm.
+    @Test
+    void wrongCodeWrappedByCircuitBreakerIsCounted() {
+        when(accessAttemptRepository.findById(9002L)).thenReturn(Optional.empty());
+        when(orderClient.getByAccess("WRONG")).thenThrow(
+                new NoFallbackAvailableException("No fallback available.", orderServiceError(400)));
+
+        var result = iotService.verifyAccess(9002L, "WRONG");
+
+        assertEquals("Invalid access code", result.message());
+        verify(accessAttemptRepository).countFailure(eq(9002L), eq(5), any(), any());
+    }
+
+    @Test
+    void outageWrappedByCircuitBreakerIsNotCounted() {
+        when(accessAttemptRepository.findById(9002L)).thenReturn(Optional.empty());
+        when(orderClient.getByAccess("PIN-123")).thenThrow(
+                new NoFallbackAvailableException("No fallback available.", orderServiceError(503)));
+
+        var result = iotService.verifyAccess(9002L, "PIN-123");
+
+        assertEquals(IotService.ORDER_LOOKUP_UNAVAILABLE, result.reasonCode());
+        verify(accessAttemptRepository, never()).countFailure(anyLong(), anyInt(), any(), any());
+    }
+
+    @Test
+    void rightCodeIsRefusedWhenParallelWrongCodesJustLockedTheBox() {
+        AccessAttempt lockedMeanwhile = new AccessAttempt();
+        lockedMeanwhile.setBoxId(9002L);
+        lockedMeanwhile.setLockedUntil(LocalDateTime.now().plusMinutes(15));
+        when(accessAttemptRepository.findById(9002L)).thenReturn(Optional.empty(), Optional.of(lockedMeanwhile));
+        when(orderClient.getByAccess("PIN-123")).thenReturn(ApiResponse.ok(
+                new OrderLookupResponse(51L, 44L, 7L, 9002L, null, "STORING", "112233", null)));
+
+        var result = iotService.verifyAccess(9002L, "PIN-123");
+
+        assertFalse(Boolean.TRUE.equals(result.valid()));
+        assertEquals("E_IOT_PIN_LOCKED", result.reasonCode());
+    }
+
+    /// Kiosk chỉ gửi mã: mã không khớp đơn nào thì không thuộc ô nào, nên đếm theo nơi gọi.
+    @Test
+    void kioskIsBlockedAfterTooManyWrongCodes() {
+        when(orderClient.getByAccess(any())).thenThrow(
+                new NoFallbackAvailableException("No fallback available.", orderServiceError(400)));
+
+        for (int i = 1; i <= 4; i++) {
+            Map<String, Object> result = iotService.unlockWithCode(new UnlockWithCodeRequest(7L, "00000" + i), "203.0.113.5");
+            assertEquals("Mã không hợp lệ hoặc đã hết hạn", result.get("message"));
+            assertFalse(result.containsKey("reasonCode"));
+        }
+        Map<String, Object> fifth = iotService.unlockWithCode(new UnlockWithCodeRequest(7L, "000005"), "203.0.113.5");
+        assertEquals("E_IOT_PIN_LOCKED", fifth.get("reasonCode"));
+
+        // Đổi tủ, đổi đường gọi hay đổi số ô đều không tra mã thêm được.
+        for (Map<String, Object> result : java.util.List.of(
+                iotService.unlockWithCode(new UnlockWithCodeRequest(8L, "000006"), "203.0.113.5"),
+                iotService.confirmDropWithCode(new UnlockWithCodeRequest(7L, "000006"), "203.0.113.5"),
+                iotService.endRentalWithCode(new UnlockWithCodeRequest(7L, "000006"), "203.0.113.5"))) {
+            assertEquals("E_IOT_PIN_LOCKED", result.get("reasonCode"));
+        }
+        assertEquals("E_IOT_PIN_LOCKED", iotService.verifyAccess(1L, "000006", "203.0.113.5").reasonCode());
+        verify(orderClient, times(5)).getByAccess(any());
+
+        // Nơi gọi khác không bị ảnh hưởng.
+        Map<String, Object> other = iotService.unlockWithCode(new UnlockWithCodeRequest(7L, "000007"), "203.0.113.9");
+        assertEquals("Mã không hợp lệ hoặc đã hết hạn", other.get("message"));
+    }
+
+    @Test
+    void codeOfAnotherLockerCountsAsWrongForTheCaller() {
+        when(orderClient.getByAccess("PIN-123")).thenReturn(ApiResponse.ok(
+                new OrderLookupResponse(51L, 44L, 9L, 9002L, null, "STORING", "112233", null)));
+
+        Map<String, Object> last = Map.of();
+        for (int i = 0; i < 5; i++) {
+            last = iotService.unlockWithCode(new UnlockWithCodeRequest(7L, "PIN-123"), "203.0.113.5");
+        }
+
+        assertEquals("E_IOT_PIN_LOCKED", last.get("reasonCode"));
+        assertFalse(last.containsKey("boxId"));
+    }
+
+    @Test
+    void changingTheBoxNumberDoesNotEscapeTheLockout() {
+        when(accessAttemptRepository.findById(anyLong())).thenReturn(Optional.empty());
+        when(orderClient.getByAccess(any())).thenThrow(orderServiceError(400));
+
+        String reason = null;
+        for (long box = 1; box <= 5; box++) {
+            reason = iotService.verifyAccess(box, "000000", "203.0.113.5").reasonCode();
+        }
+
+        assertEquals("E_IOT_PIN_LOCKED", reason);
     }
 
     @Test
@@ -125,7 +223,7 @@ class IotServiceTest {
 
         assertFalse(Boolean.TRUE.equals(result.valid()));
         assertEquals("Access code is no longer active", result.message());
-        verify(accessAttemptRepository, never()).save(org.mockito.ArgumentMatchers.any(AccessAttempt.class));
+        verify(accessAttemptRepository, never()).countFailure(anyLong(), anyInt(), any(), any());
     }
 
     // F2-G01: mở khoá LẤY đồ (đơn đang STORING) phải tự hoàn tất đơn — không còn để
@@ -235,7 +333,7 @@ class IotServiceTest {
 
         assertFalse(Boolean.TRUE.equals(result.get("accepted")));
         assertEquals("ORDER_UNPAID", result.get("reasonCode"));
-        verify(accessAttemptRepository, never()).save(any(AccessAttempt.class));
+        verify(accessAttemptRepository, never()).countFailure(anyLong(), anyInt(), any(), any());
         verify(lockerMqttService, never()).sendUnlockCommandAsync(anyLong(), anyLong());
     }
 
@@ -305,7 +403,7 @@ class IotServiceTest {
                 assertEquals(IotService.ORDER_LOOKUP_UNAVAILABLE_MESSAGE, result.get("message"));
             }
         }
-        verify(accessAttemptRepository, never()).save(any(AccessAttempt.class));
+        verify(accessAttemptRepository, never()).countFailure(anyLong(), anyInt(), any(), any());
         verify(lockerClient, never()).openBox(anyLong());
     }
 
