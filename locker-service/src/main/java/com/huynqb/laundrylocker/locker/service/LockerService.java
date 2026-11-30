@@ -2731,6 +2731,14 @@ public class LockerService {
                     .locker(saved.getLockerId())
                     .change(pendingAdminReviewLog.getStatus(), outcome.status())
                     .note(reviewNote), actorUserId, "ADMIN");
+            notifyTechnicianScheduleReviewed(
+                    saved,
+                    pendingAdminReviewLog,
+                    pendingAdminReviewLog.getAdminReviewerName(),
+                    outcome.failed(),
+                    pendingAdminReviewLog.getCreatedReportId(),
+                    req != null ? req.note() : null,
+                    actorUserId);
             return toSchedule(saved);
         }
 
@@ -2858,6 +2866,15 @@ public class LockerService {
         if (!admin) {
             notifyAdminsScheduleAwaitingReview(
                     saved, techName, outcome.failed(), createdReport != null ? createdReport.getId() : null);
+        } else {
+            notifyTechnicianScheduleReviewed(
+                    saved,
+                    inspectionLog,
+                    inspectionLog.getAdminReviewerName(),
+                    outcome.failed(),
+                    createdReport != null ? createdReport.getId() : null,
+                    req != null ? req.note() : null,
+                    actorUserId);
         }
         return toSchedule(saved);
     }
@@ -5383,6 +5400,37 @@ public class LockerService {
         for (Long adminId : adminIds) {
             publishStaffNotification(eventType, adminId, schedule.getId(), "MAINTENANCE_SCHEDULE", title, msg);
         }
+    }
+
+    private void notifyTechnicianScheduleReviewed(
+            MaintenanceSchedule schedule,
+            MaintenanceInspectionLog log,
+            String adminName,
+            boolean failed,
+            Long reportId,
+            String adminNote,
+            Long actorAdminId) {
+        if (schedule == null || schedule.getId() == null) {
+            return;
+        }
+        Long recipientId = log != null && log.getTechnicianId() != null
+                ? log.getTechnicianId()
+                : schedule.getAssignedTechnicianId();
+        if (recipientId == null || Objects.equals(recipientId, actorAdminId)) {
+            return;
+        }
+        boolean isLocker = schedule.getLockerId() != null;
+        String eventType = isLocker ? DomainEventNames.LOCKER_SCHEDULE_DUE : DRONE_SCHEDULE_DUE;
+        String target = isLocker ? "tủ " + lockerLabel(schedule.getLockerId()) : "drone " + droneLabel(schedule.getDroneUnitId());
+        String reviewer = StringUtils.hasText(adminName) ? "Quản trị viên " + adminName : "Quản trị viên";
+        String verdict = failed
+                ? (reportId != null ? "Không đạt (mở phiếu RPT-" + reportId + ")" : "Không đạt")
+                : "Đạt";
+        String notePart = StringUtils.hasText(adminNote) ? " · Ghi chú: " + adminNote.trim() : "";
+        String title = "QTV đã ghi nhận kết quả kiểm tra";
+        String msg = reviewer + " đã ghi nhận kết quả kiểm tra định kỳ \"" + schedule.getTitle() + "\" tại "
+                + target + ": " + verdict + notePart + ".";
+        publishStaffNotification(eventType, recipientId, schedule.getId(), "MAINTENANCE_SCHEDULE", title, msg);
     }
 
     private void notifyScheduleAssignment(MaintenanceSchedule schedule) {

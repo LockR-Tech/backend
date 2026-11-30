@@ -547,6 +547,18 @@ class LockerServiceInspectionTest {
         assertEquals(1L, awaitingPage.awaitingReviewCount());
         assertEquals(1L, awaitingPage.totalElements());
         assertEquals(SCHEDULE_ID, awaitingPage.content().get(0).id());
+
+        // Khi Admin ghi nhận kết quả kiểm tra xong ⇒ gửi thông báo lại cho KTV thực hiện
+        when(userClient.getUser(1L)).thenReturn(ApiResponse.ok(user(1L, "ADMIN")));
+        service.completeSchedule(SCHEDULE_ID, items("PASS", "PASS", "PASS"), 1L, true, "LOCKER");
+
+        ArgumentCaptor<DomainEvent> allEvents = ArgumentCaptor.forClass(DomainEvent.class);
+        verify(rabbitTemplate, times(3)).convertAndSend(
+                eq(DomainEventNames.EXCHANGE), eq(DomainEventNames.LOCKER_SCHEDULE_DUE), allEvents.capture());
+        DomainEvent techNotice = allEvents.getAllValues().get(2);
+        assertEquals(TECH, techNotice.payload().get("userId"));
+        assertEquals("QTV đã ghi nhận kết quả kiểm tra", techNotice.payload().get("title"));
+        assertTrue(techNotice.payload().get("message").toString().contains("Đạt"));
     }
 
     @Test
