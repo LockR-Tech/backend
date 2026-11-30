@@ -124,11 +124,11 @@ public class OrderPaymentEventListener {
     }
 
     private void afterPaid(LockerOrder saved) {
-        boolean wasSendExtension = saved.getPendingExtensionHours() != null && saved.getPendingExtensionHours() > 0;
-        // Tiền gia hạn giữ hàng của đơn gửi vừa về ⇒ cộng giờ vào hạn lấy hàng.
-        orderService.applyPaidSendExtension(saved);
+        boolean wasExtension = saved.getPendingExtensionHours() != null && saved.getPendingExtensionHours() > 0;
+        // Tiền gia hạn giữ hàng / gia hạn thuê vừa về ⇒ cộng giờ vào hạn lấy hàng.
+        orderService.applyPaidExtension(saved);
         paidEffects.afterPaid(saved);
-        if (!wasSendExtension) {
+        if (!wasExtension) {
             orderService.notifyReceiverOrderPaid(saved);
             // Đơn thuê ô: thư kèm mã mở ô cho chính người thuê (bỏ qua với mọi loại đơn khác).
             orderService.notifyRenterOrderPaid(saved);

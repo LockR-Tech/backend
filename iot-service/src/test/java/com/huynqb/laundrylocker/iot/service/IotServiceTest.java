@@ -485,6 +485,23 @@ class IotServiceTest {
         assertTrue(entry.getMessage().startsWith("Không gửi được lệnh mở tới bộ điều khiển tủ"), entry.getMessage());
     }
 
+    @Test
+    void unlockDeniesCreatorWhenOrderAccessPolicyForbidsUser() {
+        when(accessAttemptRepository.findById(9002L)).thenReturn(Optional.empty());
+        when(orderClient.getByAccess("PIN-123")).thenReturn(ApiResponse.ok(
+                new OrderLookupResponse(51L, 44L, 7L, null, 9002L, "STORING", "PIN-123", null, "SEND")));
+        when(orderClient.bleAccess(51L, 44L)).thenReturn(ApiResponse.ok(
+                new com.huynqb.laundrylocker.iot.dto.OrderBleAccessView(
+                        51L, 44L, 7L, 9002L, "STORING", "SEND", null,
+                        "BLE_ORDER_FORBIDDEN", "Tài khoản này không được mở ô của đơn lúc này.", 403)));
+
+        Map<String, Object> result = iotService.unlock(new UnlockRequest(7L, 9002L, "PIN-123"), 44L);
+
+        assertFalse(Boolean.TRUE.equals(result.get("accepted")));
+        assertEquals("BLE_ORDER_FORBIDDEN", result.get("reasonCode"));
+        verify(lockerMqttService, never()).sendUnlockCommandAsync(anyLong(), anyLong());
+    }
+
     private BoxAccessLog savedAccessLog() {
         ArgumentCaptor<BoxAccessLog> captor = ArgumentCaptor.forClass(BoxAccessLog.class);
         verify(accessLogRepository).save(captor.capture());

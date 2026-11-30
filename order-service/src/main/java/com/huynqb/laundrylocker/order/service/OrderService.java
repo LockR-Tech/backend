@@ -520,15 +520,41 @@ public class OrderService {
         return toResponse(saved);
     }
 
-    /// Tiền gia hạn giữ hàng đã về: cộng giờ vào đơn và hạn lấy hàng, báo người nhận hạn mới.
+    /// Tiền gia hạn đã về: cộng giờ vào đơn và hạn lấy hàng/hết hạn thuê, báo người dùng hạn mới.
     @Transactional
     public void applyPaidSendExtension(LockerOrder order) {
+        applyPaidExtension(order);
+    }
+
+    @Transactional
+    public void applyPaidExtension(LockerOrder order) {
         Integer hours = order.getPendingExtensionHours();
         if (hours == null || hours <= 0) {
             return;
         }
         order.setPendingExtensionHours(null);
         order.setPendingExtensionFee(null);
+        if ("RENTAL".equalsIgnoreCase(order.getType())) {
+            int previousHours = resolveRentalDurationHours(order);
+            order.setRentalDurationHours(previousHours + hours);
+            if (!"INITIALIZED".equalsIgnoreCase(order.getStatus())) {
+                LocalDateTime now = LocalDateTime.now();
+                LocalDateTime base = order.getPickupDeadline() == null ? now : order.getPickupDeadline();
+                if (base.isBefore(now)) {
+                    base = settleRentalOvertime(order, base, now, order.getUserId());
+                }
+                order.setPickupDeadline(base.plusHours(hours));
+            }
+            LockerOrder saved = orderRepository.save(order);
+            addHistory(saved.getId(), saved.getStatus(), saved.getStatus(), saved.getUserId(),
+                    "Đã thanh toán gia hạn thuê thêm " + hours + " giờ tới " + saved.getPickupDeadline());
+            notifyQuietly(saved.getUserId(), "Đã gia hạn thuê ô",
+                    "Đơn thuê " + saved.getOrderCode() + " được gia hạn thêm " + hours + " giờ, tới "
+                            + formatDeadline(saved.getPickupDeadline()) + ".",
+                    "ORDER_RENTAL_EXTENDED", saved.getId());
+            publishStatusChanged(saved, saved.getStatus());
+            return;
+        }
         applySendHours(order, hours);
         LockerOrder saved = orderRepository.save(order);
         addHistory(saved.getId(), saved.getStatus(), saved.getStatus(), saved.getUserId(),
@@ -631,36 +657,78 @@ public class OrderService {
         validateStatus(order, Set.of("INITIALIZED", "STORING"));
         assertNoOpenBoxIncident(order);
         assertRentalHours(hours, 1, rules.extendMaxHours());
-        int previousHours = resolveRentalDurationHours(order);
-        order.setRentalDurationHours(previousHours + hours);
-        if (!"INITIALIZED".equalsIgnoreCase(order.getStatus())) {
-            LocalDateTime now = LocalDateTime.now();
-            LocalDateTime base = order.getPickupDeadline() == null ? now : order.getPickupDeadline();
-            if (base.isBefore(now)) {
-                base = settleRentalOvertime(order, base, now, userId);
-            }
-            order.setPickupDeadline(base.plusHours(hours));
+        if (order.getPendingExtensionHours() != null && order.getPendingExtensionHours() > 0) {
+            throw new BusinessException("RENTAL_EXTENSION_PENDING",
+                    "Lần gia hạn " + order.getPendingExtensionHours() + " giờ trước chưa thanh toán. "
+                            + "Thanh toán xong rồi mới gia hạn tiếp.");
         }
+        int previousHours = resolveRentalDurationHours(order);
         // Tính theo tổng giờ của cả hợp đồng để giá ngày vẫn áp khi gia hạn nối sang ngày mới.
         String cellType = cellTypeOfRental(order);
         BigDecimal extra = rules.rentalPrice(cellType, previousHours + hours)
-                .subtract(rules.rentalPrice(cellType, previousHours));
-        order.setTotalPrice(order.getTotalPrice().add(extra));
-        order.setOriginalPrice(order.getOriginalPrice().add(extra));
-        if (extra.compareTo(BigDecimal.ZERO) > 0) {
-            // `totalPrice` là tổng luỹ kế của cả hợp đồng thuê, còn `paidAmount`
-            // giữ nguyên phần khách đã trả — client thu `amountDue`, tức chỉ
-            // phần giờ vừa gia hạn.
-            order.setPaymentStatus("UNPAID");
-            order.setPaidAt(null);
+                .subtract(rules.rentalPrice(cellType, previousHours))
+                .max(BigDecimal.ZERO);
+        boolean nothingPaid = paidAmountOf(order).signum() <= 0 && !isOrderPaid(order);
+        if (extra.compareTo(BigDecimal.ZERO) == 0 || nothingPaid) {
+            order.setRentalDurationHours(previousHours + hours);
+            if (!"INITIALIZED".equalsIgnoreCase(order.getStatus())) {
+                LocalDateTime now = LocalDateTime.now();
+                LocalDateTime base = order.getPickupDeadline() == null ? now : order.getPickupDeadline();
+                if (base.isBefore(now)) {
+                    base = settleRentalOvertime(order, base, now, userId);
+                }
+                order.setPickupDeadline(base.plusHours(hours));
+            }
+            order.setTotalPrice(order.getTotalPrice().add(extra));
+            if (order.getOriginalPrice() != null) {
+                order.setOriginalPrice(order.getOriginalPrice().add(extra));
+            }
+            if (extra.compareTo(BigDecimal.ZERO) > 0) {
+                order.setPaymentStatus("UNPAID");
+                order.setPaidAt(null);
+            }
+            LockerOrder saved = orderRepository.save(order);
+            addHistory(saved.getId(), saved.getStatus(), saved.getStatus(), userId,
+                    "Rental extended by " + hours + "h until " + saved.getPickupDeadline());
+            notifyQuietly(saved.getUserId(), "Đã gia hạn thuê ô",
+                    "Đơn thuê " + saved.getOrderCode() + " được gia hạn thêm " + hours + " giờ, tới "
+                            + formatDeadline(saved.getPickupDeadline()) + ".",
+                    "ORDER_RENTAL_EXTENDED", saved.getId());
+            publishStatusChanged(saved, saved.getStatus());
+            return toResponse(saved);
         }
+
+        // Đơn đã thanh toán: ghi nhận gia hạn chờ thanh toán, chỉ dời hạn thuê khi tiền về.
+        if (!"INITIALIZED".equalsIgnoreCase(order.getStatus()) && order.getPickupDeadline() != null) {
+            LocalDateTime now = LocalDateTime.now();
+            if (order.getPickupDeadline().isBefore(now)) {
+                long minutes = ChronoUnit.MINUTES.between(order.getPickupDeadline(), now);
+                BigDecimal charged = order.getExtraFee() == null ? BigDecimal.ZERO : order.getExtraFee();
+                BigDecimal overtime = rentalOvertimeFee(order, minutes);
+                BigDecimal overtimeDiff = overtime.subtract(charged).max(BigDecimal.ZERO);
+                if (overtimeDiff.signum() > 0) {
+                    order.setExtraFee(overtime);
+                    order.setTotalPrice(order.getTotalPrice().add(overtimeDiff));
+                    if (order.getOriginalPrice() != null) {
+                        order.setOriginalPrice(order.getOriginalPrice().add(overtimeDiff));
+                    }
+                }
+            }
+        }
+        order.setPendingExtensionHours(hours);
+        order.setPendingExtensionFee(extra);
+        order.setTotalPrice(order.getTotalPrice().add(extra));
+        if (order.getOriginalPrice() != null) {
+            order.setOriginalPrice(order.getOriginalPrice().add(extra));
+        }
+        // `totalPrice` là tổng luỹ kế của cả hợp đồng thuê, còn `paidAmount`
+        // giữ nguyên phần khách đã trả — client thu `amountDue`, tức chỉ
+        // phần giờ vừa gia hạn (+ phí quá hạn nếu có).
+        order.setPaymentStatus("UNPAID");
+        order.setPaidAt(null);
         LockerOrder saved = orderRepository.save(order);
         addHistory(saved.getId(), saved.getStatus(), saved.getStatus(), userId,
-                "Rental extended by " + hours + "h until " + saved.getPickupDeadline());
-        notifyQuietly(saved.getUserId(), "Đã gia hạn thuê ô",
-                "Đơn thuê " + saved.getOrderCode() + " được gia hạn thêm " + hours + " giờ, tới "
-                        + formatDeadline(saved.getPickupDeadline()) + ".",
-                "ORDER_RENTAL_EXTENDED", saved.getId());
+                "Gia hạn thuê thêm " + hours + " giờ (" + extra.toBigInteger() + " đ) — chờ thanh toán");
         publishStatusChanged(saved, saved.getStatus());
         return toResponse(saved);
     }
@@ -1136,10 +1204,14 @@ public class OrderService {
     public ReceiverOrderEmailResponse sendReceiverEmail(Long id, Long userId, String email) {
         LockerOrder order = find(id);
         assertOwner(order, userId);
-        if (!"SEND".equalsIgnoreCase(order.getType())) {
-            throw new BusinessException("ORDER_TYPE_INVALID", "Chỉ đơn gửi hàng qua tủ mới gửi mã cho người nhận qua email");
+        boolean isSend = "SEND".equalsIgnoreCase(order.getType());
+        boolean isDrone = "DRONE_DELIVERY".equalsIgnoreCase(order.getType());
+        if (!isSend && !isDrone) {
+            throw new BusinessException("ORDER_TYPE_INVALID", "Chỉ đơn gửi hàng mới gửi mã cho người nhận qua email");
         }
-        validateStatus(order, PIN_RESETTABLE);
+        validateStatus(order, isDrone
+                ? Set.of("AWAITING_DISPATCH", "ACCEPTED", "IN_TRANSIT", "STORING", "RETURNED")
+                : PIN_RESETTABLE);
         if (StringUtils.hasText(order.getDelegatePhone())) {
             throw new BusinessException("ORDER_DELEGATED",
                     "Đơn đã ủy quyền lấy hộ — mã mới thuộc về người lấy hộ, không gửi cho email người nhận.");
@@ -1160,7 +1232,9 @@ public class OrderService {
         }
         String masked = DroneMissionProgressService.maskEmail(order.getReceiverEmail());
         boolean ready = ("STORING".equalsIgnoreCase(order.getStatus()) || "RETURNED".equalsIgnoreCase(order.getStatus()))
-                && StringUtils.hasText(order.getPinCode());
+                && StringUtils.hasText(order.getPinCode())
+                && (!isDrone || "RETURNED".equalsIgnoreCase(order.getStatus())
+                        || "READY_FOR_PICKUP".equalsIgnoreCase(order.getDeliveryStage()));
         // Chưa thanh toán ⇒ người nhận chưa được báo (thư 1 đi lúc thanh toán): chỉ lưu email.
         if (!ready && !isOrderPaid(order)) {
             return new ReceiverOrderEmailResponse(masked, false, null);
@@ -1179,11 +1253,12 @@ public class OrderService {
                 : "Bạn sắp nhận kiện hàng " + order.getOrderCode() + " qua tủ Lock.R";
         String body = ready
                 ? receiverEmailBody(order, senderName(order), place, formatDeadline(order.getPickupDeadline()))
-                : receiverOrderCreatedEmailBody(order, senderName(order), place, sendStorageHours(order));
+                : receiverOrderCreatedEmailBody(order, senderName(order), place,
+                        isDrone ? rules.dronePickupHours() : sendStorageHours(order));
         boolean sent;
         try {
             var response = notificationClient.notifyGuest(
-                    new GuestNotification.Request(null, order.getReceiverEmail(), subject, null, body)
+                    new GuestNotification.Request(null, order.getReceiverEmail(), subject, "Lock.R: " + subject, body)
                             .inLanguage(RecipientLanguage.receiver(userClient, order)));
             var result = response == null ? null : response.data();
             sent = result != null && result.emailSent();
@@ -1213,8 +1288,9 @@ public class OrderService {
         Long orderId = order.getId();
         Runnable send = () -> {
             try {
-                notificationClient.notifyGuest(new GuestNotification.Request(null, email, subject, null, body.get())
-                        .inLanguage(RecipientLanguage.receiver(userClient, order)));
+                notificationClient.notifyGuest(
+                        new GuestNotification.Request(null, email, subject, "Lock.R: " + subject, body.get())
+                                .inLanguage(RecipientLanguage.receiver(userClient, order)));
             } catch (Exception ex) {
                 log.warn("Could not email the receiver of order {}: {}", orderId, ex.getMessage());
             }
@@ -1298,6 +1374,7 @@ public class OrderService {
                         : Set.of("STORING", "INITIALIZED", "RETURNED"));
         // Như complete: kết thúc thuê lúc đồ còn kẹt sẽ nhả ô có đồ bên trong.
         assertNoBlockingBoxIncident(order);
+        dropPendingSendExtension(order, userId);
         BigDecimal overtime = calculatePickupOvertimeFee(order);
         if (overtime.compareTo(BigDecimal.ZERO) > 0) {
             BigDecimal currentExtra = order.getExtraFee() == null ? BigDecimal.ZERO : order.getExtraFee();

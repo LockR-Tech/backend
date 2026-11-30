@@ -93,9 +93,11 @@ class OrderServiceRentalPaymentTest {
         order.setType("RENTAL");
         order.setStatus("STORING");
         order.setSendBoxId(901L);
-        order.setPickupDeadline(LocalDateTime.now().plusHours(2));
+        LocalDateTime originalDeadline = LocalDateTime.now().plusHours(2);
+        order.setPickupDeadline(originalDeadline);
         order.setTotalPrice(BigDecimal.valueOf(10000));
         order.setOriginalPrice(BigDecimal.valueOf(10000));
+        order.setPaidAmount(BigDecimal.valueOf(10000));
         order.setPaymentStatus("PAID");
         order.setPaidAt(LocalDateTime.now().minusHours(1));
 
@@ -104,12 +106,22 @@ class OrderServiceRentalPaymentTest {
                 new CellDto(901L, 1, "S", "STANDARD", 0, 0, "OCCUPIED", null)));
         when(orderRepository.save(any(LockerOrder.class))).thenAnswer(invocation -> invocation.getArgument(0));
 
-        orderService.extendRental(12L, 44L, 2);
+        var pending = orderService.extendRental(12L, 44L, 2);
 
+        assertEquals(2, pending.pendingExtensionHours());
+        assertEquals(BigDecimal.valueOf(10000), pending.pendingExtensionFee());
         assertEquals(BigDecimal.valueOf(20000), order.getTotalPrice());
         assertEquals(BigDecimal.valueOf(20000), order.getOriginalPrice());
         assertEquals("UNPAID", order.getPaymentStatus());
         assertNull(order.getPaidAt());
+        assertEquals(originalDeadline, order.getPickupDeadline());
+
+        order.setPaymentStatus("PAID");
+        order.setPaidAmount(order.getTotalPrice());
+        orderService.applyPaidExtension(order);
+
+        assertNull(order.getPendingExtensionHours());
+        assertEquals(originalDeadline.plusHours(2), order.getPickupDeadline());
     }
 
     @Test
@@ -197,7 +209,7 @@ class OrderServiceRentalPaymentTest {
         assertEquals("UNPAID", order.getPaymentStatus());
     }
 
-    /// Gia hạn lúc đã quá giờ: thu các giờ đã quá trước, giờ gia hạn tính tiếp từ sau các giờ đó.
+    /// Gia hạn lúc đã quá giờ: thu các giờ đã quá trước, giờ gia hạn giữ ở pending cho tới khi thanh toán.
     @Test
     void extendingAnOverdueRentalChargesTheOverdueHoursFirst() {
         LockerOrder order = overdueRental(33L, 90);
@@ -209,9 +221,17 @@ class OrderServiceRentalPaymentTest {
 
         // 20.000 đã trả + 2 giờ quá (10.000) + 1 giờ gia hạn (5.000).
         assertEquals(0, BigDecimal.valueOf(35000).compareTo(order.getTotalPrice()));
+        assertEquals(oldDeadline, order.getPickupDeadline());
+        assertEquals(1, order.getPendingExtensionHours());
+        assertEquals("UNPAID", order.getPaymentStatus());
+
+        order.setPaymentStatus("PAID");
+        order.setPaidAmount(order.getTotalPrice());
+        orderService.applyPaidExtension(order);
+
         assertEquals(oldDeadline.plusHours(3), order.getPickupDeadline());
         assertEquals(0, BigDecimal.ZERO.compareTo(order.getExtraFee()));
-        assertEquals("UNPAID", order.getPaymentStatus());
+        assertNull(order.getPendingExtensionHours());
     }
 
     /// Trần % phí quá hạn đơn gửi hàng tính trên giá đơn, không gồm phí quá hạn đã cộng: tính lại

@@ -92,7 +92,17 @@ public record AdminOrderResponse(
         /// Đơn EXPIRED (đồ đã dời vào kho vì quá hạn lấy): lúc vào kho và ai chuyển. null ở trạng thái khác.
         Storage storage,
         /// Biên bản trao đồ lưu kho tại quầy (POST /storage-handover). Chỉ có ở API chi tiết; null ở danh sách.
-        Handover handover) {
+        Handover handover,
+        /// Gia hạn đang chờ thanh toán (SEND / RENTAL). Null khi không có gia hạn chờ trả tiền.
+        Integer pendingExtensionHours,
+        BigDecimal pendingExtensionFee,
+        /// Mốc mở ô bỏ hàng & xác nhận bỏ hàng, sự cố ô đang mở, loại ô thuê, mốc hoàn điểm.
+        LocalDateTime dropOpenedAt,
+        LocalDateTime parcelDroppedAt,
+        LocalDateTime boxIncidentOpenedAt,
+        Boolean boxIncidentBlocksAccess,
+        String rentalCellType,
+        LocalDateTime pointsRefundedAt) {
 
     /// recipientType SENDER | RECEIVER | DELEGATE | OTHER; collectionMethod CASH | TRANSFER (null = không thu).
     public record Handover(
