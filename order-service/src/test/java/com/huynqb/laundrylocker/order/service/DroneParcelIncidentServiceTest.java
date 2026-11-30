@@ -766,6 +766,109 @@ class DroneParcelIncidentServiceTest {
         return value;
     }
 
+    // ------------------------------------------------------------------ F1-G16 camera qua Cloudflare Tunnel
+
+    private DroneMission flyingMission(LockerOrder order, String stage) {
+        order.setType("DRONE_DELIVERY");
+        order.setDeliveryStage(stage);
+        order.setUserId(55L);
+        order.setReceiverUserId(66L);
+        DroneMission mission = new DroneMission();
+        mission.setOrderId(21L);
+        mission.setDroneCode("DRONE-09");
+        mission.setAssignedByUserId(99L);
+        lenient().when(orderRepository.findById(21L)).thenReturn(Optional.of(order));
+        lenient().when(missionRepository.findByOrderId(21L)).thenReturn(Optional.of(mission));
+        lenient().when(telemetryRegistry.isLive("DRONE-09")).thenReturn(false);
+        return mission;
+    }
+
+    private static DroneTelemetryFrame frameWithCamera(String url) {
+        return new DroneTelemetryFrame(1, "DRONE-09", 1L, null, null, null, null, null, null, null, null,
+                new DroneTelemetryFrame.PiInfo(null, "192.168.1.20", null, "http://192.168.1.20:8080/stream.mjpg", "LIVE",
+                        url));
+    }
+
+    @Test
+    void cameraLinkThroughTheTunnelIsSignedAndExpires() {
+        flyingMission(policyOrder(), "EN_ROUTE");
+        when(telemetryRegistry.latest("DRONE-09")).thenReturn(Optional.empty());
+        org.springframework.test.util.ReflectionTestUtils.setField(
+                service, "cameraStreamUrlTemplate", "https://drone-cam.locker-drone.tech/stream.mjpg");
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "cameraStreamSecret", "shared-secret");
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "cameraLinkTtlSeconds", 600L);
+
+        java.time.Instant before = java.time.Instant.now();
+        Map<String, Object> camera = service.camera(21L, 1L, "ADMIN");
+
+        assertEquals("MJPEG", camera.get("streamType"));
+        assertEquals(true, camera.get("streamSigned"));
+        String url = (String) camera.get("streamUrl");
+        assertTrue(url.startsWith("https://drone-cam.locker-drone.tech/stream.mjpg?drone=DRONE-09&exp="), url);
+        long exp = Long.parseLong(url.replaceAll(".*[?&]exp=(\\d+).*", "$1"));
+        assertTrue(exp >= before.getEpochSecond() + 590 && exp <= before.getEpochSecond() + 610);
+        // Chữ ký đúng công thức Pi kiểm: HMAC-SHA256("DRONE-09|exp").
+        assertTrue(url.endsWith("&sig=" + DroneCameraLinkSigner.signature("shared-secret", "DRONE-09", exp)), url);
+        assertEquals(java.time.Instant.ofEpochSecond(exp).toString(), camera.get("streamExpiresAt"));
+    }
+
+    @Test
+    void piReportedQuickTunnelIsUsedButNeverALanAddress() {
+        flyingMission(policyOrder(), "EN_ROUTE");
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "cameraStreamSecret", "shared-secret");
+
+        when(telemetryRegistry.latest("DRONE-09"))
+                .thenReturn(Optional.of(frameWithCamera("https://abc-def.trycloudflare.com/stream.mjpg")));
+        Map<String, Object> quick = service.camera(21L, 99L, "DRONE_TECHNICIAN");
+        assertTrue(((String) quick.get("streamUrl")).startsWith("https://abc-def.trycloudflare.com/stream.mjpg?drone="));
+
+        // Địa chỉ LAN của Pi không xem được từ mạng khác: không cấp.
+        when(telemetryRegistry.latest("DRONE-09"))
+                .thenReturn(Optional.of(frameWithCamera("http://192.168.1.20:8080/stream.mjpg")));
+        Map<String, Object> lan = service.camera(21L, 99L, "DRONE_TECHNICIAN");
+        assertEquals("UNAVAILABLE", lan.get("status"));
+        assertFalse(lan.containsKey("streamUrl"));
+    }
+
+    @Test
+    void senderAndReceiverSeeTheCameraOnlyWhileTheDroneFlies() {
+        LockerOrder order = policyOrder();
+        flyingMission(order, "EN_ROUTE");
+        lenient().when(telemetryRegistry.latest("DRONE-09")).thenReturn(Optional.empty());
+        org.springframework.test.util.ReflectionTestUtils.setField(
+                service, "cameraStreamUrlTemplate", "https://drone-cam.locker-drone.tech/stream.mjpg");
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "cameraStreamSecret", "shared-secret");
+
+        assertEquals("MJPEG", service.cameraForCustomer(21L, 55L).get("streamType"));
+        assertEquals("MJPEG", service.cameraForCustomer(21L, 66L).get("streamType"));
+        assertEquals("DRONE_JOURNEY_FORBIDDEN",
+                assertThrows(BusinessException.class, () -> service.cameraForCustomer(21L, 77L)).getCode());
+
+        // Drone còn ở trạm (đã nạp, chưa phóng) hoặc hàng đã vào tủ: không cấp link.
+        for (String stage : List.of("ACCEPTED", "READY_FOR_PICKUP", "COMPLETED")) {
+            order.setDeliveryStage(stage);
+            assertEquals("DRONE_CAMERA_NOT_LIVE",
+                    assertThrows(BusinessException.class, () -> service.cameraForCustomer(21L, 55L)).getCode(), stage);
+        }
+    }
+
+    @Test
+    void signerKeepsExistingQueryAndSkipsSigningWithoutASecret() {
+        java.time.Instant now = java.time.Instant.ofEpochSecond(1_800_000_000L);
+        var signed = DroneCameraLinkSigner.sign("https://cam.example/live.m3u8?q=1", "DRONE 1", "k", 600, now);
+        assertEquals("https://cam.example/live.m3u8?q=1&drone=DRONE+1&exp=1800000600&sig="
+                + DroneCameraLinkSigner.signature("k", "DRONE 1", 1_800_000_600L), signed.url());
+        var unsigned = DroneCameraLinkSigner.sign("https://cam.example/stream.mjpg", "DRONE-1", "", 600, now);
+        assertEquals("https://cam.example/stream.mjpg", unsigned.url());
+        assertNull(unsigned.expiresAt());
+        // Vector chung với Pi (iot/drone-iot/tests/test_camera_token.py).
+        assertEquals("d76c375ae129a820276956b3d7c999e8cb1f63cd38d2360bd255cbd13debf84c",
+                DroneCameraLinkSigner.signature("test-camera-secret", "DRONE-S550-01", 1_800_000_600L));
+        // Cùng thông số ⇒ cùng chữ ký (Pi tính lại được), khác hạn ⇒ khác chữ ký.
+        assertEquals(DroneCameraLinkSigner.signature("k", "D", 1), DroneCameraLinkSigner.signature("k", "D", 1));
+        assertNotEquals(DroneCameraLinkSigner.signature("k", "D", 1), DroneCameraLinkSigner.signature("k", "D", 2));
+    }
+
     private static LockerOrder policyOrder() {
         LockerOrder order = new LockerOrder();
         order.setId(21L);
