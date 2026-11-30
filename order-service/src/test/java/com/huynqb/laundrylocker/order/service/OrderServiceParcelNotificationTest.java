@@ -227,6 +227,26 @@ class OrderServiceParcelNotificationTest {
         assertFalse(body.contains("Lời nhắn"), body);
     }
 
+    @Test
+    void paidAndResendEmailIncludeNonBlankFallbackSmsMessageForNotificationValidation() {
+        OrderService service = service(false, true);
+        LockerOrder order = storedSendOrder();
+        when(orderRepository.findById(33L)).thenReturn(Optional.of(order));
+        when(notificationClient.notifyGuest(any()))
+                .thenReturn(ApiResponse.ok(new GuestNotification.Result(false, true, false, true)));
+
+        service.notifyReceiverOrderPaid(order);
+        order.setStatus("STORING");
+        service.sendReceiverEmail(33L, 44L, null);
+
+        ArgumentCaptor<GuestNotification.Request> captor = ArgumentCaptor.forClass(GuestNotification.Request.class);
+        verify(notificationClient, org.mockito.Mockito.times(2)).notifyGuest(captor.capture());
+        for (GuestNotification.Request req : captor.getAllValues()) {
+            assertFalse(req.smsMessage() == null || req.smsMessage().isBlank());
+            assertTrue(req.emailBody() != null && !req.emailBody().isBlank());
+        }
+    }
+
     private static LockerOrder storedSendOrder() {
         LockerOrder order = new LockerOrder();
         order.setId(33L);

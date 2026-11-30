@@ -63,6 +63,21 @@ public class IotService {
             logAccess(request.boxId(), request.lockerId(), verification.orderId(), actorUserId, "PIN_OR_QR", "DENIED", verification.message());
             return denied(request.boxId(), verification.message(), verification.reasonCode());
         }
+        if (actorUserId != null && verification.orderId() != null) {
+            try {
+                var bleResponse = orderClient.bleAccess(verification.orderId(), actorUserId);
+                OrderBleAccessView access = bleResponse == null ? null : bleResponse.data();
+                if (access != null && access.action() == null) {
+                    String msg = access.denyMessage() != null && !access.denyMessage().isBlank()
+                            ? access.denyMessage()
+                            : "Tài khoản này không được mở ô của đơn lúc này.";
+                    logAccess(request.boxId(), request.lockerId(), verification.orderId(), actorUserId, "PIN_OR_QR", "DENIED", msg);
+                    return denied(request.boxId(), msg, access.denyCode());
+                }
+            } catch (Exception ex) {
+                log.debug("Could not verify user unlock access for order {}: {}", verification.orderId(), ex.getMessage());
+            }
+        }
         try {
             com.fasterxml.jackson.databind.JsonNode node = lockerMqttService.sendUnlockCommandAsync(request.lockerId(), request.boxId())
                     .get(rules.unlockWaitSeconds(), java.util.concurrent.TimeUnit.SECONDS);

@@ -82,8 +82,9 @@ public class ReceiverOrderMailService {
 
         boolean sent;
         try {
+            String subject = "Thông tin đơn " + order.orderCode() + " trên Lock.R";
             var response = notificationClient.notifyGuest(new GuestNotification.Request(
-                    null, email, "Thông tin đơn " + order.orderCode() + " trên Lock.R", null, emailBody(order))
+                    null, email, subject, "Lock.R: " + subject, emailBody(order))
                     .inLanguage(RecipientLanguage.ofUser(userClient, userId)));
             GuestNotification.Result result = response == null ? null : response.data();
             sent = result != null && result.emailSent();
