@@ -12,6 +12,7 @@ import com.huynqb.laundrylocker.order.dto.DeliveryStatusNotificationRequest;
 import com.huynqb.laundrylocker.order.model.DroneFailureReasons;
 import com.huynqb.laundrylocker.order.model.DroneMission;
 import com.huynqb.laundrylocker.order.model.DronePickup;
+import com.huynqb.laundrylocker.order.model.DronePickupAnomalies;
 import com.huynqb.laundrylocker.order.model.DronePickupOffer;
 import com.huynqb.laundrylocker.order.model.DroneTechnicianPresence;
 import com.huynqb.laundrylocker.order.model.LockerOrder;
@@ -31,6 +32,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 
+import java.math.BigDecimal;
 import java.security.SecureRandom;
 import java.time.LocalDateTime;
 import java.util.Comparator;
@@ -468,6 +470,171 @@ public class DronePickupService {
         offerNext(order, pickup, now);
     }
 
+    /// Kết quả một lần cân tại nhà: phụ phí (null = không lệch) và đơn còn phải trả bao nhiêu.
+    public record WeighResult(int weightGrams, BigDecimal surcharge, BigDecimal amountDue) {
+    }
+
+    /**
+     * KTV cân kiện tại nhà người gửi (F1-G15), kèm ảnh kiện trên cân. Nặng hơn khai báo quá sai số ⇒ phụ phí theo bảng
+     * giá khối lượng, đơn về UNPAID và người gửi trả bằng QR trên app; KTV chỉ nhận kiện được khi đã trả xong.
+     * Người gửi bớt hàng thì KTV cân lại: phụ phí CHƯA trả được tính lại theo lần cân mới (có thể về 0); phần đã trả
+     * không hoàn khi cân lại nhẹ hơn.
+     */
+    @Transactional
+    public WeighResult weighAtPickup(Long orderId, Long technicianId, int weightGrams, MediaUpload scalePhoto) {
+        LockerOrder order = lockOrder(orderId);
+        DronePickup pickup = lockPickup(orderId);
+        requireAccepted(pickup, technicianId);
+        if (!"PICKUP_ASSIGNED".equals(order.getDeliveryStage()) || !"AWAITING_DISPATCH".equals(order.getStatus())) {
+            throw new BusinessException("DRONE_ORDER_STATUS_INVALID", "Drone order is not waiting for pickup");
+        }
+        if (weightGrams <= 0) {
+            throw new BusinessException("DRONE_PICKUP_WEIGHT_INVALID", "Weight must be greater than 0 grams");
+        }
+        if (weightGrams > rules.droneMaxPayloadWeightGrams()) {
+            throw new BusinessException("DRONE_PAYLOAD_TOO_HEAVY",
+                    "Kiện " + weightGrams + " g vượt sức chở của drone (" + rules.droneMaxPayloadWeightGrams()
+                            + " g) — người gửi bớt hàng rồi cân lại, hoặc báo không lấy được hàng");
+        }
+        assertNearPickupPoint(order, technicianId);
+        var verifiedPhoto = scalePhoto == null
+                ? null
+                : mediaStorage.verify(scalePhoto, MediaPurpose.DRONE_PICKUP, technicianId);
+
+        BigDecimal previous = pickup.getWeightSurcharge() == null ? BigDecimal.ZERO : pickup.getWeightSurcharge();
+        BigDecimal target = pickupSurcharge(order, weightGrams);
+        // Phần phụ phí người gửi ĐÃ trả là sàn: cân lại nhẹ hơn không hoàn phần đó, chỉ bỏ phần chưa trả.
+        BigDecimal delta = target.max(paidPickupSurcharge(order, previous)).subtract(previous);
+        if (delta.signum() != 0) {
+            BigDecimal total = order.getTotalPrice() == null ? BigDecimal.ZERO : order.getTotalPrice();
+            order.setTotalPrice(total.add(delta));
+            if (order.getOriginalPrice() != null) {
+                order.setOriginalPrice(order.getOriginalPrice().add(delta));
+            }
+            BigDecimal updated = previous.add(delta);
+            pickup.setWeightSurcharge(updated.signum() > 0 ? updated : null);
+        }
+        BigDecimal paid = order.getPaidAmount() == null ? BigDecimal.ZERO : order.getPaidAmount();
+        BigDecimal due = (order.getTotalPrice() == null ? BigDecimal.ZERO : order.getTotalPrice())
+                .subtract(paid).max(BigDecimal.ZERO);
+        if (due.signum() > 0) {
+            order.setPaymentStatus("UNPAID");
+            order.setPaidAt(null);
+        } else if (!"PAID".equalsIgnoreCase(order.getPaymentStatus())) {
+            // Bớt hàng xong không còn nợ phụ phí ⇒ đơn lại là đã trả đủ.
+            order.setPaymentStatus("PAID");
+        }
+
+        LocalDateTime now = LocalDateTime.now();
+        pickup.setWeighedGrams(weightGrams);
+        pickup.setWeighedAt(now);
+        pickup.setWeighCount(pickup.getWeighCount() + 1);
+        if (verifiedPhoto != null) {
+            pickup.setScalePhotoPublicId(verifiedPhoto.publicId());
+            pickup.setScalePhotoUrl(verifiedPhoto.secureUrl());
+        }
+        pickupRepository.save(pickup);
+        orderRepository.save(order);
+        int declared = order.getParcelWeightGrams() == null ? 0 : order.getParcelWeightGrams();
+        addHistory(order, "PICKUP_ASSIGNED", "PICKUP_ASSIGNED", technicianId,
+                "Cân tại nhà người gửi: " + weightGrams + " g (khai báo " + declared + " g)"
+                        + (pickup.getWeighCount() > 1 ? " — cân lại lần " + pickup.getWeighCount() : "")
+                        + (due.signum() > 0 ? " · phụ phí cân lệch " + due.toBigInteger() + " đ, chờ người gửi trả" : ""));
+        OrderActionAudit.recordOrder(actionLog, "DRONE_PICKUP_WEIGHED", order, "PICKUP_ASSIGNED", "PICKUP_ASSIGNED",
+                weightGrams + "g / khai báo " + declared + "g"
+                        + (due.signum() > 0 ? " · phụ phí " + due.toBigInteger() + "đ" : ""),
+                technicianId);
+        if (delta.signum() > 0) {
+            notifyQuietly(order.getUserId(), "Kiện nặng hơn khai báo — cần trả thêm phí",
+                    "Kỹ thuật viên cân kiện đơn " + order.getOrderCode() + " được " + weightGrams + " g (khai báo "
+                            + declared + " g). Trả thêm " + due.toBigInteger()
+                            + " đ trong app để kỹ thuật viên nhận kiện, hoặc bớt hàng để cân lại.",
+                    order, "DRONE_DELIVERY_STATUS_CHANGED");
+        }
+        return new WeighResult(weightGrams, pickup.getWeightSurcharge(), due);
+    }
+
+    /// Phần chưa trả của đơn ở chặng lấy hàng — đơn đã trả đủ trước khi KTV tới nên phần nợ chỉ là phụ phí cân lệch.
+    private static BigDecimal unpaidAmount(LockerOrder order) {
+        BigDecimal total = order.getTotalPrice() == null ? BigDecimal.ZERO : order.getTotalPrice();
+        BigDecimal paid = order.getPaidAmount() == null ? BigDecimal.ZERO : order.getPaidAmount();
+        return total.subtract(paid).max(BigDecimal.ZERO);
+    }
+
+    /// Phần phụ phí cân lệch người gửi đã trả.
+    private static BigDecimal paidPickupSurcharge(LockerOrder order, BigDecimal surcharge) {
+        return surcharge.subtract(unpaidAmount(order)).max(BigDecimal.ZERO);
+    }
+
+    /// Phụ phí cân lệch so với khai báo: 0 khi trong sai số; giá theo khối lượng thực trừ giá theo khai báo.
+    private BigDecimal pickupSurcharge(LockerOrder order, int weightGrams) {
+        int declared = order.getParcelWeightGrams() == null ? 0 : order.getParcelWeightGrams();
+        if (weightGrams <= declared + rules.droneWeightToleranceGrams()) {
+            return BigDecimal.ZERO;
+        }
+        return rules.droneDeliveryFee(weightGrams).subtract(rules.droneDeliveryFee(declared)).max(BigDecimal.ZERO);
+    }
+
+    /// Đơn đang chờ người gửi trả phụ phí cân lệch tại nhà (chưa nhận kiện).
+    @Transactional(readOnly = true)
+    public boolean owesPickupSurcharge(Long orderId) {
+        LockerOrder order = orderRepository.findById(orderId).orElse(null);
+        DronePickup pickup = pickupRepository.findByOrderId(orderId).orElse(null);
+        return order != null && pickup != null
+                && "PICKUP_ASSIGNED".equals(order.getDeliveryStage())
+                && DronePickup.ACCEPTED.equals(pickup.getStatus())
+                && pickup.getWeightSurcharge() != null
+                && !"PAID".equalsIgnoreCase(order.getPaymentStatus());
+    }
+
+    /**
+     * Người gửi không đồng ý trả phụ phí cân lệch tại nhà (F1-G15): KTV không nhận kiện, đơn đóng "giao không hoàn
+     * tất"; nơi gọi tạo yêu cầu hoàn toàn bộ tiền đã trả. Người gửi bấm trên app, hoặc KTV báo thay.
+     */
+    @Transactional
+    public void declinePickupSurcharge(Long orderId, Long actorUserId, boolean byTechnician) {
+        LockerOrder order = lockOrder(orderId);
+        DronePickup pickup = lockPickup(orderId);
+        if (byTechnician) {
+            requireAccepted(pickup, actorUserId);
+        } else if (!Objects.equals(order.getUserId(), actorUserId)) {
+            throw new BusinessException("ORDER_FORBIDDEN", "Order does not belong to user");
+        }
+        if (!"PICKUP_ASSIGNED".equals(order.getDeliveryStage()) || pickup.getWeightSurcharge() == null
+                || "PAID".equalsIgnoreCase(order.getPaymentStatus())) {
+            throw new BusinessException(
+                    "DRONE_SURCHARGE_NOT_OWED", "This drone order has no unpaid weight surcharge to decline");
+        }
+        Long technicianId = pickup.getTechnicianId();
+        // Phần phụ phí CHƯA trả không tính vào đơn nữa; nơi gọi hoàn toàn bộ tiền người gửi đã trả.
+        BigDecimal surcharge = unpaidAmount(order).min(pickup.getWeightSurcharge());
+        order.setTotalPrice(order.getTotalPrice().subtract(surcharge).max(BigDecimal.ZERO));
+        if (order.getOriginalPrice() != null) {
+            order.setOriginalPrice(order.getOriginalPrice().subtract(surcharge).max(BigDecimal.ZERO));
+        }
+        BigDecimal kept = pickup.getWeightSurcharge().subtract(surcharge);
+        pickup.setWeightSurcharge(kept.signum() > 0 ? kept : null);
+        order.setPaymentStatus("PAID");
+        orderRepository.save(order);
+        failureService.fail(order.getId(), byTechnician ? actorUserId : technicianId,
+                byTechnician ? DroneDeliveryFailureService.Actor.TECHNICIAN : DroneDeliveryFailureService.Actor.SYSTEM,
+                DroneFailureReasons.PICKUP_SURCHARGE_DECLINED,
+                byTechnician ? "Kỹ thuật viên báo người gửi không đồng ý trả phụ phí"
+                        : "Người gửi bấm không đồng ý trả phụ phí trên app", null);
+        pickup.setStatus(DronePickup.FAILED);
+        pickup.setFailedAt(LocalDateTime.now());
+        pickup.setFailureReason(DroneFailureReasons.PICKUP_SURCHARGE_DECLINED);
+        pickupRepository.save(pickup);
+        OrderActionAudit.recordOrder(actionLog, "DRONE_PICKUP_SURCHARGE_DECLINED", order, DronePickup.ACCEPTED,
+                DronePickup.FAILED, surcharge.toBigInteger() + "đ", actorUserId);
+        if (!byTechnician) {
+            notifyQuietly(technicianId, "Người gửi không đồng ý phụ phí",
+                    "Đơn " + order.getOrderCode() + ": người gửi không trả phụ phí cân lệch nên đơn đã đóng. "
+                            + "Không nhận kiện, kết thúc việc lấy hàng.",
+                    order, "DRONE_DELIVERY_STATUS_CHANGED");
+        }
+    }
+
     /// KTV tới nhà người gửi và đã cầm kiện: đúng mã lấy hàng người gửi đọc, đúng kiện đã khai báo.
     @Transactional
     public void confirmPickedUp(Long orderId, Long technicianId, String pickupCode, boolean parcelMatched, String note) {
@@ -477,6 +644,15 @@ public class DronePickupService {
     @Transactional
     public void confirmPickedUp(
             Long orderId, Long technicianId, String pickupCode, boolean parcelMatched, String note, MediaUpload pickupPhoto) {
+        confirmPickedUp(orderId, technicianId, pickupCode, parcelMatched, note, pickupPhoto, null, null, List.of());
+    }
+
+    /// Bước cuối checklist tại nhà (F1-G15): đã cân, phụ phí (nếu có) đã trả, người giao kiện ký xác nhận, ghi điểm
+    /// bất thường. Chữ ký bắt buộc qua API (`DronePickupConfirmRequest`).
+    @Transactional
+    public void confirmPickedUp(
+            Long orderId, Long technicianId, String pickupCode, boolean parcelMatched, String note, MediaUpload pickupPhoto,
+            String signerName, MediaUpload signature, List<String> anomalies) {
         LockerOrder order = lockOrder(orderId);
         DronePickup pickup = lockPickup(orderId);
         requireAccepted(pickup, technicianId);
@@ -491,7 +667,28 @@ public class DronePickupService {
                     "DRONE_PICKUP_PARCEL_NOT_VERIFIED",
                     "Confirm the parcel matches the declaration, or report the pickup as failed");
         }
+        if (pickup.getWeighedGrams() == null) {
+            throw new BusinessException("DRONE_PICKUP_NOT_WEIGHED",
+                    "Cân kiện và chụp ảnh kiện trên cân trước khi nhận kiện");
+        }
+        if (!"PAID".equalsIgnoreCase(order.getPaymentStatus())) {
+            throw new BusinessException("DRONE_PICKUP_SURCHARGE_UNPAID",
+                    "Người gửi chưa trả phụ phí cân lệch — chờ người gửi trả trên app, hoặc cho bớt hàng rồi cân lại");
+        }
+        String anomalyCodes = DronePickupAnomalies.join(anomalies);
+        for (String code : DronePickupAnomalies.split(anomalyCodes)) {
+            if (!DronePickupAnomalies.known(code)) {
+                throw new BusinessException("DRONE_PICKUP_ANOMALY_INVALID", "Unknown anomaly: " + code);
+            }
+        }
+        if (DronePickupAnomalies.split(anomalyCodes).contains(DronePickupAnomalies.OTHER) && !StringUtils.hasText(note)) {
+            throw new BusinessException("DRONE_PICKUP_ANOMALY_NOTE_REQUIRED",
+                    "Ghi chú điểm bất thường \"Khác\" trước khi nhận kiện");
+        }
         assertNearPickupPoint(order, technicianId);
+        var verifiedSignature = signature == null
+                ? null
+                : mediaStorage.verify(signature, MediaPurpose.DRONE_PICKUP, technicianId);
         var verifiedPhoto = pickupPhoto == null
                 ? null
                 : mediaStorage.verify(pickupPhoto, MediaPurpose.DRONE_PICKUP, technicianId);
@@ -503,7 +700,18 @@ public class DronePickupService {
             pickup.setPickupPhotoPublicId(verifiedPhoto.publicId());
             pickup.setPickupPhotoUrl(verifiedPhoto.secureUrl());
             pickup.setPickupPhotoCapturedAt(now);
+        } else if (pickup.getScalePhotoUrl() != null) {
+            // Ảnh kiện trên cân là ảnh nhận kiện.
+            pickup.setPickupPhotoPublicId(pickup.getScalePhotoPublicId());
+            pickup.setPickupPhotoUrl(pickup.getScalePhotoUrl());
+            pickup.setPickupPhotoCapturedAt(pickup.getWeighedAt());
         }
+        pickup.setSignerName(StringUtils.hasText(signerName) ? signerName.trim() : null);
+        if (verifiedSignature != null) {
+            pickup.setSignaturePublicId(verifiedSignature.publicId());
+            pickup.setSignatureUrl(verifiedSignature.secureUrl());
+        }
+        pickup.setAnomalies(anomalyCodes);
         pickupRepository.save(pickup);
         // Kiện rời tay người gửi: từ đây đơn đóng thì kiện phải được mang trả.
         order.setParcelDroppedAt(now);

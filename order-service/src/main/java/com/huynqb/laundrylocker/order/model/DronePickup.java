@@ -84,6 +84,41 @@ public class DronePickup {
     @Column(name = "pickup_photo_captured_at")
     private LocalDateTime pickupPhotoCapturedAt;
 
+    /// F1-G15 — số cân tại nhà người gửi (lần cân gần nhất), lúc cân, số lần cân (khách bớt hàng thì cân lại).
+    @Column(name = "weighed_grams")
+    private Integer weighedGrams;
+
+    @Column(name = "weighed_at")
+    private LocalDateTime weighedAt;
+
+    @Column(name = "weigh_count", nullable = false)
+    private int weighCount;
+
+    /// Ảnh kiện trên cân (thấy số cân).
+    @Column(name = "scale_photo_public_id", length = 255)
+    private String scalePhotoPublicId;
+
+    @Column(name = "scale_photo_url", length = 1000)
+    private String scalePhotoUrl;
+
+    /// Phụ phí cân lệch tính tại nhà (null = không lệch). Khách trả bằng QR trước khi KTV nhận kiện.
+    @Column(name = "weight_surcharge", precision = 12, scale = 2)
+    private java.math.BigDecimal weightSurcharge;
+
+    /// Người giao kiện ký xác nhận trên máy KTV.
+    @Column(name = "signer_name", length = 120)
+    private String signerName;
+
+    @Column(name = "signature_public_id", length = 255)
+    private String signaturePublicId;
+
+    @Column(name = "signature_url", length = 1000)
+    private String signatureUrl;
+
+    /// Điểm bất thường KTV đánh dấu, mã cách nhau dấu phẩy (xem DronePickupAnomalies).
+    @Column(name = "anomalies", length = 300)
+    private String anomalies;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private LocalDateTime createdAt;
 

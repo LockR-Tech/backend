@@ -15,9 +15,11 @@ import com.huynqb.laundrylocker.order.model.LockerOrder;
 import com.huynqb.laundrylocker.order.model.OrderStatusHistory;
 import com.huynqb.laundrylocker.order.dto.DroneContactView;
 import com.huynqb.laundrylocker.order.dto.DroneIncidentLinkView;
+import com.huynqb.laundrylocker.order.dto.DroneLoadingCheckView;
 import com.huynqb.laundrylocker.order.dto.DronePickupView;
 import com.huynqb.laundrylocker.order.model.DroneFailureReasons;
 import com.huynqb.laundrylocker.order.model.DronePickup;
+import com.huynqb.laundrylocker.order.model.DronePickupAnomalies;
 import com.huynqb.laundrylocker.order.repository.DroneMissionRepository;
 import com.huynqb.laundrylocker.order.repository.DronePickupRepository;
 import com.huynqb.laundrylocker.order.settings.OrderRules;
@@ -203,6 +205,7 @@ public class DroneDeliveryQueryService {
                 userIds.add(mission.getAssignedByUserId());
                 userIds.add(mission.getLoadedByUserId());
                 userIds.add(mission.getDepositedByUserId());
+                userIds.add(mission.getWeightMismatchApprovedBy());
             }
             if (row.pickup() != null) {
                 userIds.add(row.pickup().getTechnicianId());
@@ -323,7 +326,8 @@ public class DroneDeliveryQueryService {
                 order.getDiscount(),
                 order.getPromotionCode(),
                 order.getPointsUsed(),
-                order.getPointsDiscount());
+                order.getPointsDiscount(),
+                loadingCheckView(mission, row.pickup(), users));
     }
 
     /// Hành trình cho khách, điều phối viên và admin: mọi dòng lịch sử (mới nhất trước) kèm người
@@ -382,7 +386,42 @@ public class DroneDeliveryQueryService {
                 pickup == null ? null : pickup.getFailureNote(),
                 pickup == null ? null : pickup.getPickupNote(),
                 pickup == null ? null : pickup.getPickupPhotoUrl(),
-                pickup == null ? null : pickup.getPickupPhotoCapturedAt());
+                pickup == null ? null : pickup.getPickupPhotoCapturedAt(),
+                pickup == null ? null : pickup.getWeighedGrams(),
+                pickup == null ? null : pickup.getWeighedAt(),
+                pickup == null ? null : pickup.getWeighCount(),
+                pickup == null ? null : pickup.getScalePhotoUrl(),
+                pickup == null ? null : pickup.getWeightSurcharge(),
+                pickup == null ? null : pickup.getSignerName(),
+                pickup == null ? null : pickup.getSignatureUrl(),
+                pickup == null ? List.of() : DronePickupAnomalies.split(pickup.getAnomalies()));
+    }
+
+    /// Kiểm hàng ở trạm (F1-G15); null khi chưa có chuyến bay hoặc chưa có gì để hiện.
+    private DroneLoadingCheckView loadingCheckView(
+            DroneMission mission, DronePickup pickup, Lookup<UserSummary> users) {
+        Integer homeGrams = pickup == null ? null : pickup.getWeighedGrams();
+        if (mission == null) {
+            return null;
+        }
+        boolean nothing = homeGrams == null
+                && mission.getLoadingPhotoUrl() == null
+                && mission.getOperatorNote() == null
+                && mission.getWeightMismatchGrams() == null;
+        if (nothing) {
+            return null;
+        }
+        return new DroneLoadingCheckView(
+                homeGrams,
+                mission.getLoadedAt() == null ? null : mission.getPayloadWeightGrams(),
+                mission.getWeightMismatchGrams(),
+                mission.getWeightMismatchGrams() != null && mission.getWeightMismatchApprovedAt() == null,
+                mission.getWeightMismatchApprovedAt(),
+                name(users.get(mission.getWeightMismatchApprovedBy())),
+                mission.getWeightMismatchNote(),
+                mission.getLoadingPhotoUrl(),
+                mission.getLoadingPhotoCapturedAt(),
+                mission.getOperatorNote());
     }
 
     private DroneIncidentLinkView blockView(LockerOrder order) {

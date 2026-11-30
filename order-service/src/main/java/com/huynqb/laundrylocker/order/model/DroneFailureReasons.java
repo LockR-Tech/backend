@@ -38,6 +38,8 @@ public final class DroneFailureReasons {
     /// Không tìm thấy địa chỉ lấy hàng.
     public static final String PICKUP_ADDRESS_NOT_FOUND = "PICKUP_ADDRESS_NOT_FOUND";
     /// Sự cố trong lúc bay (mất tín hiệu, hạ cánh khẩn…).
+    /// Người gửi không đồng ý trả phụ phí khi KTV cân kiện tại nhà nặng hơn khai báo (F1-G15).
+    public static final String PICKUP_SURCHARGE_DECLINED = "PICKUP_SURCHARGE_DECLINED";
     public static final String FLIGHT_INCIDENT = "FLIGHT_INCIDENT";
     public static final String OPERATIONAL = "OPERATIONAL";
     public static final String OTHER = "OTHER";
@@ -56,13 +58,15 @@ public final class DroneFailureReasons {
             Map.entry(PICKUP_CUSTOMER_ABSENT, "Không gặp được người gửi tại điểm lấy hàng"),
             Map.entry(PICKUP_PARCEL_REJECTED, "Kiện hàng không đúng khai báo"),
             Map.entry(PICKUP_ADDRESS_NOT_FOUND, "Không tìm thấy địa chỉ lấy hàng"),
+            Map.entry(PICKUP_SURCHARGE_DECLINED, "Người gửi không đồng ý trả phụ phí cân lệch"),
             Map.entry(FLIGHT_INCIDENT, "Sự cố trong lúc bay"),
             Map.entry(OPERATIONAL, "Lý do vận hành"),
             Map.entry(OTHER, "Lý do khác"));
 
     /// Lý do KTV được chọn khi tới nơi mà không lấy được hàng.
     public static final Set<String> PICKUP_FAILURES =
-            Set.of(PICKUP_CUSTOMER_ABSENT, PICKUP_PARCEL_REJECTED, PICKUP_ADDRESS_NOT_FOUND, OTHER);
+            Set.of(PICKUP_CUSTOMER_ABSENT, PICKUP_PARCEL_REJECTED, PICKUP_ADDRESS_NOT_FOUND,
+                    PICKUP_SURCHARGE_DECLINED, OTHER);
 
     /// Lý do điều phối viên/admin được chọn khi xác nhận đơn giao không hoàn tất.
     public static final Set<String> MANUAL = Set.of(

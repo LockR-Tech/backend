@@ -306,6 +306,10 @@ class DroneHomePickupFlowPostgresTest extends DroneFlowPostgresTestBase {
         // Chưa lấy hàng thì chưa gán drone được.
         assertEquals("DRONE_PARCEL_NOT_PICKED_UP",
                 code(() -> maintenanceService.accept(orderId, TECH_NEAR, "acc-0", new AcceptDroneOrderRequest(DRONE_A1))));
+        // F1-G15: chưa cân tại nhà thì chưa nhận kiện được.
+        assertEquals("DRONE_PICKUP_NOT_WEIGHED",
+                code(() -> pickupService.confirmPickedUp(orderId, TECH_NEAR, pickupCode, true, null)));
+        weighAsDeclared(orderId, TECH_NEAR);
 
         pickupService.confirmPickedUp(orderId, TECH_NEAR, pickupCode, true, "Kiện nguyên vẹn");
         assertEquals("PICKED_UP", order(orderId).getDeliveryStage());
@@ -444,6 +448,90 @@ class DroneHomePickupFlowPostgresTest extends DroneFlowPostgresTestBase {
                 r.fragile(),
                 "prohibitedItemsDeclared".equals(field) ? (Boolean) value : r.prohibitedItemsDeclared(),
                 r.fulfillmentMode(), null, null);
+    }
+
+    // ------------------------------------------------------------------ F1-G15 checklist tại nhà + đối chiếu ở trạm
+
+    @Autowired
+    private com.huynqb.laundrylocker.order.service.DroneRefundService refundService;
+
+    @Test
+    void heavierParcelAtHomeIsPaidByQrThenTheStationWeighsAgainstIt() {
+        bothTechniciansOnDuty();
+        long orderId = book().orderId();
+        pay(orderId);
+        pickupService.accept(orderId, TECH_NEAR);
+        String pickupCode = pickup(orderId).getPickupCode();
+        BigDecimal before = order(orderId).getTotalPrice();
+
+        // Khai báo 1200 g, cân 1600 g ⇒ phụ phí; chưa trả thì chưa nhận kiện.
+        var weighed = pickupService.weighAtPickup(orderId, TECH_NEAR, 1600, null);
+        assertTrue(weighed.amountDue().signum() > 0);
+        assertEquals("UNPAID", order(orderId).getPaymentStatus());
+        assertEquals("DRONE_PICKUP_SURCHARGE_UNPAID",
+                code(() -> pickupService.confirmPickedUp(orderId, TECH_NEAR, pickupCode, true, null)));
+
+        // payment-service báo người gửi đã trả phần chênh bằng QR.
+        pay(orderId);
+        assertEquals("PAID", order(orderId).getPaymentStatus());
+        assertEquals("PICKUP_ASSIGNED", order(orderId).getDeliveryStage(), "trả phụ phí không làm đơn đi tìm KTV lại");
+        assertEquals(0, before.add(weighed.amountDue()).compareTo(order(orderId).getTotalPrice()));
+
+        pickupService.confirmPickedUp(orderId, TECH_NEAR, pickupCode, true, "Góc hộp móp", null,
+                "Nguyen Van A", null, java.util.List.of("BOX_DENTED"));
+        assertEquals("PICKED_UP", order(orderId).getDeliveryStage());
+        assertEquals("Nguyen Van A", pickup(orderId).getSignerName());
+
+        maintenanceService.accept(orderId, TECH_NEAR, "acc-1", new AcceptDroneOrderRequest(DRONE_A1));
+        // Ở trạm cân 1900 g: lệch +300 g so với lúc lấy (> 50 g) ⇒ chặn phóng, không thu phụ phí lần hai.
+        maintenanceService.confirmLoading(orderId, TECH_NEAR, "load-1",
+                new ConfirmDroneLoadingRequest(1900, null, true, true, true, null, null, "Hàng dễ vỡ"));
+        assertEquals(300, mission(orderId).getWeightMismatchGrams());
+        assertEquals("PAID", order(orderId).getPaymentStatus());
+        assertEquals("DRONE_WEIGHT_MISMATCH_PENDING",
+                code(() -> maintenanceService.launch(orderId, TECH_NEAR, "launch-1")));
+
+        DroneDeliveryOrderResponse view = queryService.getForAdmin(orderId);
+        assertTrue(view.loadingCheck().weightMismatchPending());
+        assertEquals(1600, view.loadingCheck().pickupWeighedGrams());
+        assertEquals(1900, view.loadingCheck().stationWeighedGrams());
+        assertEquals("Hàng dễ vỡ", view.loadingCheck().operatorNote());
+        assertEquals(java.util.List.of("BOX_DENTED"), view.pickup().anomalies());
+        assertEquals(1600, view.pickup().weighedGrams());
+
+        maintenanceService.approveWeightMismatch(orderId, ADMIN, "Đã gọi KTV xác nhận");
+        assertFalse(queryService.getForAdmin(orderId).loadingCheck().weightMismatchPending());
+        maintenanceService.launch(orderId, TECH_NEAR, "launch-1");
+        assertEquals("LAUNCHING", order(orderId).getDeliveryStage());
+    }
+
+    @Test
+    void senderDecliningTheHomeSurchargeClosesTheOrderAndRefundsEverything() {
+        bothTechniciansOnDuty();
+        long orderId = book().orderId();
+        pay(orderId);
+        BigDecimal paid = order(orderId).getPaidAmount();
+        pickupService.accept(orderId, TECH_NEAR);
+
+        // Bớt hàng rồi cân lại, vẫn nặng hơn khai báo.
+        pickupService.weighAtPickup(orderId, TECH_NEAR, 2000, null);
+        pickupService.weighAtPickup(orderId, TECH_NEAR, 1700, null);
+        assertEquals(2, pickup(orderId).getWeighCount());
+        assertEquals("UNPAID", order(orderId).getPaymentStatus());
+
+        long sender = order(orderId).getUserId();
+        pickupService.declinePickupSurcharge(orderId, sender, false);
+        refundService.refundCanceledOrder(orderId, sender);
+
+        LockerOrder closed = order(orderId);
+        assertEquals("CANCELED", closed.getStatus());
+        assertEquals("FAILED", closed.getDeliveryStage());
+        assertEquals("PICKUP_SURCHARGE_DECLINED", closed.getFailureReason());
+        assertEquals(0, paid.compareTo(closed.getTotalPrice()), "phụ phí chưa trả không tính vào đơn");
+        assertEquals("REFUND_PENDING", closed.getPaymentStatus());
+        assertEquals(java.util.List.of(orderId), refundRequests);
+        assertEquals(DronePickup.FAILED, pickup(orderId).getStatus());
+        assertFalse(pickupService.busy(TECH_NEAR));
     }
 
     static String code(Runnable call) {
