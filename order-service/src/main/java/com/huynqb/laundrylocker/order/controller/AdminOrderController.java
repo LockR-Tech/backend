@@ -90,6 +90,17 @@ public class AdminOrderController {
                 orderService.resumeAfterBoxIncident(id, adminId, "Admin xác nhận đã xử lý sự cố ô"));
     }
 
+    /// Mã đơn, loại, trạng thái theo danh sách id — web admin đổi "Đơn #id" thành mã đơn có link ở mọi bảng
+    /// nhật ký (drone IoT, tủ, liên lạc drone ↔ tủ) bằng một lần gọi cho cả trang (F1-G17).
+    @GetMapping("/api/admin/orders/briefs")
+    public ApiResponse<List<OrderBriefResponse>> adminBriefs(@RequestParam List<Long> ids) {
+        if (ids.size() > 500) {
+            throw new com.huynqb.laundrylocker.common.exception.BusinessException(
+                    "TOO_MANY_IDS", "At most 500 ids per request");
+        }
+        return ApiResponse.ok(queryService.briefs(ids));
+    }
+
     @GetMapping("/internal/orders/batch")
     public ApiResponse<List<OrderBriefResponse>> briefs(@RequestParam(required = false) List<Long> ids) {
         if (ids != null && ids.size() > 500) {
