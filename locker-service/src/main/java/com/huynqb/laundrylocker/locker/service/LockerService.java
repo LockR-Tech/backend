@@ -2443,6 +2443,9 @@ public class LockerService {
                     "Ngày kết thúc phải lớn hơn hoặc bằng ngày bắt đầu kiểm tra");
         }
         validateIntervalWithinRange(dueAt, normalizedEnd, intervalDays);
+        if (targetDrone != null) {
+            assertStationDroneCapacity(targetDrone, dueAt, normalizedEnd, intervalDays, null);
+        }
         schedule.setStartDate(dueAt);
         schedule.setNextDueAt(dueAt);
         schedule.setEndDate(normalizedEnd);
@@ -2609,6 +2612,280 @@ public class LockerService {
                 deviceFacetPool.size(), techFacetPool.size());
     }
 
+    /// Xem phân bổ lịch bảo trì Drone theo trạm (locker) và kiểm tra xem kế hoạch dự kiến
+    /// có khiến TOÀN BỘ Drone của trạm đều bảo trì trong cùng 1 ngày hay không.
+    @Transactional(readOnly = true)
+    public StationDroneAllocationResponse getStationDroneAllocation(
+            Long droneUnitId,
+            java.time.LocalDate startDate,
+            java.time.LocalDate endDate,
+            Integer intervalDays,
+            Long excludeScheduleId) {
+        DroneUnit targetDrone = findDroneUnit(droneUnitId);
+        return computeStationDroneAllocation(
+                targetDrone,
+                startDate,
+                endDate,
+                intervalDays == null ? 0 : intervalDays,
+                excludeScheduleId);
+    }
+
+    private void assertStationDroneCapacity(
+            DroneUnit targetDrone,
+            LocalDateTime dueAt,
+            LocalDateTime endDate,
+            int intervalDays,
+            Long excludeScheduleId) {
+        if (targetDrone == null || targetDrone.getLockerId() == null || dueAt == null) {
+            return;
+        }
+        java.time.ZoneId vnZone = java.time.ZoneId.of("Asia/Ho_Chi_Minh");
+        java.time.ZoneId sysZone = java.time.ZoneId.systemDefault();
+        java.time.LocalDate startDayVn = dueAt.atZone(sysZone).withZoneSameInstant(vnZone).toLocalDate();
+        java.time.LocalDate endDayVn = endDate == null
+                ? null
+                : endDate.atZone(sysZone).withZoneSameInstant(vnZone).toLocalDate();
+        StationDroneAllocationResponse allocation =
+                computeStationDroneAllocation(targetDrone, startDayVn, endDayVn, intervalDays, excludeScheduleId);
+        if (allocation.blocked()) {
+            throw new BusinessException(
+                    "STATION_ALL_DRONES_MAINTENANCE_CONFLICT",
+                    allocation.warningMessage(),
+                    HttpStatus.CONFLICT);
+        }
+    }
+
+    private StationDroneAllocationResponse computeStationDroneAllocation(
+            DroneUnit targetDrone,
+            java.time.LocalDate proposedStart,
+            java.time.LocalDate proposedEnd,
+            int proposedIntervalDays,
+            Long excludeScheduleId) {
+        java.time.ZoneId vnZone = java.time.ZoneId.of("Asia/Ho_Chi_Minh");
+        java.time.ZoneId sysZone = java.time.ZoneId.systemDefault();
+        java.time.LocalDate todayVn = java.time.LocalDate.now(vnZone);
+        java.time.format.DateTimeFormatter vnDateFmt = java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy");
+
+        Long stationLockerId = targetDrone.getLockerId();
+        LockerUnit station = stationLockerId == null
+                ? null
+                : lockerRepository.findById(stationLockerId).orElse(null);
+        String stationName = station != null && StringUtils.hasText(station.getName())
+                ? station.getName()
+                : (stationLockerId != null ? "Trạm #" + stationLockerId : "Chưa gán trạm");
+        String stationCode = station != null ? station.getCode() : null;
+
+        List<DroneUnit> stationDrones = stationLockerId == null
+                ? List.of(targetDrone)
+                : droneUnitRepository.findByLockerIdAndActiveTrueAndDeletedAtIsNullOrderByCodeAsc(stationLockerId);
+        if (stationDrones == null || stationDrones.isEmpty()) {
+            stationDrones = List.of(targetDrone);
+        } else if (stationDrones.stream().noneMatch(d -> Objects.equals(d.getId(), targetDrone.getId()))) {
+            List<DroneUnit> combined = new ArrayList<>(stationDrones);
+            combined.add(targetDrone);
+            stationDrones = combined;
+        }
+        int totalActiveDrones = stationDrones.size();
+        int maxConcurrent = totalActiveDrones <= 1 ? 1 : totalActiveDrones - 1;
+
+        // Cửa sổ kiểm tra: từ ngày sớm hơn giữa (hôm nay, proposedStart) đến tối đa 365 ngày tiếp theo
+        java.time.LocalDate windowStart = proposedStart != null && proposedStart.isBefore(todayVn)
+                ? proposedStart
+                : todayVn;
+        java.time.LocalDate defaultHorizonEnd = windowStart.plusDays(365);
+        java.time.LocalDate windowEnd = proposedEnd != null && proposedEnd.isBefore(defaultHorizonEnd)
+                ? proposedEnd
+                : defaultHorizonEnd;
+        if (windowEnd.isBefore(windowStart)) {
+            windowEnd = windowStart;
+        }
+
+        List<Long> droneIds = stationDrones.stream().map(DroneUnit::getId).filter(Objects::nonNull).toList();
+        List<MaintenanceSchedule> stationSchedules = droneIds.isEmpty()
+                ? List.of()
+                : scheduleRepository.findByDroneUnitIdInAndActiveTrueAndDeletedAtIsNullOrderByNextDueAtAsc(droneIds);
+        if (stationSchedules == null) {
+            stationSchedules = List.of();
+        }
+
+        Map<Long, String> droneCodeById = new HashMap<>();
+        for (DroneUnit d : stationDrones) {
+            droneCodeById.put(d.getId(), StringUtils.hasText(d.getCode()) ? d.getCode() : "Drone #" + d.getId());
+        }
+
+        // Gom các ngày bảo trì dự kiến của từng Drone tại trạm (loại trừ excludeScheduleId nếu đang sửa)
+        Map<Long, java.util.TreeSet<java.time.LocalDate>> datesByDrone = new HashMap<>();
+        for (DroneUnit d : stationDrones) {
+            datesByDrone.put(d.getId(), new java.util.TreeSet<>());
+        }
+        for (MaintenanceSchedule existing : stationSchedules) {
+            if (excludeScheduleId != null && excludeScheduleId.equals(existing.getId())) {
+                continue;
+            }
+            if (existing.getDroneUnitId() == null || !datesByDrone.containsKey(existing.getDroneUnitId())) {
+                continue;
+            }
+            LocalDateTime anchorDt = existing.getNextDueAt() != null ? existing.getNextDueAt() : existing.getStartDate();
+            if (anchorDt == null) {
+                continue;
+            }
+            java.time.LocalDate anchorDay = anchorDt.atZone(sysZone).withZoneSameInstant(vnZone).toLocalDate();
+            java.time.LocalDate existingEnd = existing.getEndDate() == null
+                    ? null
+                    : existing.getEndDate().atZone(sysZone).withZoneSameInstant(vnZone).toLocalDate();
+            if (existingEnd != null && existingEnd.isBefore(windowStart)) {
+                continue;
+            }
+            int existingInterval = existing.getIntervalDays() == null ? 0 : existing.getIntervalDays();
+            List<java.time.LocalDate> occs = expandScheduleDatesVn(
+                    anchorDay, existingInterval, existingEnd, windowStart, defaultHorizonEnd);
+            datesByDrone.get(existing.getDroneUnitId()).addAll(occs);
+        }
+
+        // Bản đồ ngày -> các Drone KHÁC tại trạm có lịch bảo trì trong ngày đó
+        Map<java.time.LocalDate, java.util.LinkedHashSet<String>> otherDronesByDay = new java.util.TreeMap<>();
+        Map<java.time.LocalDate, java.util.LinkedHashSet<String>> allDronesByDay = new java.util.TreeMap<>();
+        for (DroneUnit d : stationDrones) {
+            String code = droneCodeById.get(d.getId());
+            boolean isTarget = Objects.equals(d.getId(), targetDrone.getId());
+            for (java.time.LocalDate day : datesByDrone.getOrDefault(d.getId(), new java.util.TreeSet<>())) {
+                allDronesByDay.computeIfAbsent(day, k -> new java.util.LinkedHashSet<>()).add(code);
+                if (!isTarget) {
+                    otherDronesByDay.computeIfAbsent(day, k -> new java.util.LinkedHashSet<>()).add(code);
+                }
+            }
+        }
+
+        // Kiểm tra xung đột cho lịch dự kiến của targetDrone
+        List<StationDroneAllocationResponse.ConflictDay> conflictDays = new ArrayList<>();
+        java.time.LocalDate suggestedStartDate = null;
+        if (proposedStart != null && totalActiveDrones >= 2) {
+            List<java.time.LocalDate> proposedDays = expandScheduleDatesVn(
+                    proposedStart, proposedIntervalDays, proposedEnd, windowStart, windowEnd);
+            for (java.time.LocalDate day : proposedDays) {
+                java.util.Set<String> others = otherDronesByDay.getOrDefault(day, new java.util.LinkedHashSet<>());
+                if (others.size() + 1 >= totalActiveDrones) {
+                    conflictDays.add(new StationDroneAllocationResponse.ConflictDay(day, new ArrayList<>(others)));
+                }
+            }
+            if (!conflictDays.isEmpty()) {
+                // Tìm ngày bắt đầu an toàn gần nhất (trong vòng 30 ngày kể từ proposedStart)
+                for (int offset = 1; offset <= 30; offset++) {
+                    java.time.LocalDate candidateStart = proposedStart.plusDays(offset);
+                    if (proposedEnd != null && candidateStart.isAfter(proposedEnd)) {
+                        break;
+                    }
+                    java.time.LocalDate candidateWindowEnd = proposedEnd != null
+                            ? proposedEnd
+                            : candidateStart.plusDays(365);
+                    List<java.time.LocalDate> candidateDays = expandScheduleDatesVn(
+                            candidateStart, proposedIntervalDays, proposedEnd, candidateStart, candidateWindowEnd);
+                    boolean anyConflict = false;
+                    for (java.time.LocalDate day : candidateDays) {
+                        int otherCount = otherDronesByDay.getOrDefault(day, new java.util.LinkedHashSet<>()).size();
+                        if (otherCount + 1 >= totalActiveDrones) {
+                            anyConflict = true;
+                            break;
+                        }
+                    }
+                    if (!anyConflict) {
+                        suggestedStartDate = candidateStart;
+                        break;
+                    }
+                }
+            }
+        }
+
+        boolean blocked = !conflictDays.isEmpty();
+        String warningMessage = null;
+        if (blocked) {
+            String conflictDateList = conflictDays.stream()
+                    .limit(3)
+                    .map(c -> c.date().format(vnDateFmt))
+                    .collect(java.util.stream.Collectors.joining(", "));
+            String extra = conflictDays.size() > 3 ? " (và " + (conflictDays.size() - 3) + " ngày khác)" : "";
+            String suggestion = suggestedStartDate != null
+                    ? " Gợi ý chuyển ngày bắt đầu sang " + suggestedStartDate.format(vnDateFmt) + "."
+                    : " Vui lòng chọn ngày bắt đầu hoặc chu kỳ lặp khác để luôn giữ ít nhất 1 Drone hoạt động tại trạm.";
+            warningMessage = "Không thể tạo/lưu lịch: Toàn bộ " + totalActiveDrones + "/" + totalActiveDrones
+                    + " Drone tại trạm " + stationName + " sẽ cùng bảo trì vào ngày " + conflictDateList + extra
+                    + ", làm gián đoạn hoàn toàn việc nhận đơn giao hàng bằng Drone." + suggestion;
+        } else if (totalActiveDrones <= 1) {
+            warningMessage = "Trạm " + stationName + " hiện chỉ có 1 Drone hoạt động duy nhất — ngày bảo trì sẽ tạm gián đoạn giao hàng bằng Drone tại trạm này.";
+        }
+
+        // Giới hạn tối đa 12 ngày gần nhất cho mỗi Drone và 20 ngày bận của trạm để payload gọn nhẹ trên UI
+        List<StationDroneAllocationResponse.DroneScheduleSlot> droneSlots = stationDrones.stream()
+                .map(d -> new StationDroneAllocationResponse.DroneScheduleSlot(
+                        d.getId(),
+                        droneCodeById.get(d.getId()),
+                        d.getStatus(),
+                        datesByDrone.getOrDefault(d.getId(), new java.util.TreeSet<>()).stream()
+                                .limit(12)
+                                .toList()))
+                .toList();
+
+        List<StationDroneAllocationResponse.DayAllocation> busyDays = allDronesByDay.entrySet().stream()
+                .limit(20)
+                .map(e -> {
+                    int mCount = e.getValue().size();
+                    return new StationDroneAllocationResponse.DayAllocation(
+                            e.getKey(),
+                            new ArrayList<>(e.getValue()),
+                            mCount,
+                            Math.max(0, totalActiveDrones - mCount));
+                })
+                .toList();
+
+        return new StationDroneAllocationResponse(
+                stationLockerId,
+                stationName,
+                stationCode,
+                totalActiveDrones,
+                maxConcurrent,
+                droneSlots,
+                busyDays,
+                conflictDays.stream().limit(10).toList(),
+                blocked,
+                warningMessage,
+                suggestedStartDate);
+    }
+
+    private static List<java.time.LocalDate> expandScheduleDatesVn(
+            java.time.LocalDate anchorDay,
+            int intervalDays,
+            java.time.LocalDate endDay,
+            java.time.LocalDate windowStart,
+            java.time.LocalDate windowEnd) {
+        if (anchorDay == null || windowStart == null || windowEnd == null) {
+            return List.of();
+        }
+        java.time.LocalDate limitEnd = endDay != null && endDay.isBefore(windowEnd) ? endDay : windowEnd;
+        if (limitEnd.isBefore(windowStart)) {
+            return List.of();
+        }
+        List<java.time.LocalDate> days = new ArrayList<>();
+        if (intervalDays <= 0) {
+            if (!anchorDay.isBefore(windowStart) && !anchorDay.isAfter(limitEnd)) {
+                days.add(anchorDay);
+            }
+            return days;
+        }
+        java.time.LocalDate cursor = anchorDay;
+        if (cursor.isBefore(windowStart)) {
+            long diff = java.time.temporal.ChronoUnit.DAYS.between(cursor, windowStart);
+            long steps = (diff + intervalDays - 1) / intervalDays;
+            cursor = cursor.plusDays(steps * intervalDays);
+        }
+        int guard = 0;
+        while (!cursor.isAfter(limitEnd) && guard < 400) {
+            days.add(cursor);
+            cursor = cursor.plusDays(intervalDays);
+            guard++;
+        }
+        return days;
+    }
+
     private static final java.util.Comparator<MaintenanceScheduleResponse> SCHEDULE_NEAREST_FIRST =
             java.util.Comparator
                     .comparingInt((MaintenanceScheduleResponse s) -> switch (s.lifecycleStatus() != null ? s.lifecycleStatus() : "UPCOMING") {
@@ -2731,6 +3008,14 @@ public class LockerService {
                     .locker(saved.getLockerId())
                     .change(pendingAdminReviewLog.getStatus(), outcome.status())
                     .note(reviewNote), actorUserId, "ADMIN");
+            notifyTechnicianScheduleReviewed(
+                    saved,
+                    pendingAdminReviewLog,
+                    pendingAdminReviewLog.getAdminReviewerName(),
+                    outcome.failed(),
+                    pendingAdminReviewLog.getCreatedReportId(),
+                    req != null ? req.note() : null,
+                    actorUserId);
             return toSchedule(saved);
         }
 
@@ -2858,6 +3143,15 @@ public class LockerService {
         if (!admin) {
             notifyAdminsScheduleAwaitingReview(
                     saved, techName, outcome.failed(), createdReport != null ? createdReport.getId() : null);
+        } else {
+            notifyTechnicianScheduleReviewed(
+                    saved,
+                    inspectionLog,
+                    inspectionLog.getAdminReviewerName(),
+                    outcome.failed(),
+                    createdReport != null ? createdReport.getId() : null,
+                    req != null ? req.note() : null,
+                    actorUserId);
         }
         return toSchedule(saved);
     }
@@ -3466,6 +3760,12 @@ public class LockerService {
             schedule.setEndDate(normalizedEnd);
         }
         validateIntervalWithinRange(effectiveStart, schedule.getEndDate(), schedule.getIntervalDays());
+        if (schedule.getDroneUnitId() != null) {
+            DroneUnit drone = findDroneUnit(schedule.getDroneUnitId());
+            LocalDateTime anchor = schedule.getNextDueAt() != null ? schedule.getNextDueAt() : effectiveStart;
+            int safeInterval = schedule.getIntervalDays() == null ? 0 : schedule.getIntervalDays();
+            assertStationDroneCapacity(drone, anchor, schedule.getEndDate(), safeInterval, schedule.getId());
+        }
         return toSchedule(scheduleRepository.save(schedule));
     }
 
@@ -5383,6 +5683,37 @@ public class LockerService {
         for (Long adminId : adminIds) {
             publishStaffNotification(eventType, adminId, schedule.getId(), "MAINTENANCE_SCHEDULE", title, msg);
         }
+    }
+
+    private void notifyTechnicianScheduleReviewed(
+            MaintenanceSchedule schedule,
+            MaintenanceInspectionLog log,
+            String adminName,
+            boolean failed,
+            Long reportId,
+            String adminNote,
+            Long actorAdminId) {
+        if (schedule == null || schedule.getId() == null) {
+            return;
+        }
+        Long recipientId = log != null && log.getTechnicianId() != null
+                ? log.getTechnicianId()
+                : schedule.getAssignedTechnicianId();
+        if (recipientId == null || Objects.equals(recipientId, actorAdminId)) {
+            return;
+        }
+        boolean isLocker = schedule.getLockerId() != null;
+        String eventType = isLocker ? DomainEventNames.LOCKER_SCHEDULE_DUE : DRONE_SCHEDULE_DUE;
+        String target = isLocker ? "tủ " + lockerLabel(schedule.getLockerId()) : "drone " + droneLabel(schedule.getDroneUnitId());
+        String reviewer = StringUtils.hasText(adminName) ? "Quản trị viên " + adminName : "Quản trị viên";
+        String verdict = failed
+                ? (reportId != null ? "Không đạt (mở phiếu RPT-" + reportId + ")" : "Không đạt")
+                : "Đạt";
+        String notePart = StringUtils.hasText(adminNote) ? " · Ghi chú: " + adminNote.trim() : "";
+        String title = "QTV đã ghi nhận kết quả kiểm tra";
+        String msg = reviewer + " đã ghi nhận kết quả kiểm tra định kỳ \"" + schedule.getTitle() + "\" tại "
+                + target + ": " + verdict + notePart + ".";
+        publishStaffNotification(eventType, recipientId, schedule.getId(), "MAINTENANCE_SCHEDULE", title, msg);
     }
 
     private void notifyScheduleAssignment(MaintenanceSchedule schedule) {

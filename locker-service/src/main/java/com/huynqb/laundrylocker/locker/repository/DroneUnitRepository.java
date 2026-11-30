@@ -14,6 +14,8 @@ public interface DroneUnitRepository extends JpaRepository<DroneUnit, Long> {
 
     List<DroneUnit> findAllByOrderByLockerIdAscCodeAsc();
 
+    List<DroneUnit> findByLockerIdAndActiveTrueAndDeletedAtIsNullOrderByCodeAsc(Long lockerId);
+
     /// Mã của drone đã xoá mềm (active = false) được dùng lại.
     boolean existsByCodeAndActiveTrue(String code);
 

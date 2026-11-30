@@ -439,6 +439,23 @@ public class LockerController {
                         allowedTarget, status, technicianId, lockerId, droneUnitId, search, page, size));
     }
 
+    /// Phân bổ lịch bảo trì Drone theo trạm (locker) và kiểm tra xung đột cùng ngày cho UI Admin.
+    @GetMapping({
+        "/api/admin/lockers/schedules/drone-station-allocation",
+        "/api/maintenance/schedules/drone-station-allocation"
+    })
+    public ApiResponse<StationDroneAllocationResponse> droneStationAllocation(
+            @RequestParam Long droneUnitId,
+            @RequestParam(required = false) @org.springframework.format.annotation.DateTimeFormat(iso = org.springframework.format.annotation.DateTimeFormat.ISO.DATE)
+                    java.time.LocalDate startDate,
+            @RequestParam(required = false) @org.springframework.format.annotation.DateTimeFormat(iso = org.springframework.format.annotation.DateTimeFormat.ISO.DATE)
+                    java.time.LocalDate endDate,
+            @RequestParam(required = false) Integer intervalDays,
+            @RequestParam(required = false) Long excludeScheduleId) {
+        return ApiResponse.ok(lockerService.getStationDroneAllocation(
+                droneUnitId, startDate, endDate, intervalDays, excludeScheduleId));
+    }
+
     @PostMapping("/api/maintenance/schedules")
     public ApiResponse<MaintenanceScheduleResponse> maintenanceCreateSchedule(
             @Valid @RequestBody MaintenanceScheduleRequest request,

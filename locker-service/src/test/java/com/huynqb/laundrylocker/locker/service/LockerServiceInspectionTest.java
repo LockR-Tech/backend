@@ -547,6 +547,18 @@ class LockerServiceInspectionTest {
         assertEquals(1L, awaitingPage.awaitingReviewCount());
         assertEquals(1L, awaitingPage.totalElements());
         assertEquals(SCHEDULE_ID, awaitingPage.content().get(0).id());
+
+        // Khi Admin ghi nhận kết quả kiểm tra xong ⇒ gửi thông báo lại cho KTV thực hiện
+        when(userClient.getUser(1L)).thenReturn(ApiResponse.ok(user(1L, "ADMIN")));
+        service.completeSchedule(SCHEDULE_ID, items("PASS", "PASS", "PASS"), 1L, true, "LOCKER");
+
+        ArgumentCaptor<DomainEvent> allEvents = ArgumentCaptor.forClass(DomainEvent.class);
+        verify(rabbitTemplate, times(3)).convertAndSend(
+                eq(DomainEventNames.EXCHANGE), eq(DomainEventNames.LOCKER_SCHEDULE_DUE), allEvents.capture());
+        DomainEvent techNotice = allEvents.getAllValues().get(2);
+        assertEquals(TECH, techNotice.payload().get("userId"));
+        assertEquals("QTV đã ghi nhận kết quả kiểm tra", techNotice.payload().get("title"));
+        assertTrue(techNotice.payload().get("message").toString().contains("Đạt"));
     }
 
     @Test
@@ -940,6 +952,122 @@ class LockerServiceInspectionTest {
         assertEquals(1L, droneFiltered.deviceCounts().get(502L));
         assertEquals(1L, droneFiltered.technicianTotalCount());
         assertEquals(1L, droneFiltered.technicianCounts().get(TECH));
+    }
+
+    @Test
+    void createDroneScheduleBlockedWhenAllStationDronesMaintainSameDayAndSuggestsSafeDate() {
+        java.time.ZoneId vnZone = java.time.ZoneId.of("Asia/Ho_Chi_Minh");
+        java.time.ZoneId sysZone = java.time.ZoneId.systemDefault();
+        java.time.LocalDate todayVn = java.time.LocalDate.now(vnZone);
+        java.time.LocalDate day2 = todayVn.plusDays(2);
+        java.time.LocalDate day3 = todayVn.plusDays(3);
+        java.time.LocalDate day30 = todayVn.plusDays(30);
+
+        DroneUnit drn1 = new DroneUnit();
+        drn1.setId(501L);
+        drn1.setCode("DRN-01");
+        drn1.setLockerId(LOCKER_ID);
+        drn1.setStatus("IDLE");
+        drn1.setActive(true);
+
+        DroneUnit drn2 = new DroneUnit();
+        drn2.setId(502L);
+        drn2.setCode("DRN-02");
+        drn2.setLockerId(LOCKER_ID);
+        drn2.setStatus("IDLE");
+        drn2.setActive(true);
+
+        MaintenanceSchedule existingDrn1 = new MaintenanceSchedule();
+        existingDrn1.setId(601L);
+        existingDrn1.setDroneUnitId(501L);
+        existingDrn1.setTitle("Bảo trì DRN-01");
+        existingDrn1.setIntervalDays(7);
+        existingDrn1.setStartDate(day2.atTime(9, 0).atZone(vnZone).withZoneSameInstant(sysZone).toLocalDateTime());
+        existingDrn1.setNextDueAt(day2.atTime(9, 0).atZone(vnZone).withZoneSameInstant(sysZone).toLocalDateTime());
+        existingDrn1.setEndDate(day30.atTime(23, 59).atZone(vnZone).withZoneSameInstant(sysZone).toLocalDateTime());
+        existingDrn1.setActive(true);
+
+        when(droneUnitRepository.findById(502L)).thenReturn(Optional.of(drn2));
+        when(droneUnitRepository.findByLockerIdAndActiveTrueAndDeletedAtIsNullOrderByCodeAsc(LOCKER_ID))
+                .thenReturn(List.of(drn1, drn2));
+        when(scheduleRepository.findByDroneUnitIdInAndActiveTrueAndDeletedAtIsNullOrderByNextDueAtAsc(any()))
+                .thenReturn(List.of(existingDrn1));
+        when(userClient.getUser(TECH)).thenReturn(ApiResponse.ok(user(TECH, "DRONE_TECHNICIAN")));
+
+        // 1. Trùng trực tiếp ngày bắt đầu (day2) ⇒ bị chặn và gợi ý sang day3
+        var alloc = service.getStationDroneAllocation(502L, day2, day30, 7, null);
+        assertTrue(alloc.blocked());
+        assertEquals(2, alloc.totalActiveDrones());
+        assertEquals(1, alloc.maxConcurrentMaintenance());
+        assertFalse(alloc.conflictDays().isEmpty());
+        assertEquals(day2, alloc.conflictDays().get(0).date());
+        assertEquals(day3, alloc.suggestedStartDate());
+
+        LocalDateTime day2Dt = day2.atTime(0, 0).atZone(vnZone).withZoneSameInstant(sysZone).toLocalDateTime();
+        LocalDateTime day3Dt = day3.atTime(0, 0).atZone(vnZone).withZoneSameInstant(sysZone).toLocalDateTime();
+        LocalDateTime day30Dt = day30.atTime(23, 59).atZone(vnZone).withZoneSameInstant(sysZone).toLocalDateTime();
+
+        BusinessException directConflict = assertThrows(
+                BusinessException.class,
+                () -> service.createSchedule(new com.huynqb.laundrylocker.locker.dto.MaintenanceScheduleRequest(
+                        null, 502L, "Bảo trì DRN-02", 7, TECH, "NORMAL",
+                        null, "Cánh quạt", day2Dt, null, null, false, day30Dt)));
+        assertEquals("STATION_ALL_DRONES_MAINTENANCE_CONFLICT", directConflict.getCode());
+
+        // 2. Ngày bắt đầu lệch (day3) nhưng chu kỳ 6 ngày sẽ đụng ngày day2 + 7 = day9 ⇒ vẫn phát hiện và chặn
+        BusinessException cycleConflict = assertThrows(
+                BusinessException.class,
+                () -> service.createSchedule(new com.huynqb.laundrylocker.locker.dto.MaintenanceScheduleRequest(
+                        null, 502L, "Bảo trì DRN-02", 6, TECH, "NORMAL",
+                        null, "Cánh quạt", day3Dt, null, null, false, day30Dt)));
+        assertEquals("STATION_ALL_DRONES_MAINTENANCE_CONFLICT", cycleConflict.getCode());
+
+        // 3. Lệch ngày (day3) cùng chu kỳ 7 ngày ⇒ không bao giờ trùng, cho phép tạo
+        var safeAlloc = service.getStationDroneAllocation(502L, day3, day30, 7, null);
+        assertFalse(safeAlloc.blocked());
+        assertDoesNotThrow(() -> service.createSchedule(new com.huynqb.laundrylocker.locker.dto.MaintenanceScheduleRequest(
+                null, 502L, "Bảo trì DRN-02", 7, TECH, "NORMAL",
+                null, "Cánh quạt", day3Dt, null, null, false, day30Dt)));
+    }
+
+    @Test
+    void stationWithThreeDronesAllowsTwoConcurrentButBlocksAllThreeSameDay() {
+        java.time.ZoneId vnZone = java.time.ZoneId.of("Asia/Ho_Chi_Minh");
+        java.time.ZoneId sysZone = java.time.ZoneId.systemDefault();
+        java.time.LocalDate todayVn = java.time.LocalDate.now(vnZone);
+        java.time.LocalDate day5 = todayVn.plusDays(5);
+        java.time.LocalDate day6 = todayVn.plusDays(6);
+        java.time.LocalDate day25 = todayVn.plusDays(25);
+
+        DroneUnit d1 = new DroneUnit(); d1.setId(511L); d1.setCode("DRN-A"); d1.setLockerId(LOCKER_ID); d1.setActive(true);
+        DroneUnit d2 = new DroneUnit(); d2.setId(512L); d2.setCode("DRN-B"); d2.setLockerId(LOCKER_ID); d2.setActive(true);
+        DroneUnit d3 = new DroneUnit(); d3.setId(513L); d3.setCode("DRN-C"); d3.setLockerId(LOCKER_ID); d3.setActive(true);
+
+        MaintenanceSchedule s1 = new MaintenanceSchedule();
+        s1.setId(611L); s1.setDroneUnitId(511L); s1.setIntervalDays(10); s1.setActive(true);
+        s1.setNextDueAt(day5.atTime(8, 0).atZone(vnZone).withZoneSameInstant(sysZone).toLocalDateTime());
+        s1.setEndDate(day25.atTime(23, 59).atZone(vnZone).withZoneSameInstant(sysZone).toLocalDateTime());
+
+        MaintenanceSchedule s2 = new MaintenanceSchedule();
+        s2.setId(612L); s2.setDroneUnitId(512L); s2.setIntervalDays(10); s2.setActive(true);
+        s2.setNextDueAt(day5.atTime(8, 0).atZone(vnZone).withZoneSameInstant(sysZone).toLocalDateTime());
+        s2.setEndDate(day25.atTime(23, 59).atZone(vnZone).withZoneSameInstant(sysZone).toLocalDateTime());
+
+        when(droneUnitRepository.findById(513L)).thenReturn(Optional.of(d3));
+        when(droneUnitRepository.findByLockerIdAndActiveTrueAndDeletedAtIsNullOrderByCodeAsc(LOCKER_ID))
+                .thenReturn(List.of(d1, d2, d3));
+        when(scheduleRepository.findByDroneUnitIdInAndActiveTrueAndDeletedAtIsNullOrderByNextDueAtAsc(any()))
+                .thenReturn(List.of(s1, s2));
+
+        // 2/3 đã bảo trì vào day5 ⇒ thêm DRN-C vào day5 (3/3) bị chặn
+        var blockedAlloc = service.getStationDroneAllocation(513L, day5, day25, 10, null);
+        assertTrue(blockedAlloc.blocked());
+        assertEquals(2, blockedAlloc.maxConcurrentMaintenance());
+        assertEquals(day6, blockedAlloc.suggestedStartDate());
+
+        // Chuyển DRN-C sang day6 ⇒ luôn còn ít nhất 1 drone tại trạm → hợp lệ
+        var okAlloc = service.getStationDroneAllocation(513L, day6, day25, 10, null);
+        assertFalse(okAlloc.blocked());
     }
 
     private MaintenanceInspectionLog savedLog() {

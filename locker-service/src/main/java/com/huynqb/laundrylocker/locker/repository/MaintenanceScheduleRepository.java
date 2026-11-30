@@ -30,6 +30,10 @@ public interface MaintenanceScheduleRepository extends JpaRepository<Maintenance
     List<MaintenanceSchedule> findByDroneUnitIdAndActiveTrueAndIntervalDaysAndLastDoneAtIsNull(
             Long droneUnitId, Integer intervalDays);
 
+    /// Các lịch bảo trì đang hiệu lực (chưa xoá mềm) của danh sách Drone thuộc cùng 1 trạm.
+    List<MaintenanceSchedule> findByDroneUnitIdInAndActiveTrueAndDeletedAtIsNullOrderByNextDueAtAsc(
+            java.util.Collection<Long> droneUnitIds);
+
     /// Lịch sắp/đã tới hạn mà kỳ hiện tại chưa được nhắc.
     List<MaintenanceSchedule> findByActiveTrueAndLastDueNotifiedAtIsNullAndNextDueAtBefore(LocalDateTime cutoff);
 
