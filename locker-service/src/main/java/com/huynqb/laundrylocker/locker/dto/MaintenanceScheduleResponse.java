@@ -46,7 +46,9 @@ public record MaintenanceScheduleResponse(
         // Trạng thái hiện tại của pendingReportId (OPEN / IN_PROGRESS / RESOLVED / REJECTED)
         String pendingReportStatus,
         // Ngày bắt đầu hiệu lực của kế hoạch
-        LocalDateTime startDate) {
+        LocalDateTime startDate,
+        // true khi KTV đang xem đã từng kiểm tra lịch này nhưng hiện lịch đã được phân công cho KTV khác
+        Boolean reassignedToOther) {
 
     public MaintenanceScheduleResponse(
             Long id,
@@ -64,7 +66,7 @@ public record MaintenanceScheduleResponse(
         this(id, lockerId, lockerName, lockerCode, droneUnitId, droneCode, title, intervalDays,
                 lastDoneAt, nextDueAt, active, due, null, null, "NORMAL", null, null, null, null, null, null,
                 List.of(), null, null, null, null, null, Boolean.TRUE.equals(active) ? (Boolean.TRUE.equals(due) ? "ONGOING" : "UPCOMING") : "ENDED",
-                false, null, false, null, nextDueAt);
+                false, null, false, null, nextDueAt, false);
     }
 
     public MaintenanceScheduleResponse(
@@ -91,7 +93,7 @@ public record MaintenanceScheduleResponse(
                 lastDoneAt, nextDueAt, active, due, assignedTechnicianId, assignedTechnicianName,
                 priority, description, checklist, storeId, address, null, null, List.of(), null, null, null, null,
                 null, Boolean.TRUE.equals(active) ? (Boolean.TRUE.equals(due) ? "ONGOING" : "UPCOMING") : "ENDED",
-                false, null, false, null, nextDueAt);
+                false, null, false, null, nextDueAt, false);
     }
 }
 

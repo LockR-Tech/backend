@@ -482,9 +482,10 @@ public class LockerController {
     @GetMapping("/api/maintenance/schedules/{id}/logs")
     public ApiResponse<List<MaintenanceInspectionLogResponse>> scheduleInspectionLogs(
             @PathVariable Long id,
+            @RequestHeader(value = "X-User-Id", required = false) Long userId,
             @RequestHeader(value = "X-User-Roles", required = false) String roles) {
         lockerService.requireScheduleTarget(id, scheduleTargetForRoles(null, roles));
-        return ApiResponse.ok(lockerService.listInspectionLogs(id, null, null));
+        return ApiResponse.ok(lockerService.listScheduleInspectionLogsForViewer(id, userId, UserRoles.isAdmin(roles)));
     }
 
     private String scheduleTargetForRoles(String requestedTarget, String rolesHeader) {

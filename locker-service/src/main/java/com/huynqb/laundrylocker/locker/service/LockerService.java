@@ -2499,13 +2499,28 @@ public class LockerService {
             Long technicianId, String target, String status, Long lockerId, Long droneUnitId) {
         Map<Long, String> technicianNames = new HashMap<>();
         String normalizedStatus = StringUtils.hasText(status) ? status.trim().toUpperCase(Locale.ROOT) : "ALL";
+        // Khi KTV xem lịch của mình (technicianId != null), vẫn giữ lại các lịch người đó đã từng kiểm tra
+        // dù sau này Admin đã phân công sang KTV khác (chỉ hiện lịch sử của chính KTV cũ, không lộ lịch sử của KTV mới).
+        Map<Long, MaintenanceInspectionLog> latestOwnLogBySchedule = new HashMap<>();
+        if (technicianId != null) {
+            for (MaintenanceInspectionLog log : inspectionLogRepository.findByTechnicianIdOrderByCreatedAtDesc(technicianId)) {
+                if (log.getScheduleId() != null) {
+                    latestOwnLogBySchedule.putIfAbsent(log.getScheduleId(), log);
+                }
+            }
+        }
         return scheduleRepository.findByDeletedAtIsNullOrderByNextDueAtAsc().stream()
-                .filter(s -> technicianId == null || technicianId.equals(s.getAssignedTechnicianId()))
+                .filter(s -> technicianId == null
+                        || technicianId.equals(s.getAssignedTechnicianId())
+                        || latestOwnLogBySchedule.containsKey(s.getId()))
                 .filter(s -> !"LOCKER".equalsIgnoreCase(target) || s.getLockerId() != null)
                 .filter(s -> !"DRONE".equalsIgnoreCase(target) || s.getDroneUnitId() != null)
                 .filter(s -> lockerId == null || lockerId.equals(s.getLockerId()))
                 .filter(s -> droneUnitId == null || droneUnitId.equals(s.getDroneUnitId()))
-                .map(s -> toSchedule(s, technicianNames))
+                .map(s -> {
+                    boolean reassignedAway = technicianId != null && !technicianId.equals(s.getAssignedTechnicianId());
+                    return toSchedule(s, technicianNames, reassignedAway ? latestOwnLogBySchedule.get(s.getId()) : null);
+                })
                 .filter(dto -> matchesScheduleStatusFilter(dto, normalizedStatus))
                 .sorted(SCHEDULE_NEAREST_FIRST)
                 .toList();
@@ -3535,6 +3550,26 @@ public class LockerService {
         return schedule.getLockerId() != null ? LOCKER_TECHNICIAN : DRONE_TECHNICIAN;
     }
 
+    /// Lấy nhật ký kiểm tra định kỳ theo quyền của người xem:
+    /// - Admin & KTV hiện đang phụ trách lịch: xem đầy đủ toàn bộ lịch sử kiểm tra của lịch.
+    /// - KTV cũ (đã bị đổi phân công sang KTV khác): chỉ xem các lần kiểm tra do chính mình thực hiện,
+    ///   không được xem lịch sử kiểm tra do KTV mới làm.
+    @Transactional(readOnly = true)
+    public List<MaintenanceInspectionLogResponse> listScheduleInspectionLogsForViewer(
+            Long scheduleId, Long viewerUserId, boolean isAdmin) {
+        MaintenanceSchedule schedule = scheduleRepository
+                .findById(scheduleId)
+                .orElseThrow(() -> new NotFoundException("MaintenanceSchedule", scheduleId));
+        List<MaintenanceInspectionLog> logs =
+                inspectionLogRepository.findByScheduleIdOrderByCreatedAtDesc(scheduleId);
+        if (!isAdmin && viewerUserId != null && !viewerUserId.equals(schedule.getAssignedTechnicianId())) {
+            logs = logs.stream()
+                    .filter(log -> viewerUserId.equals(log.getTechnicianId()))
+                    .toList();
+        }
+        return logs.stream().map(this::toInspectionLogResponse).toList();
+    }
+
     /// Lấy danh sách lịch sử kiểm tra định kỳ
     @Transactional(readOnly = true)
     public List<MaintenanceInspectionLogResponse> listInspectionLogs(
@@ -3768,7 +3803,7 @@ public class LockerService {
         return toSchedule(scheduleRepository.save(schedule));
     }
 
-    /// Xóa mềm (active=false) để giữ lịch sử.
+    /// Xóa mềm (active=false, deletedAt=now) để giữ lịch sử; cho phép xoá cả lịch đã kết thúc (ENDED).
     @Transactional
     public void deleteSchedule(Long id, Long actorUserId, String reason) {
         String why = DeleteReason.require(reason);
@@ -3776,8 +3811,8 @@ public class LockerService {
                 scheduleRepository
                         .findById(id)
                         .orElseThrow(() -> new NotFoundException("MaintenanceSchedule", id));
-        if (!Boolean.TRUE.equals(schedule.getActive())) {
-            throw new BusinessException("SCHEDULE_INACTIVE", "Lịch kiểm tra đã ngưng", HttpStatus.CONFLICT);
+        if (schedule.getDeletedAt() != null) {
+            throw new BusinessException("SCHEDULE_INACTIVE", "Lịch kiểm tra đã bị xoá trước đó", HttpStatus.CONFLICT);
         }
         assertNotInspectionInProgress(schedule);
         schedule.setActive(false);
@@ -3838,10 +3873,22 @@ public class LockerService {
     }
 
     private MaintenanceScheduleResponse toSchedule(MaintenanceSchedule s) {
-        return toSchedule(s, new HashMap<>());
+        return toSchedule(s, new HashMap<>(), null);
     }
 
     private MaintenanceScheduleResponse toSchedule(MaintenanceSchedule s, Map<Long, String> technicianNames) {
+        return toSchedule(s, technicianNames, null);
+    }
+
+    /**
+     * Chuyển entity sang DTO. Khi {@code formerTechLastLog != null}, đây là góc nhìn lịch sử của KTV cũ
+     * sau khi Admin đã đổi phân công sang KTV khác: chỉ phản ánh kết quả kiểm tra gần nhất của chính KTV cũ
+     * (không làm lộ thông tin kiểm tra mới/phiếu sự cố mới của KTV hiện tại).
+     */
+    private MaintenanceScheduleResponse toSchedule(
+            MaintenanceSchedule s,
+            Map<Long, String> technicianNames,
+            MaintenanceInspectionLog formerTechLastLog) {
         LockerUnit locker =
                 s.getLockerId() == null ? null : lockerRepository.findById(s.getLockerId()).orElse(null);
         DroneUnit drone =
@@ -3871,16 +3918,24 @@ public class LockerService {
                 ? null
                 : s.getEndDate().atZone(java.time.ZoneId.systemDefault()).withZoneSameInstant(vnZone).toLocalDate();
 
-        MaintenanceInspectionLog latestLog = s.getId() == null
+        boolean reassignedToOther = formerTechLastLog != null;
+        MaintenanceInspectionLog latestLog = reassignedToOther
+                ? formerTechLastLog
+                : (s.getId() == null
+                        ? null
+                        : inspectionLogRepository.findFirstByScheduleIdOrderByCreatedAtDesc(s.getId()).orElse(null));
+        Long effectivePendingReportId = reassignedToOther
+                ? formerTechLastLog.getCreatedReportId()
+                : s.getPendingReportId();
+        String pendingReportStatus = effectivePendingReportId == null
                 ? null
-                : inspectionLogRepository.findFirstByScheduleIdOrderByCreatedAtDesc(s.getId()).orElse(null);
-        String pendingReportStatus = s.getPendingReportId() == null
-                ? null
-                : reportRepository.findById(s.getPendingReportId())
+                : reportRepository.findById(effectivePendingReportId)
                         .map(LockerReport::getStatus)
                         .orElse(null);
         boolean hasOpenPendingReport = pendingReportStatus != null && OPEN_REPORT_STATUSES.contains(pendingReportStatus);
-        boolean awaitingAdminReview = isAwaitingAdminReview(s, latestLog, now, hasOpenPendingReport);
+        boolean awaitingAdminReview = reassignedToOther
+                ? (formerTechLastLog.getAdminReviewedAt() == null)
+                : isAwaitingAdminReview(s, latestLog, now, hasOpenPendingReport);
 
         // Trạng thái vòng đời lịch hoàn toàn dựa trên [startDate, endDate] so với ngày hôm nay:
         // - ENDED (Đã kết thúc): lịch đã ngưng hoặc đã qua ngày kết thúc (không lặp thêm lần nào nữa).
@@ -3892,17 +3947,23 @@ public class LockerService {
         boolean notStartedYet = !ended && startDayVn != null && todayVn.isBefore(startDayVn);
         String lifecycleStatus = ended ? "ENDED" : (notStartedYet ? "UPCOMING" : "ONGOING");
 
-        boolean due =
-                !ended
-                        && !notStartedYet
-                        && Boolean.TRUE.equals(s.getActive())
-                        && s.getNextDueAt() != null
-                        && !now.isBefore(s.getNextDueAt())
-                        && (s.getEndDate() == null || !s.getNextDueAt().isAfter(s.getEndDate()));
-        boolean inspectionInProgress = awaitingAdminReview || hasOpenPendingReport;
+        boolean due = !reassignedToOther
+                && !ended
+                && !notStartedYet
+                && Boolean.TRUE.equals(s.getActive())
+                && s.getNextDueAt() != null
+                && !now.isBefore(s.getNextDueAt())
+                && (s.getEndDate() == null || !s.getNextDueAt().isAfter(s.getEndDate()));
+        boolean inspectionInProgress = !reassignedToOther && (awaitingAdminReview || hasOpenPendingReport);
         String techName = s.getAssignedTechnicianId() == null
                 ? null
                 : technicianNames.computeIfAbsent(s.getAssignedTechnicianId(), this::resolveUserName);
+        LocalDateTime effectiveLastDoneAt = reassignedToOther
+                ? formerTechLastLog.getCreatedAt()
+                : s.getLastDoneAt();
+        String effectiveLastResult = reassignedToOther
+                ? formerTechLastLog.getStatus()
+                : s.getLastResult();
         return new MaintenanceScheduleResponse(
                 s.getId(),
                 locker == null ? s.getLockerId() : locker.getId(),
@@ -3912,7 +3973,7 @@ public class LockerService {
                 drone == null ? null : drone.getCode(),
                 s.getTitle(),
                 s.getIntervalDays(),
-                s.getLastDoneAt(),
+                effectiveLastDoneAt,
                 s.getNextDueAt(),
                 s.getActive(),
                 due,
@@ -3926,8 +3987,8 @@ public class LockerService {
                 s.getLocationNote(),
                 s.getScheduledTimeSlot(),
                 checklistItems(s.getChecklist()),
-                s.getLastResult(),
-                s.getPendingReportId(),
+                effectiveLastResult,
+                effectivePendingReportId,
                 s.getCreatedAt(),
                 s.getUpdatedAt(),
                 s.getEndDate(),
@@ -3936,7 +3997,8 @@ public class LockerService {
                 latestLog == null ? null : latestLog.getId(),
                 inspectionInProgress,
                 pendingReportStatus,
-                effectiveStart);
+                effectiveStart,
+                reassignedToOther);
     }
 
     // ---- Drone fleet (thiết bị bay vật lý, khác ô tủ cellType=DRONE) ----
