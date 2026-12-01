@@ -234,8 +234,13 @@ class ReportAttachmentServiceTest {
 
     @Test
     void capturedAtAcceptsLocalAndOffsetIsoFormats() {
-        assertEquals(LocalDateTime.of(2026, 9, 15, 8, 10), ReportAttachmentService.parseCapturedAt("2026-09-15T08:10:00"));
-        assertNotNull(ReportAttachmentService.parseCapturedAt("2026-09-15T01:10:00.123Z"));
+        // Lưu theo UTC như createdAt: chuỗi trần là giờ VN của app ⇒ trừ 7 tiếng
+        assertEquals(LocalDateTime.of(2026, 9, 15, 1, 10), ReportAttachmentService.parseCapturedAt("2026-09-15T08:10:00"));
+        assertEquals(LocalDateTime.of(2026, 9, 15, 1, 10, 0, 123_000_000),
+                ReportAttachmentService.parseCapturedAt("2026-09-15T01:10:00.123Z"));
+        assertEquals(LocalDateTime.of(2026, 9, 15, 1, 10), ReportAttachmentService.parseCapturedAt("2026-09-15T08:10:00+07:00"));
+        // Ảnh nghiệm thu RPT-73: chụp 12:57:41 giờ VN, tải lên 05:57:46 UTC ⇒ phải lưu 05:57:41
+        assertEquals(LocalDateTime.of(2026, 11, 29, 5, 57, 41), ReportAttachmentService.parseCapturedAt("2026-11-29T12:57:41"));
         assertNull(ReportAttachmentService.parseCapturedAt(" "));
         assertThrows(BusinessException.class, () -> ReportAttachmentService.parseCapturedAt("15/09/2026"));
     }
