@@ -4,6 +4,7 @@ import com.huynqb.laundrylocker.common.dto.ApiResponse;
 import com.huynqb.laundrylocker.common.dto.PageResponse;
 import com.huynqb.laundrylocker.order.model.DroneLockerCommLog;
 import com.huynqb.laundrylocker.order.repository.DroneLockerCommLogRepository;
+import com.huynqb.laundrylocker.order.service.DroneCommLogGroupService;
 import com.huynqb.laundrylocker.order.service.DroneLockerCommunicationService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -18,6 +19,7 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.List;
+import java.util.Map;
 
 @Slf4j
 @RestController
@@ -27,6 +29,7 @@ public class DroneLockerCommLogController {
 
     private final DroneLockerCommLogRepository commLogRepository;
     private final DroneLockerCommunicationService commService;
+    private final DroneCommLogGroupService groupService;
 
     @GetMapping
     public ApiResponse<PageResponse<DroneLockerCommLog>> searchLogs(
@@ -66,6 +69,50 @@ public class DroneLockerCommLogController {
         );
 
         return ApiResponse.ok(response);
+    }
+
+    /// Nhật ký gom theo mục đích: mỗi đơn / lượt thử nắp / lượt thử servo một nhóm, phân trang theo nhóm.
+    @GetMapping("/groups")
+    public ApiResponse<PageResponse<DroneCommLogGroupService.Group>> groups(
+            @RequestParam DroneCommLogGroupService.Category category,
+            @RequestParam(required = false) String order,
+            @RequestParam(required = false) String droneId,
+            @RequestParam(required = false) Long lockerId,
+            @RequestParam(required = false) String eventType,
+            @RequestParam(required = false) String processingStatus,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "20") int size
+    ) {
+        return ApiResponse.ok(groupService.groups(category,
+                new DroneCommLogGroupService.Filter(order, droneId, lockerId, eventType, processingStatus),
+                page, size));
+    }
+
+    /// Số nhóm của từng mục đích theo cùng bộ lọc (nhãn tab).
+    @GetMapping("/groups/counts")
+    public ApiResponse<Map<DroneCommLogGroupService.Category, Long>> groupCounts(
+            @RequestParam(required = false) String order,
+            @RequestParam(required = false) String droneId,
+            @RequestParam(required = false) Long lockerId,
+            @RequestParam(required = false) String eventType,
+            @RequestParam(required = false) String processingStatus
+    ) {
+        return ApiResponse.ok(groupService.counts(
+                new DroneCommLogGroupService.Filter(order, droneId, lockerId, eventType, processingStatus)));
+    }
+
+    /// Thông điệp của một nhóm, mới nhất trước.
+    @GetMapping("/groups/logs")
+    public ApiResponse<List<DroneLockerCommLog>> groupLogs(
+            @RequestParam String key,
+            @RequestParam(required = false) String order,
+            @RequestParam(required = false) String droneId,
+            @RequestParam(required = false) Long lockerId,
+            @RequestParam(required = false) String eventType,
+            @RequestParam(required = false) String processingStatus
+    ) {
+        return ApiResponse.ok(groupService.logs(key,
+                new DroneCommLogGroupService.Filter(order, droneId, lockerId, eventType, processingStatus)));
     }
 
     @GetMapping("/sessions/{sessionId}")

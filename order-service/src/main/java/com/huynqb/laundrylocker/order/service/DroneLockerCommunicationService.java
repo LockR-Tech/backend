@@ -651,6 +651,9 @@ public class DroneLockerCommunicationService {
             publishCommand("NO_TARGET", null, null, null, droneId, null, null, "NO_TARGET", why, Map.of());
             return;
         }
+        if (active != null) {
+            inLog.setSessionId(active.getSessionId());
+        }
         inLog.setCompartmentId(target.boxId());
         inLog.setMarkerId(target.markerId());
         finish(inLog, "SUCCESS", null, "Chế độ thử nắp: gửi mục tiêu " + target.label() + ", mã ArUco #" + target.markerId());
