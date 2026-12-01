@@ -28,6 +28,7 @@ import org.springframework.util.StringUtils;
 import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
+import java.time.ZoneOffset;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -403,19 +404,25 @@ public class ReportAttachmentService {
         return new BusinessException("ATTACHMENT_LIMIT_EXCEEDED", message);
     }
 
-    /// Client mobile gửi giờ địa phương không múi giờ, trình duyệt gửi `…Z` — nhận cả hai.
+    /// Giờ người dùng nhập/chụp khi chuỗi không kèm múi giờ (app mobile bản cũ gửi giờ máy VN).
+    static final ZoneId CLIENT_LOCAL_ZONE = ZoneId.of("Asia/Ho_Chi_Minh");
+
+    /// `capturedAt` lưu theo UTC như `createdAt` (web/mobile đều đọc chuỗi trần là UTC).
+    /// Chuỗi kèm `Z`/offset ⇒ đổi về UTC; chuỗi trần là giờ máy VN của app mobile ⇒ trừ +07:00.
+    /// Trước đây chuỗi trần được lưu nguyên nên ảnh hiện trễ 7 tiếng.
     static LocalDateTime parseCapturedAt(String value) {
         if (!StringUtils.hasText(value)) {
             return null;
         }
         String trimmed = value.trim();
         try {
-            return LocalDateTime.parse(trimmed);
+            return LocalDateTime.parse(trimmed).atZone(CLIENT_LOCAL_ZONE)
+                    .withZoneSameInstant(ZoneOffset.UTC).toLocalDateTime();
         } catch (DateTimeParseException ignored) {
             // thử dạng có múi giờ bên dưới
         }
         try {
-            return OffsetDateTime.parse(trimmed).atZoneSameInstant(ZoneId.systemDefault()).toLocalDateTime();
+            return OffsetDateTime.parse(trimmed).atZoneSameInstant(ZoneOffset.UTC).toLocalDateTime();
         } catch (DateTimeParseException ex) {
             throw new BusinessException("CAPTURED_AT_INVALID", "capturedAt must be an ISO-8601 date-time");
         }
