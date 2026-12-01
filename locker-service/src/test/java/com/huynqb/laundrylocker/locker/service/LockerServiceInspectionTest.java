@@ -1209,6 +1209,70 @@ class LockerServiceInspectionTest {
                         () -> service.deleteSchedule(602L, 1L, "Xoá lại")).getCode());
     }
 
+    @Test
+    void failedInspectionBlocksAdminReviewUntilReportResolvedThenFlipsOverallResultToPassedWithReason() {
+        // 1. KTV kiểm tra KHÔNG ĐẠT -> mở phiếu RPT-200
+        service.completeSchedule(SCHEDULE_ID, items("PASS", "FAIL", "PASS"), TECH, false);
+        MaintenanceInspectionLog ktvLog = savedLog();
+        assertEquals("FAILED", ktvLog.getStatus());
+        assertEquals(200L, ktvLog.getCreatedReportId());
+        assertEquals(200L, schedule.getPendingReportId());
+        assertEquals("FAILED", schedule.getLastResult());
+
+        ArgumentCaptor<LockerReport> reportCap = ArgumentCaptor.forClass(LockerReport.class);
+        verify(reportRepository, atLeastOnce()).save(reportCap.capture());
+        LockerReport openedReport = reportCap.getValue();
+        openedReport.setStatus("IN_PROGRESS");
+        openedReport.setAssignedToUserId(TECH);
+        when(reportRepository.findById(200L)).thenReturn(Optional.of(openedReport));
+        when(inspectionLogRepository.findFirstByScheduleIdOrderByCreatedAtDesc(SCHEDULE_ID))
+                .thenReturn(Optional.of(ktvLog));
+        when(scheduleRepository.findByDeletedAtIsNullOrderByNextDueAtAsc()).thenReturn(List.of(schedule));
+
+        // 2. Khi phiếu RPT-200 còn mở: awaitingAdminReview phải là FALSE và Admin KHÔNG được ghi nhận
+        var beforeResolveList = service.listSchedules(null, "LOCKER", "ALL", null, null);
+        assertFalse(Boolean.TRUE.equals(beforeResolveList.get(0).awaitingAdminReview()));
+        assertEquals("SCHEDULE_PENDING_REPORT",
+                assertThrows(BusinessException.class,
+                        () -> service.completeSchedule(SCHEDULE_ID, items("PASS", "PASS", "PASS"), 1L, true))
+                        .getCode());
+
+        // 3. KTV xử lý xong phiếu RPT-200 kèm lý do -> kết quả chung đổi về Đạt (PASSED) + lưu lý do + mở khoá cho Admin ghi nhận
+        when(scheduleRepository.findByPendingReportId(200L)).thenReturn(List.of(schedule));
+        when(inspectionLogRepository.findByCreatedReportId(200L)).thenReturn(List.of(ktvLog));
+        when(repairLogRepository.save(any())).thenAnswer(inv -> {
+            com.huynqb.laundrylocker.locker.model.RepairLog rl = inv.getArgument(0);
+            rl.setId(500L);
+            return rl;
+        });
+        when(userClient.getUser(TECH)).thenReturn(ApiResponse.ok(user(TECH, "LOCKER_TECHNICIAN")));
+
+        service.resolveReportAndClearFault(
+                200L,
+                TECH,
+                new com.huynqb.laundrylocker.locker.dto.ResolveReportRequest(
+                        "[NGHIỆM THU THÀNH CÔNG] Đã thay cảm biến cửa mới và test đóng mở ổn định", null),
+                false);
+
+        assertNull(schedule.getPendingReportId());
+        assertEquals("PASSED", schedule.getLastResult());
+        assertEquals("PASSED", ktvLog.getStatus());
+        assertNotNull(ktvLog.getRemediatedAt());
+        assertNotNull(ktvLog.getRemediationReason());
+        assertTrue(ktvLog.getRemediationReason().contains("RPT-200"));
+        assertTrue(ktvLog.getRemediationReason().contains("Đã thay cảm biến cửa mới"));
+
+        var afterResolveList = service.listSchedules(null, "LOCKER", "ALL", null, null);
+        assertTrue(Boolean.TRUE.equals(afterResolveList.get(0).awaitingAdminReview()));
+
+        // 4. Admin ghi nhận kết quả cuối cùng thành công
+        when(userClient.getUser(1L)).thenReturn(ApiResponse.ok(user(1L, "ADMIN")));
+        var finalReview = service.completeSchedule(SCHEDULE_ID, items("PASS", "PASS", "PASS"), 1L, true);
+        assertFalse(Boolean.TRUE.equals(finalReview.awaitingAdminReview()));
+        assertEquals("PASSED", ktvLog.getAdminStatus());
+        assertNotNull(ktvLog.getAdminReviewedAt());
+    }
+
     private MaintenanceInspectionLog savedLog() {
         ArgumentCaptor<MaintenanceInspectionLog> log = ArgumentCaptor.forClass(MaintenanceInspectionLog.class);
         verify(inspectionLogRepository, atLeastOnce()).save(log.capture());

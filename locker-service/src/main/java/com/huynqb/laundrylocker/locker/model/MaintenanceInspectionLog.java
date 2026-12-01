@@ -48,6 +48,12 @@ public class MaintenanceInspectionLog {
     @Column(name = "created_report_id")
     private Long createdReportId;
 
+    @Column(name = "remediation_reason", length = 2000)
+    private String remediationReason;
+
+    @Column(name = "remediated_at")
+    private LocalDateTime remediatedAt;
+
     @Column(name = "admin_reviewer_id")
     private Long adminReviewerId;
 

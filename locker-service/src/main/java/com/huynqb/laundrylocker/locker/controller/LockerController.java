@@ -388,9 +388,13 @@ public class LockerController {
                 lockerService.releaseReport(id, userId, body == null ? null : body.reason(), UserRoles.isAdmin(roles)));
     }
 
-    @GetMapping("/api/locker-technician/reports/{id}/logs")
-    public ApiResponse<List<RepairLogResponse>> maintenanceReportLogs(@PathVariable Long id) {
-        lockerService.assertKioskReport(id);
+    @GetMapping({"/api/locker-technician/reports/{id}/logs", "/api/admin/lockers/reports/{id}/logs"})
+    public ApiResponse<List<RepairLogResponse>> maintenanceReportLogs(
+            @PathVariable Long id,
+            @RequestHeader(value = "X-User-Roles", required = false) String roles) {
+        if (!UserRoles.isAdmin(roles)) {
+            lockerService.assertKioskReport(id);
+        }
         return ApiResponse.ok(lockerService.repairLogs(id));
     }
 

@@ -2109,7 +2109,7 @@ public class LockerService {
         report.setResolvedByUserId(userId);
         report.setResolvedAt(java.time.LocalDateTime.now());
         LockerReport saved = reportRepository.save(report);
-        restoreAssetsAfterClose(saved);
+        restoreAssetsAfterClose(saved, request != null ? request.note() : null);
         audit(reportEntry("REPORT_RESOLVED", saved)
                 .change(previousStatus, "RESOLVED")
                 .note(request != null && StringUtils.hasText(request.note()) ? request.note().trim() : saved.getTitle()),
@@ -2165,16 +2165,43 @@ public class LockerService {
 
     /// Đóng phiếu ⇒ trả tài sản về hoạt động nếu không còn phiếu mở nào khác giữ nó: ô về trạng
     /// thái trước khi hỏng, bãi đáp về OK, tủ do phiếu chặn về ACTIVE, lịch kiểm tra đang chờ
-    /// phiếu này thì dời hạn.
+    /// phiếu này thì dời hạn; nếu phiếu được xử lý xong (RESOLVED) thì chuyển kết quả chung của biên bản
+    /// & lịch từ Không đạt về Đạt kèm lý do khắc phục và gửi thông báo để Admin ghi nhận kết quả cuối cùng.
     private void restoreAssetsAfterClose(LockerReport report) {
+        restoreAssetsAfterClose(report, null);
+    }
+
+    private void restoreAssetsAfterClose(LockerReport report, String resolutionNote) {
+        boolean resolved = "RESOLVED".equalsIgnoreCase(report.getStatus());
+        LocalDateTime now = LocalDateTime.now();
+        String cleanNote = resolutionNote == null
+                ? ""
+                : resolutionNote.replaceFirst("^\\[[^\\]]+\\]\\s*", "").trim();
+        String remediationReason = StringUtils.hasText(cleanNote)
+                ? "Đã xử lý xong phiếu sự cố RPT-" + report.getId() + ": " + cleanNote
+                : "Đã xử lý xong phiếu sự cố RPT-" + report.getId() + " — kết quả kiểm tra được chuyển về Đạt.";
+
+        if (resolved) {
+            List<MaintenanceInspectionLog> linkedLogs = inspectionLogRepository.findByCreatedReportId(report.getId());
+            for (MaintenanceInspectionLog inspLog : linkedLogs) {
+                inspLog.setStatus("PASSED");
+                inspLog.setRemediationReason(remediationReason);
+                inspLog.setRemediatedAt(now);
+                inspectionLogRepository.save(inspLog);
+            }
+        }
+
         // Giải phóng lịch bảo trì đang chờ phiếu này trước khi đồng bộ trạng thái drone/tủ
         // (lịch 1 lần chuyển active=false để drone quay về IDLE đúng).
         for (MaintenanceSchedule schedule : scheduleRepository.findByPendingReportId(report.getId())) {
             schedule.setPendingReportId(null);
+            if (resolved) {
+                schedule.setLastResult("PASSED");
+            }
             if (isOneTimeSchedule(schedule)) {
                 schedule.setActive(false);
             } else {
-                LocalDateTime nextDue = LocalDateTime.now().plusDays(schedule.getIntervalDays());
+                LocalDateTime nextDue = now.plusDays(schedule.getIntervalDays());
                 if (schedule.getEndDate() != null && nextDue.isAfter(schedule.getEndDate())) {
                     schedule.setActive(false);
                 } else {
@@ -2182,7 +2209,13 @@ public class LockerService {
                     schedule.setLastDueNotifiedAt(null);
                 }
             }
-            scheduleRepository.save(schedule);
+            MaintenanceSchedule savedSchedule = scheduleRepository.save(schedule);
+            if (resolved) {
+                String resolverName = report.getResolvedByUserId() != null
+                        ? resolveUserName(report.getResolvedByUserId())
+                        : null;
+                notifyAdminsScheduleAwaitingReviewAfterReport(savedSchedule, resolverName, report.getId(), cleanNote);
+            }
         }
         if (report.getDroneUnitId() != null
                 && !reportRepository.existsByDroneUnitIdAndStatusInAndIdNot(
@@ -3153,10 +3186,14 @@ public class LockerService {
         if (saved.getDroneUnitId() != null && !outcome.failed()) {
             synchronizeDroneOperationalStatus(saved.getDroneUnitId(), techId);
         }
-        // KTV vừa hoàn thành kiểm tra (Đạt hoặc Không đạt, đang chờ quản trị viên ghi nhận) ⇒ thông báo Admin
+        // KTV vừa hoàn thành kiểm tra:
+        // - Nếu Đạt (không phát sinh phiếu sự cố đang mở) ⇒ thông báo ngay để Admin ghi nhận.
+        // - Nếu Không đạt và đã mở phiếu sự cố ⇒ chưa thông báo ghi nhận; phải chờ KTV xử lý xong phiếu sự cố trước.
         if (!admin) {
-            notifyAdminsScheduleAwaitingReview(
-                    saved, techName, outcome.failed(), createdReport != null ? createdReport.getId() : null);
+            if (!opensReport || createdReport == null) {
+                notifyAdminsScheduleAwaitingReview(
+                        saved, techName, outcome.failed(), null);
+            }
         } else {
             notifyTechnicianScheduleReviewed(
                     saved,
@@ -3650,7 +3687,9 @@ public class LockerService {
                 log.getAdminNote(),
                 adminPhotos,
                 log.getAdminChecklistResults(),
-                log.getAdminReviewedAt());
+                log.getAdminReviewedAt(),
+                log.getRemediationReason(),
+                log.getRemediatedAt());
     }
 
     private static List<String> splitPhotoUrls(String raw) {
@@ -3676,7 +3715,8 @@ public class LockerService {
 
     /// Biên bản gần nhất chỉ được tính là "đang chờ QTV nghiệm thu" khi:
     /// 1) adminReviewedAt == null, VÀ
-    /// 2) không phải biên bản cũ của kỳ trước trong khi kỳ mới đã tới/quá hạn mà KTV chưa làm.
+    /// 2) không có phiếu sự cố nào đang mở từ lần kiểm tra không đạt (phải xử lý xong phiếu trước rồi Admin mới ghi nhận), VÀ
+    /// 3) không phải biên bản cũ của kỳ trước trong khi kỳ mới đã tới/quá hạn mà KTV chưa làm.
     private static boolean isAwaitingAdminReview(
             MaintenanceSchedule schedule,
             MaintenanceInspectionLog latestLog,
@@ -3686,7 +3726,7 @@ public class LockerService {
             return false;
         }
         if (hasOpenPendingReport) {
-            return true;
+            return false;
         }
         if (Boolean.TRUE.equals(schedule.getActive())
                 && schedule.getNextDueAt() != null
@@ -5741,6 +5781,29 @@ public class LockerService {
         String title = "KTV đã kiểm tra · Cần QTV ghi nhận";
         String msg = who + " đã hoàn thành kiểm tra định kỳ \"" + schedule.getTitle() + "\" tại " + target
                 + " (Kết quả KTV: " + verdict + "). Vui lòng kiểm tra và ghi nhận kết quả.";
+        for (Long adminId : adminIds) {
+            publishStaffNotification(eventType, adminId, schedule.getId(), "MAINTENANCE_SCHEDULE", title, msg);
+        }
+    }
+
+    private void notifyAdminsScheduleAwaitingReviewAfterReport(
+            MaintenanceSchedule schedule, String technicianName, Long reportId, String resolutionNote) {
+        if (schedule == null || schedule.getId() == null) {
+            return;
+        }
+        List<Long> adminIds = technicianIds("ADMIN");
+        if (adminIds.isEmpty()) {
+            return;
+        }
+        boolean isLocker = schedule.getLockerId() != null;
+        String eventType = isLocker ? DomainEventNames.LOCKER_SCHEDULE_DUE : DRONE_SCHEDULE_DUE;
+        String target = isLocker ? "tủ " + lockerLabel(schedule.getLockerId()) : "drone " + droneLabel(schedule.getDroneUnitId());
+        String who = StringUtils.hasText(technicianName) ? "KTV " + technicianName : "Kỹ thuật viên";
+        String reasonPart = StringUtils.hasText(resolutionNote) ? " (Lý do: " + resolutionNote.trim() + ")" : "";
+        String title = "KTV đã xử lý phiếu sự cố · Cần QTV ghi nhận";
+        String msg = who + " đã hoàn tất xử lý phiếu sự cố RPT-" + reportId
+                + " cho lịch kiểm tra định kỳ \"" + schedule.getTitle() + "\" tại " + target
+                + reasonPart + ". Kết quả chung đã chuyển về Đạt — vui lòng kiểm tra và ghi nhận kết quả cuối cùng.";
         for (Long adminId : adminIds) {
             publishStaffNotification(eventType, adminId, schedule.getId(), "MAINTENANCE_SCHEDULE", title, msg);
         }
