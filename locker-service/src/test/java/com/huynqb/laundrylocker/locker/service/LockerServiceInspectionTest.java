@@ -1105,6 +1105,174 @@ class LockerServiceInspectionTest {
                 null, "Cánh quạt", day2Dt, null, null, false, day20Dt)));
     }
 
+    @Test
+    void reassignedFormerTechnicianSeesOnlyOwnHistoryWhileNewTechnicianSeesAll() {
+        Long oldTech = TECH;
+        Long newTech = OTHER_TECH;
+        Long unrelatedTech = 999L;
+
+        MaintenanceSchedule reassignedSchedule = new MaintenanceSchedule();
+        reassignedSchedule.setId(601L);
+        reassignedSchedule.setLockerId(LOCKER_ID);
+        reassignedSchedule.setTitle("Kiểm tra tủ định kỳ");
+        reassignedSchedule.setIntervalDays(14);
+        reassignedSchedule.setStartDate(LocalDateTime.now().minusDays(20));
+        reassignedSchedule.setNextDueAt(LocalDateTime.now().minusDays(1));
+        reassignedSchedule.setEndDate(LocalDateTime.now().plusDays(30));
+        reassignedSchedule.setActive(true);
+        // Admin đã chuyển phân công sang newTech và newTech đã hoàn tất một lần kiểm tra mới (FAILED)
+        reassignedSchedule.setAssignedTechnicianId(newTech);
+        LocalDateTime oldDoneAt = LocalDateTime.now().minusDays(15);
+        LocalDateTime newDoneAt = LocalDateTime.now().minusDays(1);
+        reassignedSchedule.setLastDoneAt(newDoneAt);
+        reassignedSchedule.setLastResult("FAILED");
+        reassignedSchedule.setPendingReportId(888L);
+
+        MaintenanceInspectionLog oldLog = new MaintenanceInspectionLog();
+        oldLog.setId(7001L);
+        oldLog.setScheduleId(601L);
+        oldLog.setLockerId(LOCKER_ID);
+        oldLog.setTechnicianId(oldTech);
+        oldLog.setStatus("PASSED");
+        oldLog.setCreatedAt(oldDoneAt);
+        oldLog.setAdminReviewedAt(oldDoneAt.plusHours(2));
+
+        MaintenanceInspectionLog newLog = new MaintenanceInspectionLog();
+        newLog.setId(7002L);
+        newLog.setScheduleId(601L);
+        newLog.setLockerId(LOCKER_ID);
+        newLog.setTechnicianId(newTech);
+        newLog.setStatus("FAILED");
+        newLog.setCreatedReportId(888L);
+        newLog.setCreatedAt(newDoneAt);
+
+        when(scheduleRepository.findByDeletedAtIsNullOrderByNextDueAtAsc()).thenReturn(List.of(reassignedSchedule));
+        when(scheduleRepository.findById(601L)).thenReturn(Optional.of(reassignedSchedule));
+        when(inspectionLogRepository.findByTechnicianIdOrderByCreatedAtDesc(oldTech)).thenReturn(List.of(oldLog));
+        when(inspectionLogRepository.findByTechnicianIdOrderByCreatedAtDesc(newTech)).thenReturn(List.of(newLog));
+        when(inspectionLogRepository.findByTechnicianIdOrderByCreatedAtDesc(unrelatedTech)).thenReturn(List.of());
+        when(inspectionLogRepository.findByScheduleIdOrderByCreatedAtDesc(601L)).thenReturn(List.of(newLog, oldLog));
+        when(inspectionLogRepository.findFirstByScheduleIdOrderByCreatedAtDesc(601L)).thenReturn(Optional.of(newLog));
+        when(userClient.getUser(newTech)).thenReturn(ApiResponse.ok(user(newTech, "LOCKER_TECHNICIAN")));
+
+        // 1. KTV cũ vẫn thấy lịch trong danh sách, gắn cờ reassignedToOther=true, KHÔNG lộ kết quả/phiếu mới của KTV mới
+        var oldTechList = service.listSchedules(oldTech, "LOCKER", "ALL", null, null);
+        assertEquals(1, oldTechList.size());
+        var oldView = oldTechList.get(0);
+        assertTrue(Boolean.TRUE.equals(oldView.reassignedToOther()));
+        assertFalse(Boolean.TRUE.equals(oldView.due()));
+        assertEquals(newTech, oldView.assignedTechnicianId());
+        assertEquals("PASSED", oldView.lastResult());
+        assertEquals(oldDoneAt, oldView.lastDoneAt());
+        assertNull(oldView.pendingReportId());
+
+        // 2. Nhật ký kiểm tra cho KTV cũ CHỈ chứa biên bản của KTV cũ
+        var oldViewerLogs = service.listScheduleInspectionLogsForViewer(601L, oldTech, false);
+        assertEquals(1, oldViewerLogs.size());
+        assertEquals(7001L, oldViewerLogs.get(0).id());
+
+        // 3. KTV mới đang phụ trách vẫn xem được đầy đủ toàn bộ lịch sử (cả của KTV cũ lẫn mới)
+        var newViewerLogs = service.listScheduleInspectionLogsForViewer(601L, newTech, false);
+        assertEquals(2, newViewerLogs.size());
+        var newTechList = service.listSchedules(newTech, "LOCKER", "ALL", null, null);
+        assertEquals(1, newTechList.size());
+        assertFalse(Boolean.TRUE.equals(newTechList.get(0).reassignedToOther()));
+
+        // 4. KTV không liên quan không thấy lịch này
+        assertTrue(service.listSchedules(unrelatedTech, "LOCKER", "ALL", null, null).isEmpty());
+    }
+
+    @Test
+    void adminCanSoftDeleteEndedScheduleAndCannotDeleteTwice() {
+        MaintenanceSchedule endedSchedule = new MaintenanceSchedule();
+        endedSchedule.setId(602L);
+        endedSchedule.setLockerId(LOCKER_ID);
+        endedSchedule.setTitle("Lịch cũ đã kết thúc");
+        endedSchedule.setIntervalDays(0);
+        endedSchedule.setActive(false); // Đã kết thúc tự nhiên nhưng chưa bị xoá mềm
+        endedSchedule.setDeletedAt(null);
+        endedSchedule.setNextDueAt(LocalDateTime.now().minusDays(10));
+        endedSchedule.setEndDate(LocalDateTime.now().minusDays(5));
+
+        when(scheduleRepository.findById(602L)).thenReturn(Optional.of(endedSchedule));
+        when(inspectionLogRepository.findFirstByScheduleIdOrderByCreatedAtDesc(602L)).thenReturn(Optional.empty());
+
+        // Xoá lịch đã kết thúc thành công
+        assertDoesNotThrow(() -> service.deleteSchedule(602L, 1L, "Dọn dẹp lịch đã kết thúc"));
+        assertNotNull(endedSchedule.getDeletedAt());
+        assertEquals(1L, endedSchedule.getDeletedBy());
+        assertEquals("Dọn dẹp lịch đã kết thúc", endedSchedule.getDeletedReason());
+
+        // Xoá lại lần 2 bị chặn
+        assertEquals("SCHEDULE_INACTIVE",
+                assertThrows(BusinessException.class,
+                        () -> service.deleteSchedule(602L, 1L, "Xoá lại")).getCode());
+    }
+
+    @Test
+    void failedInspectionBlocksAdminReviewUntilReportResolvedThenFlipsOverallResultToPassedWithReason() {
+        // 1. KTV kiểm tra KHÔNG ĐẠT -> mở phiếu RPT-200
+        service.completeSchedule(SCHEDULE_ID, items("PASS", "FAIL", "PASS"), TECH, false);
+        MaintenanceInspectionLog ktvLog = savedLog();
+        assertEquals("FAILED", ktvLog.getStatus());
+        assertEquals(200L, ktvLog.getCreatedReportId());
+        assertEquals(200L, schedule.getPendingReportId());
+        assertEquals("FAILED", schedule.getLastResult());
+
+        ArgumentCaptor<LockerReport> reportCap = ArgumentCaptor.forClass(LockerReport.class);
+        verify(reportRepository, atLeastOnce()).save(reportCap.capture());
+        LockerReport openedReport = reportCap.getValue();
+        openedReport.setStatus("IN_PROGRESS");
+        openedReport.setAssignedToUserId(TECH);
+        when(reportRepository.findById(200L)).thenReturn(Optional.of(openedReport));
+        when(inspectionLogRepository.findFirstByScheduleIdOrderByCreatedAtDesc(SCHEDULE_ID))
+                .thenReturn(Optional.of(ktvLog));
+        when(scheduleRepository.findByDeletedAtIsNullOrderByNextDueAtAsc()).thenReturn(List.of(schedule));
+
+        // 2. Khi phiếu RPT-200 còn mở: awaitingAdminReview phải là FALSE và Admin KHÔNG được ghi nhận
+        var beforeResolveList = service.listSchedules(null, "LOCKER", "ALL", null, null);
+        assertFalse(Boolean.TRUE.equals(beforeResolveList.get(0).awaitingAdminReview()));
+        assertEquals("SCHEDULE_PENDING_REPORT",
+                assertThrows(BusinessException.class,
+                        () -> service.completeSchedule(SCHEDULE_ID, items("PASS", "PASS", "PASS"), 1L, true))
+                        .getCode());
+
+        // 3. KTV xử lý xong phiếu RPT-200 kèm lý do -> kết quả chung đổi về Đạt (PASSED) + lưu lý do + mở khoá cho Admin ghi nhận
+        when(scheduleRepository.findByPendingReportId(200L)).thenReturn(List.of(schedule));
+        when(inspectionLogRepository.findByCreatedReportId(200L)).thenReturn(List.of(ktvLog));
+        when(repairLogRepository.save(any())).thenAnswer(inv -> {
+            com.huynqb.laundrylocker.locker.model.RepairLog rl = inv.getArgument(0);
+            rl.setId(500L);
+            return rl;
+        });
+        when(userClient.getUser(TECH)).thenReturn(ApiResponse.ok(user(TECH, "LOCKER_TECHNICIAN")));
+
+        service.resolveReportAndClearFault(
+                200L,
+                TECH,
+                new com.huynqb.laundrylocker.locker.dto.ResolveReportRequest(
+                        "[NGHIỆM THU THÀNH CÔNG] Đã thay cảm biến cửa mới và test đóng mở ổn định", null),
+                false);
+
+        assertNull(schedule.getPendingReportId());
+        assertEquals("PASSED", schedule.getLastResult());
+        assertEquals("PASSED", ktvLog.getStatus());
+        assertNotNull(ktvLog.getRemediatedAt());
+        assertNotNull(ktvLog.getRemediationReason());
+        assertTrue(ktvLog.getRemediationReason().contains("RPT-200"));
+        assertTrue(ktvLog.getRemediationReason().contains("Đã thay cảm biến cửa mới"));
+
+        var afterResolveList = service.listSchedules(null, "LOCKER", "ALL", null, null);
+        assertTrue(Boolean.TRUE.equals(afterResolveList.get(0).awaitingAdminReview()));
+
+        // 4. Admin ghi nhận kết quả cuối cùng thành công
+        when(userClient.getUser(1L)).thenReturn(ApiResponse.ok(user(1L, "ADMIN")));
+        var finalReview = service.completeSchedule(SCHEDULE_ID, items("PASS", "PASS", "PASS"), 1L, true);
+        assertFalse(Boolean.TRUE.equals(finalReview.awaitingAdminReview()));
+        assertEquals("PASSED", ktvLog.getAdminStatus());
+        assertNotNull(ktvLog.getAdminReviewedAt());
+    }
+
     private MaintenanceInspectionLog savedLog() {
         ArgumentCaptor<MaintenanceInspectionLog> log = ArgumentCaptor.forClass(MaintenanceInspectionLog.class);
         verify(inspectionLogRepository, atLeastOnce()).save(log.capture());

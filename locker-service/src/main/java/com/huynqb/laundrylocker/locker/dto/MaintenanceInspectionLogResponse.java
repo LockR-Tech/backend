@@ -26,7 +26,9 @@ public record MaintenanceInspectionLogResponse(
         String adminNote,
         List<String> adminPhotoUrls,
         String adminChecklistResults,
-        LocalDateTime adminReviewedAt) {
+        LocalDateTime adminReviewedAt,
+        String remediationReason,
+        LocalDateTime remediatedAt) {
 
     public MaintenanceInspectionLogResponse(
             Long id,
@@ -46,6 +48,6 @@ public record MaintenanceInspectionLogResponse(
             LocalDateTime createdAt) {
         this(id, scheduleId, lockerId, lockerName, lockerCode, droneUnitId, droneCode,
                 technicianId, technicianName, status, note, photoUrls, checklistResults, createdReportId, createdAt,
-                null, null, null, null, null, List.of(), null, null);
+                null, null, null, null, null, List.of(), null, null, null, null);
     }
 }

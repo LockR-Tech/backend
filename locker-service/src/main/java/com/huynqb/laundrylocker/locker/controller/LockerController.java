@@ -388,9 +388,13 @@ public class LockerController {
                 lockerService.releaseReport(id, userId, body == null ? null : body.reason(), UserRoles.isAdmin(roles)));
     }
 
-    @GetMapping("/api/locker-technician/reports/{id}/logs")
-    public ApiResponse<List<RepairLogResponse>> maintenanceReportLogs(@PathVariable Long id) {
-        lockerService.assertKioskReport(id);
+    @GetMapping({"/api/locker-technician/reports/{id}/logs", "/api/admin/lockers/reports/{id}/logs"})
+    public ApiResponse<List<RepairLogResponse>> maintenanceReportLogs(
+            @PathVariable Long id,
+            @RequestHeader(value = "X-User-Roles", required = false) String roles) {
+        if (!UserRoles.isAdmin(roles)) {
+            lockerService.assertKioskReport(id);
+        }
         return ApiResponse.ok(lockerService.repairLogs(id));
     }
 
@@ -482,9 +486,10 @@ public class LockerController {
     @GetMapping("/api/maintenance/schedules/{id}/logs")
     public ApiResponse<List<MaintenanceInspectionLogResponse>> scheduleInspectionLogs(
             @PathVariable Long id,
+            @RequestHeader(value = "X-User-Id", required = false) Long userId,
             @RequestHeader(value = "X-User-Roles", required = false) String roles) {
         lockerService.requireScheduleTarget(id, scheduleTargetForRoles(null, roles));
-        return ApiResponse.ok(lockerService.listInspectionLogs(id, null, null));
+        return ApiResponse.ok(lockerService.listScheduleInspectionLogsForViewer(id, userId, UserRoles.isAdmin(roles)));
     }
 
     private String scheduleTargetForRoles(String requestedTarget, String rolesHeader) {
