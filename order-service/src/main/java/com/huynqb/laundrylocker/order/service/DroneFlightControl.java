@@ -265,10 +265,15 @@ public class DroneFlightControl {
         return blocks.search(blankToNull(cause), blankToNull(action), lockerId, blankToNull(orderCode), from, to, bounded);
     }
 
+    /// Mốc bắt đầu của `hours` giờ gần nhất (1 giờ tới 90 ngày) — dùng chung cho số đếm và danh sách.
+    public static LocalDateTime sinceHoursAgo(int hours) {
+        return LocalDateTime.now().minusHours(Math.max(1, Math.min(hours, 24 * 90)));
+    }
+
     /// Số lần chặn theo nguyên nhân trong `hours` giờ qua.
     @Transactional(readOnly = true)
     public Map<String, Long> blockCounts(int hours) {
-        LocalDateTime since = LocalDateTime.now().minusHours(Math.max(1, Math.min(hours, 24 * 90)));
+        LocalDateTime since = sinceHoursAgo(hours);
         Map<String, Long> counts = new java.util.LinkedHashMap<>();
         for (String cause : List.of(DroneFlightBlock.WEATHER_UNSAFE, DroneFlightBlock.WEATHER_UNAVAILABLE,
                 DroneFlightBlock.FLIGHTS_SUSPENDED, DroneFlightBlock.STATION_SUSPENDED)) {
@@ -284,7 +289,7 @@ public class DroneFlightControl {
     /// chặn chỉ tính một lần cho mỗi trạm.
     @Transactional(readOnly = true)
     public Map<Long, Long> blockCountsByStation(int hours) {
-        LocalDateTime since = LocalDateTime.now().minusHours(Math.max(1, Math.min(hours, 24 * 90)));
+        LocalDateTime since = sinceHoursAgo(hours);
         Map<Long, Long> counts = new java.util.TreeMap<>();
         for (Object[] row : blocks.stationsSince(since)) {
             java.util.Set<Long> stations = new java.util.HashSet<>();
