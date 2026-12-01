@@ -13,8 +13,10 @@ import com.huynqb.laundrylocker.order.service.DashboardInsightService;
 import com.huynqb.laundrylocker.order.service.DashboardInsightService.HourBucket;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.web.bind.annotation.*;
 
+import java.time.LocalDate;
 import java.util.List;
 
 /// Đánh giá dịch vụ (trang /admin/feedback) và số liệu dashboard phụ. Gateway chỉ cho ADMIN vào
@@ -26,7 +28,8 @@ public class AdminFeedbackController {
     private final AdminFeedbackService feedbackService;
     private final DashboardInsightService insightService;
 
-    /// `isResolved`: true = đã xử lý, false = chờ xử lý, bỏ trống = tất cả.
+    /// `isResolved`: true = đã xử lý, false = chờ xử lý, bỏ trống = tất cả. `from`/`to`: ngày Việt Nam (yyyy-MM-dd),
+    /// gồm cả hai đầu. `orderType`: loại đơn được đánh giá (SEND, RENTAL, DRONE_DELIVERY…).
     @GetMapping("/api/admin/feedback")
     public ApiResponse<PageResponse<FeedbackResponse>> list(
             @RequestParam(defaultValue = "0") int page,
@@ -34,8 +37,12 @@ public class AdminFeedbackController {
             @RequestParam(required = false) Integer minRating,
             @RequestParam(required = false) Integer maxRating,
             @RequestParam(required = false) Boolean isResolved,
-            @RequestParam(required = false) Long userId) {
-        return ApiResponse.ok(feedbackService.search(page, size, minRating, maxRating, isResolved, userId));
+            @RequestParam(required = false) Long userId,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
+            @RequestParam(required = false) String orderType) {
+        return ApiResponse.ok(feedbackService.search(
+                page, size, minRating, maxRating, isResolved, userId, from, to, orderType));
     }
 
     @GetMapping("/api/admin/feedback/{id}")

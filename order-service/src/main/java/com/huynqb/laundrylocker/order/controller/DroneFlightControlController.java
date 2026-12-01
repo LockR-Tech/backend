@@ -77,7 +77,8 @@ public class DroneFlightControlController {
         return ApiResponse.ok(flightControl.suspensionLogs(lockerId, limit));
     }
 
-    /// `from`/`to` là ngày (yyyy-MM-dd), `to` tính trọn ngày.
+    /// `from`/`to` là ngày (yyyy-MM-dd), `to` tính trọn ngày. `hours`: chỉ lấy trong `hours` giờ gần nhất — cùng mốc
+    /// với `/blocks/summary`, để bấm con số ra đúng danh sách.
     @GetMapping("/blocks")
     public ApiResponse<PageResponse<DroneFlightBlock>> blocks(
             @RequestParam(required = false) String cause,
@@ -86,11 +87,12 @@ public class DroneFlightControlController {
             @RequestParam(required = false) String orderCode,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
+            @RequestParam(required = false) Integer hours,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size) {
         Page<DroneFlightBlock> result = flightControl.searchBlocks(
                 cause, action, lockerId, orderCode,
-                from == null ? null : from.atStartOfDay(),
+                hours != null ? DroneFlightControl.sinceHoursAgo(hours) : from == null ? null : from.atStartOfDay(),
                 to == null ? null : to.plusDays(1).atStartOfDay(),
                 PageRequest.of(page, size, Sort.by(Sort.Direction.DESC, "createdAt", "id")));
         return ApiResponse.ok(new PageResponse<>(

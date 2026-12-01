@@ -28,6 +28,7 @@ import org.springframework.test.util.ReflectionTestUtils;
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
@@ -91,7 +92,7 @@ class AdminFeedbackJpaTest {
 
     @Test
     void listFiltersByStarsAndStatusNewestFirstWithCustomerAndOrder() {
-        PageResponse<FeedbackResponse> all = service.search(0, 2, null, null, null, null);
+        PageResponse<FeedbackResponse> all = service.search(0, 2, null, null, null, null, null, null, null);
         assertEquals(3, all.totalElements());
         assertEquals(2, all.totalPages());
         assertEquals(List.of(5, 2), all.content().stream().map(FeedbackResponse::rating).toList());
@@ -101,17 +102,41 @@ class AdminFeedbackJpaTest {
         assertEquals("SEND · ORD-1", first.orderDescription());
         assertFalse(first.resolved());
 
-        assertEquals(List.of(2), service.search(0, 20, null, 3, null, null).content().stream()
+        assertEquals(List.of(2), service.search(0, 20, null, 3, null, null, null, null, null).content().stream()
                 .map(FeedbackResponse::rating).toList());
-        assertEquals(2, service.search(0, 20, 4, null, false, null).totalElements());
+        assertEquals(2, service.search(0, 20, 4, null, false, null, null, null, null).totalElements());
     }
 
     @Test
     void listFiltersByCustomerForTheUserDetailPage() {
-        assertEquals(List.of(5, 2), service.search(0, 20, null, null, null, 44L).content().stream()
+        assertEquals(List.of(5, 2), service.search(0, 20, null, null, null, 44L, null, null, null).content().stream()
                 .map(FeedbackResponse::rating).toList());
-        assertEquals(1, service.search(0, 20, null, null, null, 45L).totalElements());
-        assertEquals(0, service.search(0, 20, null, null, null, 46L).totalElements());
+        assertEquals(1, service.search(0, 20, null, null, null, 45L, null, null, null).totalElements());
+        assertEquals(0, service.search(0, 20, null, null, null, 46L, null, null, null).totalElements());
+    }
+
+    @Test
+    void listFiltersByBusinessDayToMatchTheAnalyticsNumbers() {
+        LocalDate today = LocalDate.of(2026, 10, 10);
+        FeedbackAnalyticsResponse analytics = service.analytics("day");
+
+        assertEquals(analytics.feedbackToday(), countBetween(today, today));
+        assertEquals(analytics.feedbackThisWeek(), countBetween(LocalDate.of(2026, 10, 5), today));
+        assertEquals(analytics.feedbackThisMonth(), countBetween(LocalDate.of(2026, 10, 1), today));
+        assertEquals(0, countBetween(today.plusDays(1), null));
+        assertEquals(3, countBetween(null, today));
+    }
+
+    @Test
+    void listFiltersByOrderType() {
+        assertEquals(List.of(2), service.search(0, 20, null, null, null, null, null, null, "rental").content().stream()
+                .map(FeedbackResponse::rating).toList());
+        assertEquals(0, service.search(0, 20, null, null, null, null, null, null, "STORAGE").totalElements());
+        assertEquals(3, service.search(0, 20, null, null, null, null, null, null, " ").totalElements());
+    }
+
+    private long countBetween(LocalDate from, LocalDate to) {
+        return service.search(0, 20, null, null, null, null, from, to, null).totalElements();
     }
 
     @Test
@@ -123,7 +148,7 @@ class AdminFeedbackJpaTest {
         FeedbackDetailResponse detail = service.detail(id);
         assertEquals("Quản trị", detail.resolvedBy());
         assertEquals(LocalDateTime.of(2026, 10, 10, 5, 0), detail.resolvedAt());
-        assertEquals(1, service.search(0, 20, null, null, true, null).totalElements());
+        assertEquals(1, service.search(0, 20, null, null, true, null, null, null, null).totalElements());
 
         assertFalse(service.updateStatus(id, "PENDING", 99L).resolved());
         assertNull(service.detail(id).resolvedAt());

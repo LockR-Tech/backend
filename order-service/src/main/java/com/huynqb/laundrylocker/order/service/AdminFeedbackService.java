@@ -17,6 +17,8 @@ import com.huynqb.laundrylocker.order.model.OrderRating;
 import com.huynqb.laundrylocker.order.repository.LockerOrderRepository;
 import com.huynqb.laundrylocker.order.repository.OrderRatingRepository;
 import jakarta.persistence.criteria.Predicate;
+import jakarta.persistence.criteria.Root;
+import jakarta.persistence.criteria.Subquery;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Page;
@@ -64,7 +66,8 @@ public class AdminFeedbackService {
 
     @Transactional(readOnly = true)
     public PageResponse<FeedbackResponse> search(
-            int page, int size, Integer minRating, Integer maxRating, Boolean resolved, Long userId) {
+            int page, int size, Integer minRating, Integer maxRating, Boolean resolved, Long userId,
+            LocalDate from, LocalDate to, String orderType) {
         int safeSize = Math.min(Math.max(size, 1), MAX_PAGE_SIZE);
         Specification<OrderRating> spec = (root, query, cb) -> {
             List<Predicate> where = new ArrayList<>();
@@ -79,6 +82,20 @@ public class AdminFeedbackService {
             }
             if (userId != null) {
                 where.add(cb.equal(root.get("userId"), userId));
+            }
+            // Cùng mốc ngày Việt Nam với số liệu ở tab thống kê, để bấm số ra đúng danh sách.
+            if (from != null) {
+                where.add(cb.greaterThanOrEqualTo(root.get("createdAt"), time.startOfDay(from)));
+            }
+            if (to != null) {
+                where.add(cb.lessThan(root.get("createdAt"), time.startOfDay(to.plusDays(1))));
+            }
+            if (orderType != null && !orderType.isBlank()) {
+                Subquery<Long> ofType = query.subquery(Long.class);
+                Root<LockerOrder> order = ofType.from(LockerOrder.class);
+                ofType.select(order.get("id"))
+                        .where(cb.equal(order.get("type"), orderType.trim().toUpperCase(Locale.ROOT)));
+                where.add(root.get("orderId").in(ofType));
             }
             return cb.and(where.toArray(Predicate[]::new));
         };
