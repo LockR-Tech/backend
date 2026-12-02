@@ -1,5 +1,6 @@
 package com.huynqb.laundrylocker.order.service;
 
+import com.huynqb.laundrylocker.common.dto.PageResponse;
 import com.huynqb.laundrylocker.common.dto.UserSummary;
 import com.huynqb.laundrylocker.common.exception.BusinessException;
 import com.huynqb.laundrylocker.common.exception.NotFoundException;
@@ -34,10 +35,15 @@ import org.springframework.util.StringUtils;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 
 /** Read-model duy nhất cho màn theo dõi của khách, điều phối viên và admin. */
 @Service
@@ -133,6 +139,45 @@ public class DroneDeliveryQueryService {
                         || (row.mission() != null && droneUnitId.equals(row.mission().getDroneUnitId())))
                 .toList();
         return buildAll(rows);
+    }
+
+    static final int MAX_HISTORY_PAGE_SIZE = 50;
+
+    /**
+     * Đơn đã kết thúc (hoàn tất / huỷ / quá hạn) mà KTV từng phụ trách — cùng điều kiện với chi tiết đơn của KTV
+     * (nhiệm vụ bay họ nhận, hoặc việc lấy hàng tận nhà họ nhận khi đơn chưa có nhiệm vụ bay). Mới cập nhật trước,
+     * phân trang (F3-G19).
+     */
+    @Transactional(readOnly = true)
+    public PageResponse<DroneDeliveryOrderResponse> finishedForTechnician(Long userId, int page, int size) {
+        int safeSize = Math.max(1, Math.min(size, MAX_HISTORY_PAGE_SIZE));
+        int safePage = Math.max(0, page);
+        Set<Long> orderIds = new LinkedHashSet<>();
+        if (userId != null) {
+            missionRepository.findByAssignedByUserId(userId).forEach(m -> orderIds.add(m.getOrderId()));
+            pickupRepository.findByTechnicianId(userId).forEach(p -> orderIds.add(p.getOrderId()));
+        }
+        orderIds.remove(null);
+        if (orderIds.isEmpty()) {
+            return new PageResponse<>(List.of(), safePage, safeSize, 0, 0);
+        }
+        Map<Long, DroneMission> missions = missionRepository.findByOrderIdIn(orderIds).stream()
+                .collect(Collectors.toMap(DroneMission::getOrderId, Function.identity(), (a, b) -> a));
+        Map<Long, DronePickup> pickups = pickupRepository.findByOrderIdIn(orderIds).stream()
+                .collect(Collectors.toMap(DronePickup::getOrderId, Function.identity(), (a, b) -> a));
+        List<Row> rows = orderRepository.findAllById(orderIds).stream()
+                .filter(order -> "DRONE_DELIVERY".equals(order.getType())
+                        && TERMINAL_ORDER_STATUSES.contains(order.getStatus()))
+                .map(order -> new Row(order, missions.get(order.getId()), pickups.get(order.getId())))
+                .filter(row -> visibleToTechnician(row, userId))
+                .sorted(Comparator.comparing((Row row) -> row.order().getUpdatedAt(),
+                                Comparator.nullsLast(Comparator.reverseOrder()))
+                        .thenComparing(row -> row.order().getId(), Comparator.reverseOrder()))
+                .toList();
+        int from = Math.min(rows.size(), safePage * safeSize);
+        int to = Math.min(rows.size(), from + safeSize);
+        int totalPages = (rows.size() + safeSize - 1) / safeSize;
+        return new PageResponse<>(buildAll(rows.subList(from, to)), safePage, safeSize, rows.size(), totalPages);
     }
 
     private LockerOrder requireDroneOrder(Long orderId) {

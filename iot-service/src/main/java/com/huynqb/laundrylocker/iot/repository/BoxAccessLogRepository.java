@@ -12,6 +12,10 @@ public interface BoxAccessLogRepository extends JpaRepository<BoxAccessLog, Long
 
     List<BoxAccessLog> findByLockerIdOrderByCreatedAtDesc(Long lockerId);
 
+    /// Nhật ký mở ô gần nhất của một tủ — KTV xem khi đang sửa tủ (F3-G19).
+    List<BoxAccessLog> findByLockerIdOrderByCreatedAtDescIdDesc(
+            Long lockerId, org.springframework.data.domain.Pageable pageable);
+
     boolean existsByOrderIdAndResultAndCreatedAtAfter(Long orderId, String result, LocalDateTime after);
 
     /// Sự kiện kết nối/mất kết nối gần nhất của bộ điều khiển một tủ.

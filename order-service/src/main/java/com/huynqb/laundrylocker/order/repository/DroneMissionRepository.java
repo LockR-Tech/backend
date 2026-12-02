@@ -18,6 +18,13 @@ public interface DroneMissionRepository extends JpaRepository<DroneMission, Long
     List<DroneMission> findByAssignedByUserIdAndStatusIn(
             Long assignedByUserId, java.util.Collection<String> statuses);
 
+    /// Mọi nhiệm vụ một KTV đã nhận — lịch sử đơn đã xong của KTV (F3-G19).
+    List<DroneMission> findByAssignedByUserId(Long assignedByUserId);
+
+    /// Các chuyến của một drone, mới nhất trước — lịch sử chuyến bay cho KTV phụ trách (F3-G19).
+    org.springframework.data.domain.Page<DroneMission> findByDroneUnitIdOrderByIdDesc(
+            Long droneUnitId, org.springframework.data.domain.Pageable pageable);
+
     /// Nhiệm vụ đang bay của một drone — telemetry chỉ biết mã drone, không biết đơn.
     Optional<DroneMission> findFirstByDroneCodeAndStatusInOrderByIdDesc(String droneCode, List<String> statuses);
 }
