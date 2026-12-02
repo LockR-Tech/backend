@@ -53,6 +53,9 @@ class BleOrderAccessServiceTest {
         assertEquals(70L, r.boxId());
         assertEquals(OWNER, r.userId());
         verify(orderService).assertPaidBeforeAccess(order);
+
+        order.setDropOpenedAt(java.time.LocalDateTime.now());
+        assertDenied(service.check(21L, OWNER), "BLE_ORDER_NOT_OPENABLE", 409);
     }
 
     @Test

@@ -293,6 +293,9 @@ public class AdminOrderQueryService {
         LockerInfo locker = lockers.get(o.getLockerId());
         Long effectiveStoreId = o.getStoreId() != null ? o.getStoreId() : locker == null ? null : locker.storeId();
         UserSummary receiverAccount = users.get(receiverAccountId(o));
+        int extendedHours = history == null ? 0 : OrderDetailViews.extendedHours(history);
+        Integer initialDurationHours = history == null ? null
+                : OrderDetailViews.initialDurationHours(o.getRentalDurationHours(), extendedHours);
         return new AdminOrderResponse(
                 o.getId(),
                 o.getOrderCode(),
@@ -372,7 +375,9 @@ public class AdminOrderQueryService {
                 o.getBoxIncidentOpenedAt(),
                 o.isBoxIncidentBlocksAccess(),
                 o.getRentalCellType(),
-                o.getPointsRefundedAt());
+                o.getPointsRefundedAt(),
+                extendedHours > 0 ? extendedHours : null,
+                initialDurationHours);
     }
 
     private static Handover handover(StorageHandover h, Lookup<UserSummary> users) {

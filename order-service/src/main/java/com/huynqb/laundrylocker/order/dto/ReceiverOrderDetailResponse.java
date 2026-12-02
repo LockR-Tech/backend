@@ -88,5 +88,8 @@ public record ReceiverOrderDetailResponse(
         LocalDateTime updatedAt,
         LocalDateTime completedAt,
         /// Các mốc đã xảy ra, cũ → mới.
-        List<OrderMilestone> timeline) {
+        List<OrderMilestone> timeline,
+        /// Tổng số giờ gia hạn đã áp dụng và thời gian ban đầu (null nếu chưa gia hạn).
+        Integer extendedHours,
+        Integer initialDurationHours) {
 }
