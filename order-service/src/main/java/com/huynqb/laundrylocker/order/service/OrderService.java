@@ -201,18 +201,28 @@ public class OrderService {
                     "ORDER_DROP_NOT_OPENED",
                     "Vui lòng mở ô bằng mã gửi hàng và bỏ hàng vào trước khi xác nhận.");
         }
-        occupyBoxQuietly(order.getSendBoxId());
         if ("SEND".equalsIgnoreCase(order.getType())) {
-            // Stage 2 of the SEND flow: the drop PIN dies here, a fresh pickup PIN
-            // goes to the receiver — the sender can no longer open the cell.
-            order.setPinCode(generatePinCode());
-            order.setPinCodeIssuedAt(LocalDateTime.now());
-            order.setPickupDeadline(LocalDateTime.now().plusHours(sendStorageHours(order)));
-            notifyParcelReadyForReceiver(order);
-            return transition(order, "STORING", userId, null,
+            return handoverSendOrderToReceiver(order, userId,
                     "Người gửi đã bỏ kiện; đã cấp mã nhận hàng cho người nhận " + order.getReceiverPhone());
         }
+        occupyBoxQuietly(order.getSendBoxId());
         return transition(order, "STORING", userId, null, "Khách xác nhận đã bỏ đồ vào tủ");
+    }
+
+    /// Chốt bàn giao đơn gửi hàng cho người nhận: chiếm ô, cấp mã lấy hàng mới, tính hạn lấy,
+    /// gửi thông báo + email kèm mã mở ô tới người nhận và chuyển đơn sang `STORING`.
+    private OrderResponse handoverSendOrderToReceiver(LockerOrder order, Long actorId, String historyNote) {
+        occupyBoxQuietly(order.getSendBoxId());
+        // Stage 2 of the SEND flow: the drop PIN dies here, a fresh pickup PIN
+        // goes to the receiver — the sender can no longer open the cell.
+        order.setPinCode(generatePinCode());
+        order.setPinCodeIssuedAt(LocalDateTime.now());
+        if (order.getParcelDroppedAt() == null) {
+            order.setParcelDroppedAt(LocalDateTime.now());
+        }
+        order.setPickupDeadline(LocalDateTime.now().plusHours(sendStorageHours(order)));
+        notifyParcelReadyForReceiver(order);
+        return transition(order, "STORING", actorId, null, historyNote);
     }
 
     /// iot-service báo ô vừa được mở bằng mã khi đơn còn INITIALIZED (người gửi đang bỏ
@@ -265,8 +275,8 @@ public class OrderService {
                     "Đơn " + saved.getOrderCode() + " đã được tạo. Bạn có thể theo dõi tại mục Hàng chờ nhận.",
                     "ORDER_CREATED", saved.getId());
         }
-        // Đơn 0đ (mã giảm giá / điểm trừ hết) đã PAID ngay lúc tạo ⇒ báo người nhận luôn; đơn có phí đợi
-        // payment.completed (OrderPaymentEventListener).
+        // Đơn 0đ (mã giảm giá / điểm trừ hết) đã PAID ngay lúc tạo ⇒ báo người nhận luôn (chưa kèm mã);
+        // đơn có phí đợi payment.completed (OrderPaymentEventListener). Mã mở ô chỉ cấp sau khi người gửi bỏ hàng.
         if (isOrderPaid(saved)) {
             notifyReceiverOrderPaid(saved);
         }
@@ -274,8 +284,8 @@ public class OrderService {
     }
 
     /// Thư 1/4 cho người nhận: đơn gửi hàng vừa thanh toán xong (chưa bỏ hàng) ⇒ báo có kiện sắp tới, CHƯA kèm
-    /// mã — PIN lúc này là mã bỏ hàng của người gửi. Gửi lúc thanh toán chứ không lúc tạo: đơn bỏ dở không trả
-    /// tiền tự huỷ sau vài phút, người nhận không cần biết tới.
+    /// mã — PIN lúc này là mã bỏ hàng 1 lần của người gửi. Gửi lúc thanh toán chứ không lúc tạo: đơn bỏ dở
+    /// không trả tiền tự huỷ sau vài phút, người nhận không cần biết tới.
     public void notifyReceiverOrderPaid(LockerOrder order) {
         if (!"SEND".equalsIgnoreCase(order.getType()) || !"INITIALIZED".equalsIgnoreCase(order.getStatus())) {
             return;
@@ -2895,6 +2905,9 @@ public class OrderService {
                 detailRepository.findByOrderId(order.getId()).stream()
                         .map(d -> new OrderDetailResponse(d.getServiceId(), d.getQuantity(), d.getPrice(), d.getDescription()))
                         .toList();
+        int extendedHours = OrderDetailViews.extendedHours(historyOldestFirst);
+        Integer initialDurationHours = OrderDetailViews.initialDurationHours(
+                order.getRentalDurationHours(), extendedHours);
         BigDecimal overtimeFee = calculatePickupOvertimeFee(order);
         return new OrderResponse(
                 order.getId(),
@@ -2968,7 +2981,9 @@ public class OrderService {
                 OrderAccessPolicy.hasOpenBoxIncident(order) ? order.getBoxIncidentOpenedAt() : null,
                 dronePickupCode(order),
                 order.getPendingExtensionHours(),
-                order.getPendingExtensionFee());
+                order.getPendingExtensionFee(),
+                extendedHours > 0 ? extendedHours : null,
+                initialDurationHours);
     }
 
     /// Chỉ khi KTV chưa cầm kiện: sau đó mã không còn dùng vào việc gì.

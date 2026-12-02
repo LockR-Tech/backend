@@ -64,6 +64,9 @@ public class BleOrderAccessService {
                 if (drone) {
                     return notOpenable(order, "Đơn giao bằng drone không bỏ hàng vào tủ bằng mã.");
                 }
+                if ("SEND".equalsIgnoreCase(order.getType()) && order.getDropOpenedAt() != null) {
+                    return notOpenable(order, "Ô gửi hàng đã mở 1 lần để bỏ đồ. Vui lòng bấm xác nhận đã bỏ hàng.");
+                }
                 action = ACTION_DROP;
             }
             case "STORING", "RETURNED" -> {

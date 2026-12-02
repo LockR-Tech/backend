@@ -102,7 +102,10 @@ public record AdminOrderResponse(
         LocalDateTime boxIncidentOpenedAt,
         Boolean boxIncidentBlocksAccess,
         String rentalCellType,
-        LocalDateTime pointsRefundedAt) {
+        LocalDateTime pointsRefundedAt,
+        /// Tổng số giờ gia hạn đã áp dụng và thời gian ban đầu (chỉ tính ở `/detail`; null khi chưa gia hạn).
+        Integer extendedHours,
+        Integer initialDurationHours) {
 
     /// recipientType SENDER | RECEIVER | DELEGATE | OTHER; collectionMethod CASH | TRANSFER (null = không thu).
     public record Handover(

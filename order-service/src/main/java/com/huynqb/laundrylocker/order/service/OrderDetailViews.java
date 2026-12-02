@@ -12,6 +12,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Objects;
+import java.util.regex.Pattern;
 
 /// Phần chi tiết đơn dùng chung cho người gửi (`OrderResponse`) và người nhận/người lấy hộ
 /// (`ReceiverOrderDetailResponse`): khai báo kiện và các mốc thời gian, để hai màn chi tiết đọc
@@ -158,5 +159,43 @@ public final class OrderDetailViews {
             }
         }
         return null;
+    }
+
+    private static final Pattern EXTENDED_HOURS_NOTE = Pattern.compile(
+            "^(?:Đã thanh toán gia hạn (?:giữ hàng|thuê) thêm (\\d+) giờ(?:$|\\s)|Gia hạn giữ hàng thêm (\\d+) giờ$|Rental extended by (\\d+)h\\b)");
+
+    /// Tổng số giờ gia hạn đã được cộng vào đơn (đã thanh toán hoặc đơn 0đ/chưa trả). Bỏ qua các lần
+    /// gia hạn đang chờ thanh toán vì chưa cộng vào `rentalDurationHours`.
+    public static int extendedHours(List<OrderStatusHistory> historyOldestFirst) {
+        if (historyOldestFirst == null || historyOldestFirst.isEmpty()) {
+            return 0;
+        }
+        int total = 0;
+        for (OrderStatusHistory h : historyOldestFirst) {
+            String note = h.getNote();
+            if (note == null || note.contains("chờ thanh toán")) {
+                continue;
+            }
+            var m = EXTENDED_HOURS_NOTE.matcher(note.trim());
+            if (!m.find()) {
+                continue;
+            }
+            for (int i = 1; i <= m.groupCount(); i++) {
+                if (m.group(i) != null) {
+                    total += Integer.parseInt(m.group(i));
+                    break;
+                }
+            }
+        }
+        return total;
+    }
+
+    /// Thời gian ban đầu (trước khi gia hạn): `totalDurationHours - extendedHours`, null nếu chưa gia hạn
+    /// hoặc không đủ dữ liệu để tách.
+    public static Integer initialDurationHours(Integer totalDurationHours, int extendedHours) {
+        if (totalDurationHours == null || extendedHours <= 0 || totalDurationHours <= extendedHours) {
+            return null;
+        }
+        return totalDurationHours - extendedHours;
     }
 }

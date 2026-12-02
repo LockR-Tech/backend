@@ -171,4 +171,20 @@ class OrderDetailViewsTest {
         h.setCreatedAt(at);
         return h;
     }
+
+    @org.junit.jupiter.api.Test
+    void extendedHoursAndInitialDurationSumPaidExtensionsAndIgnorePending() {
+        OrderStatusHistory pending = history("STORING", "STORING", LocalDateTime.now().minusMinutes(30));
+        pending.setNote("Gia hạn giữ hàng thêm 4 giờ (2000 đ) — chờ thanh toán");
+        OrderStatusHistory paidSend = history("STORING", "STORING", LocalDateTime.now().minusMinutes(20));
+        paidSend.setNote("Đã thanh toán gia hạn giữ hàng thêm 2 giờ");
+        OrderStatusHistory paidRental = history("STORING", "STORING", LocalDateTime.now().minusMinutes(10));
+        paidRental.setNote("Đã thanh toán gia hạn thuê thêm 3 giờ tới 2026-12-03T10:00:00");
+
+        int totalExtended = OrderDetailViews.extendedHours(List.of(pending, paidSend, paidRental));
+
+        org.junit.jupiter.api.Assertions.assertEquals(5, totalExtended);
+        org.junit.jupiter.api.Assertions.assertEquals(48, OrderDetailViews.initialDurationHours(53, totalExtended));
+        org.junit.jupiter.api.Assertions.assertNull(OrderDetailViews.initialDurationHours(48, 0));
+    }
 }

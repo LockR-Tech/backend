@@ -98,6 +98,9 @@ public class ReceiverOrderQueryService {
         BoxInfo box = boxes.get(boxId);
         UserSummary sender = users.get(order.getUserId());
         List<OrderStatusHistory> history = historyRepository.findByOrderIdOrderByCreatedAtAscIdAsc(order.getId());
+        int extendedHours = OrderDetailViews.extendedHours(history);
+        Integer initialDurationHours = OrderDetailViews.initialDurationHours(
+                order.getRentalDurationHours(), extendedHours);
 
         View view = viewer.view();
         boolean receiver = VIEWER_RECEIVER.equals(viewer.role());
@@ -166,7 +169,9 @@ public class ReceiverOrderQueryService {
                 order.getPaidAt(),
                 order.getUpdatedAt(),
                 order.getCompletedAt(),
-                OrderDetailViews.milestones(order, history, false));
+                OrderDetailViews.milestones(order, history, false),
+                extendedHours > 0 ? extendedHours : null,
+                initialDurationHours);
     }
 
     /// Hàng đã nằm trong ô và mở được bằng PIN/QR của đơn.

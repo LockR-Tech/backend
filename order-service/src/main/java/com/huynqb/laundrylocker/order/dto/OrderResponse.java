@@ -101,5 +101,8 @@ public record OrderResponse(
         String dronePickupCode,
         /// Đơn gửi hàng: lần gia hạn giữ hàng đang chờ thanh toán (giờ, tiền). Null khi không có.
         Integer pendingExtensionHours,
-        BigDecimal pendingExtensionFee) {
+        BigDecimal pendingExtensionFee,
+        /// Tổng số giờ gia hạn đã được cộng vào đơn và thời gian ban đầu (null nếu chưa gia hạn).
+        Integer extendedHours,
+        Integer initialDurationHours) {
 }

@@ -155,6 +155,7 @@ class OrderServiceBenefitsTest {
 
         assertEquals(0, BigDecimal.ZERO.compareTo(response.totalPrice()));
         assertEquals("PAID", response.paymentStatus());
+        assertEquals("INITIALIZED", response.status());
         assertEquals(0, BigDecimal.ZERO.compareTo(response.paidAmount()));
         assertEquals(0, BigDecimal.ZERO.compareTo(response.amountDue()));
         LockerOrder order = stored.get();
@@ -164,7 +165,7 @@ class OrderServiceBenefitsTest {
         verify(notificationClient).requestNotification(org.mockito.ArgumentMatchers.argThat(
                 n -> "PAYMENT_COMPLETED".equals(n.type())));
 
-        // Job tự huỷ đơn chưa thanh toán không đụng tới đơn này (dùng hạn của đơn đã trả).
+        // Job tự huỷ đơn chưa thanh toán không đụng tới đơn này (chỉ huỷ đơn UNPAID).
         order.setCreatedAt(LocalDateTime.now().minusHours(2));
         when(orderRepository.findByStatusOrderByCreatedAtDesc("INITIALIZED")).thenReturn(List.of(order));
         assertEquals(0, orderService.autoCancelUnconfirmedOrders().get("canceledOrders"));
@@ -479,7 +480,7 @@ class OrderServiceBenefitsTest {
     }
 
     @Test
-    void paidSendOrderEmailsTheReceiverWithoutAnyPin() {
+    void paidSendOrderEmailsTheReceiverWithoutAnyPinUntilDropped() {
         LockerOrder order = existingOrder("INITIALIZED");
         order.setPinCode("111222");
         order.setReceiverEmail("nhan@example.com");
@@ -487,6 +488,7 @@ class OrderServiceBenefitsTest {
 
         orderService.notifyReceiverOrderPaid(order);
 
+        assertEquals("INITIALIZED", order.getStatus());
         org.mockito.ArgumentCaptor<GuestNotification.Request> sent =
                 org.mockito.ArgumentCaptor.forClass(GuestNotification.Request.class);
         verify(notificationClient).notifyGuest(sent.capture());
