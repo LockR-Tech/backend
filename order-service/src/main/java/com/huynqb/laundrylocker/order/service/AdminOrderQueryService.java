@@ -7,12 +7,16 @@ import com.huynqb.laundrylocker.common.exception.NotFoundException;
 import com.huynqb.laundrylocker.common.util.BusinessTime;
 import com.huynqb.laundrylocker.order.dto.OrderDetailResponse;
 import com.huynqb.laundrylocker.order.dto.admin.AdminOrderResponse;
+import com.huynqb.laundrylocker.order.dto.admin.AdminOrderResponse.ComplaintSummary;
+import com.huynqb.laundrylocker.order.dto.admin.AdminOrderResponse.DelegateInfo;
 import com.huynqb.laundrylocker.order.dto.admin.AdminOrderResponse.DroneInfo;
 import com.huynqb.laundrylocker.order.dto.admin.AdminOrderResponse.Fees;
 import com.huynqb.laundrylocker.order.dto.admin.AdminOrderResponse.Handover;
+import com.huynqb.laundrylocker.order.dto.admin.AdminOrderResponse.IncidentPolicy;
 import com.huynqb.laundrylocker.order.dto.admin.AdminOrderResponse.LockerRef;
 import com.huynqb.laundrylocker.order.dto.admin.AdminOrderResponse.PaymentInfo;
 import com.huynqb.laundrylocker.order.dto.admin.AdminOrderResponse.Person;
+import com.huynqb.laundrylocker.order.dto.admin.AdminOrderResponse.RatingSummary;
 import com.huynqb.laundrylocker.order.dto.admin.AdminOrderResponse.Receiver;
 import com.huynqb.laundrylocker.order.dto.admin.AdminOrderResponse.Storage;
 import com.huynqb.laundrylocker.order.dto.admin.AdminOrderResponse.StoreRef;
@@ -24,12 +28,16 @@ import com.huynqb.laundrylocker.order.dto.admin.OrderPaymentSummary;
 import com.huynqb.laundrylocker.order.dto.admin.StoreInfo;
 import com.huynqb.laundrylocker.order.model.DroneMission;
 import com.huynqb.laundrylocker.order.model.LockerOrder;
+import com.huynqb.laundrylocker.order.model.OrderComplaint;
 import com.huynqb.laundrylocker.order.model.OrderDetail;
+import com.huynqb.laundrylocker.order.model.OrderRating;
 import com.huynqb.laundrylocker.order.model.OrderStatusHistory;
 import com.huynqb.laundrylocker.order.model.StorageHandover;
 import com.huynqb.laundrylocker.order.repository.DroneMissionRepository;
 import com.huynqb.laundrylocker.order.repository.LockerOrderRepository;
+import com.huynqb.laundrylocker.order.repository.OrderComplaintRepository;
 import com.huynqb.laundrylocker.order.repository.OrderDetailRepository;
+import com.huynqb.laundrylocker.order.repository.OrderRatingRepository;
 import com.huynqb.laundrylocker.order.repository.OrderSpecifications;
 import com.huynqb.laundrylocker.order.repository.OrderStatusHistoryRepository;
 import com.huynqb.laundrylocker.order.repository.StorageHandoverRepository;
@@ -72,6 +80,8 @@ public class AdminOrderQueryService {
     private final AdminReferenceResolver resolver;
     private final QrTokenService qrTokenService;
     private final StorageHandoverRepository handoverRepository;
+    private final OrderRatingRepository ratingRepository;
+    private final OrderComplaintRepository complaintRepository;
 
     private BusinessTime time = BusinessTime.system();
 
@@ -204,14 +214,30 @@ public class AdminOrderQueryService {
                     .forEach(o -> handoverRepository.findByOrderId(o.getId()).ifPresent(h -> handovers.put(o.getId(), h)));
         }
 
+        Map<Long, OrderRating> ratings = new HashMap<>();
+        Map<Long, List<OrderComplaint>> complaints = new HashMap<>();
+        if (withTimeline) {
+            orders.forEach(o -> {
+                ratingRepository.findByOrderId(o.getId()).ifPresent(r -> ratings.put(o.getId(), r));
+                List<OrderComplaint> list = complaintRepository.findByOrderIdOrderByCreatedAtDesc(o.getId());
+                if (!list.isEmpty()) {
+                    complaints.put(o.getId(), list);
+                }
+            });
+        }
+
         Set<Long> userIds = new HashSet<>();
         Set<Long> lockerIds = new HashSet<>();
         Set<Long> boxIds = new HashSet<>();
         for (LockerOrder order : orders) {
             userIds.add(order.getUserId());
             userIds.add(receiverAccountId(order));
+            userIds.add(order.getStaffId());
+            userIds.add(order.getParcelReturnedByUserId());
             lockerIds.add(order.getLockerId());
+            lockerIds.add(order.getSourceLockerId());
             lockerIds.add(order.getDestinationLockerId());
+            boxIds.add(order.getSourceBoxId());
             boxIds.add(order.getSendBoxId());
             boxIds.add(order.getReceiveBoxId());
             boxIds.add(order.getReservedBoxId());
@@ -236,7 +262,10 @@ public class AdminOrderQueryService {
         return orders.stream()
                 .map(order -> toResponse(order, now, details.getOrDefault(order.getId(), List.of()),
                         missions.get(order.getId()), withTimeline ? histories.get(order.getId()) : null,
-                        storedEvents.get(order.getId()), handovers.get(order.getId()), users, lockers, boxes, stores, payments))
+                        storedEvents.get(order.getId()), handovers.get(order.getId()),
+                        withTimeline ? ratings.get(order.getId()) : null,
+                        withTimeline ? complaints.getOrDefault(order.getId(), List.of()) : null,
+                        users, lockers, boxes, stores, payments))
                 .toList();
     }
 
@@ -285,12 +314,17 @@ public class AdminOrderQueryService {
             List<OrderStatusHistory> history,
             OrderStatusHistory storedEvent,
             StorageHandover handover,
+            OrderRating rating,
+            List<OrderComplaint> complaints,
             Lookup<UserSummary> users,
             Lookup<LockerInfo> lockers,
             Lookup<BoxInfo> boxes,
             Lookup<StoreInfo> stores,
             Lookup<OrderPaymentSummary> payments) {
         LockerInfo locker = lockers.get(o.getLockerId());
+        Long effectiveSourceLockerId = o.getSourceLockerId() != null
+                ? o.getSourceLockerId()
+                : mission == null ? null : mission.getSourceLockerId();
         Long effectiveStoreId = o.getStoreId() != null ? o.getStoreId() : locker == null ? null : locker.storeId();
         UserSummary receiverAccount = users.get(receiverAccountId(o));
         int extendedHours = history == null ? 0 : OrderDetailViews.extendedHours(history);
@@ -377,7 +411,55 @@ public class AdminOrderQueryService {
                 o.getRentalCellType(),
                 o.getPointsRefundedAt(),
                 extendedHours > 0 ? extendedHours : null,
-                initialDurationHours);
+                initialDurationHours,
+                person(users.get(o.getStaffId())),
+                effectiveSourceLockerId,
+                lockerRef(lockers.get(effectiveSourceLockerId)),
+                o.getSourceBoxId(),
+                boxNumber(boxes, o.getSourceBoxId()),
+                OrderDetailViews.parcel(o),
+                delegateInfo(o),
+                incidentPolicy(o),
+                ratingSummary(rating),
+                complaints == null ? null : complaints.stream().map(AdminOrderQueryService::complaintSummary).toList(),
+                person(users.get(o.getParcelReturnedByUserId())),
+                o.getParcelReturnNote());
+    }
+
+    private static DelegateInfo delegateInfo(LockerOrder o) {
+        if (o.getDelegatedAt() == null && o.getDelegateName() == null
+                && o.getDelegatePhone() == null && o.getDelegateNote() == null) {
+            return null;
+        }
+        return new DelegateInfo(o.getDelegateName(), o.getDelegatePhone(), o.getDelegateNote(), o.getDelegatedAt());
+    }
+
+    private static IncidentPolicy incidentPolicy(LockerOrder o) {
+        if (o.getIncidentPolicyVersion() == null
+                && o.getIncidentCompensationEnabled() == null
+                && o.getIncidentRecoverySlaHours() == null) {
+            return null;
+        }
+        return new IncidentPolicy(
+                o.getIncidentPolicyVersion(),
+                o.getIncidentCompensationEnabled(),
+                o.getIncidentCompensationRate(),
+                o.getIncidentCompensationCap(),
+                o.getIncidentFreeRedelivery(),
+                o.getIncidentRefundShippingFee(),
+                o.getIncidentRecoverySlaHours(),
+                o.getIncidentApprovalRequired(),
+                o.getIncidentDisputeAllowed());
+    }
+
+    private static RatingSummary ratingSummary(OrderRating r) {
+        return r == null ? null : new RatingSummary(
+                r.getId(), r.getRating(), r.getComment(), r.getAdminReply(),
+                r.isResolved(), r.getCreatedAt(), r.getRepliedAt());
+    }
+
+    private static ComplaintSummary complaintSummary(OrderComplaint c) {
+        return new ComplaintSummary(c.getId(), c.getType(), c.getDescription(), c.getStatus(), c.getCreatedAt());
     }
 
     private static Handover handover(StorageHandover h, Lookup<UserSummary> users) {

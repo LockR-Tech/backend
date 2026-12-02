@@ -11,10 +11,14 @@ import com.huynqb.laundrylocker.order.dto.admin.OrderPaymentSummary;
 import com.huynqb.laundrylocker.order.dto.admin.StoreInfo;
 import com.huynqb.laundrylocker.order.model.DroneMission;
 import com.huynqb.laundrylocker.order.model.LockerOrder;
+import com.huynqb.laundrylocker.order.model.OrderComplaint;
+import com.huynqb.laundrylocker.order.model.OrderRating;
 import com.huynqb.laundrylocker.order.model.OrderStatusHistory;
 import com.huynqb.laundrylocker.order.repository.DroneMissionRepository;
 import com.huynqb.laundrylocker.order.repository.LockerOrderRepository;
+import com.huynqb.laundrylocker.order.repository.OrderComplaintRepository;
 import com.huynqb.laundrylocker.order.repository.OrderDetailRepository;
+import com.huynqb.laundrylocker.order.repository.OrderRatingRepository;
 import com.huynqb.laundrylocker.order.repository.OrderStatusHistoryRepository;
 import com.huynqb.laundrylocker.order.repository.StorageHandoverRepository;
 import com.huynqb.laundrylocker.order.service.AdminReferenceResolver.Lookup;
@@ -61,13 +65,16 @@ class AdminOrderQueryServiceTest {
     @Mock private AdminReferenceResolver resolver;
     @Mock private QrTokenService qrTokenService;
     @Mock private StorageHandoverRepository handoverRepository;
+    @Mock private OrderRatingRepository ratingRepository;
+    @Mock private OrderComplaintRepository complaintRepository;
 
     private AdminOrderQueryService service;
 
     @BeforeEach
     void setUp() {
         service = new AdminOrderQueryService(
-                orderRepository, detailRepository, historyRepository, missionRepository, resolver, qrTokenService, handoverRepository);
+                orderRepository, detailRepository, historyRepository, missionRepository,
+                resolver, qrTokenService, handoverRepository, ratingRepository, complaintRepository);
         service.setTime(new BusinessTime(ZoneOffset.UTC, BusinessTime.DEFAULT_BUSINESS_ZONE,
                 Clock.fixed(Instant.parse("2026-09-15T05:00:00Z"), ZoneOffset.UTC)));
     }
@@ -252,6 +259,86 @@ class AdminOrderQueryServiceTest {
         assertEquals(LocalDateTime.of(2026, 9, 10, 8, 0), content.get(2).storage().storedAt());
         assertNull(content.get(3).storage());
         verify(historyRepository, times(1)).findByOrderIdInOrderByCreatedAtAscIdAsc(anyCollection());
+    }
+
+    @Test
+    void detailEnrichesStaffSourceBoxDelegatePolicyRatingComplaintsAndParcelReturn() {
+        LockerOrder drone = order(8L, "DRONE_DELIVERY", 44L);
+        drone.setStaffId(91L);
+        drone.setSourceLockerId(1L);
+        drone.setSourceBoxId(501L);
+        drone.setDestinationLockerId(8L);
+        drone.setDescription("Hộp linh kiện");
+        drone.setParcelCategory("ELECTRONICS");
+        drone.setParcelLengthCm(25);
+        drone.setParcelWidthCm(15);
+        drone.setParcelHeightCm(10);
+        drone.setParcelDeclaredValue(BigDecimal.valueOf(500000));
+        drone.setParcelFragile(true);
+        drone.setDelegateName("Phạm D");
+        drone.setDelegatePhone("0911222333");
+        drone.setDelegateNote("Nhận giúp tầng 1");
+        drone.setDelegatedAt(LocalDateTime.of(2026, 9, 14, 6, 0));
+        drone.setIncidentPolicyVersion("v2026.10");
+        drone.setIncidentCompensationEnabled(true);
+        drone.setIncidentCompensationRate(BigDecimal.valueOf(0.8));
+        drone.setIncidentCompensationCap(BigDecimal.valueOf(1000000));
+        drone.setIncidentFreeRedelivery(true);
+        drone.setIncidentRefundShippingFee(true);
+        drone.setIncidentRecoverySlaHours(12);
+        drone.setIncidentApprovalRequired(false);
+        drone.setIncidentDisputeAllowed(true);
+        drone.setParcelReturnedAt(LocalDateTime.of(2026, 9, 15, 2, 0));
+        drone.setParcelReturnedByUserId(92L);
+        drone.setParcelReturnNote("Đã trao lại tại quầy");
+
+        OrderRating rating = new OrderRating();
+        rating.setId(11L);
+        rating.setOrderId(8L);
+        rating.setUserId(44L);
+        rating.setRating(4);
+        rating.setComment("Giao ổn");
+        rating.setAdminReply("Cảm ơn bạn");
+        rating.setResolved(true);
+
+        OrderComplaint complaint = new OrderComplaint();
+        complaint.setId(21L);
+        complaint.setOrderId(8L);
+        complaint.setUserId(44L);
+        complaint.setType("DAMAGED");
+        complaint.setDescription("Móp góc hộp");
+        complaint.setStatus("OPEN");
+
+        when(orderRepository.findById(8L)).thenReturn(Optional.of(drone));
+        when(historyRepository.findByOrderIdOrderByCreatedAtAsc(8L)).thenReturn(List.of());
+        when(ratingRepository.findByOrderId(8L)).thenReturn(Optional.of(rating));
+        when(complaintRepository.findByOrderIdOrderByCreatedAtDesc(8L)).thenReturn(List.of(complaint));
+        when(resolver.users(anyCollection())).thenReturn(lookup(Map.of(
+                44L, user(44L, "Khách A"),
+                91L, user(91L, "Nhân viên K"),
+                92L, user(92L, "Quản lý M"))));
+        when(resolver.lockers(anyCollection())).thenReturn(lookup(Map.of(1L, locker(1L, null), 8L, locker(8L, null))));
+        when(resolver.boxes(anyCollection())).thenReturn(lookup(Map.of(
+                501L, new BoxInfo(501L, 1L, 4, "L", "DRONE", "AVAILABLE", false))));
+        when(resolver.stores(anyCollection())).thenReturn(lookup(Map.of()));
+        when(resolver.paymentSummaries(anyCollection())).thenReturn(lookup(Map.of()));
+
+        AdminOrderResponse result = service.detail(8L);
+
+        assertEquals("Nhân viên K", result.staff().fullName());
+        assertEquals(1L, result.sourceLockerId());
+        assertEquals("LK-1", result.sourceLocker().code());
+        assertEquals(4, result.sourceBoxNumber());
+        assertEquals("ELECTRONICS", result.parcel().category());
+        assertEquals(Boolean.TRUE, result.parcel().fragile());
+        assertEquals("Phạm D", result.delegate().name());
+        assertEquals("v2026.10", result.incidentPolicy().version());
+        assertEquals(12, result.incidentPolicy().recoverySlaHours());
+        assertEquals(4, result.rating().rating());
+        assertEquals(1, result.complaints().size());
+        assertEquals("DAMAGED", result.complaints().get(0).type());
+        assertEquals("Quản lý M", result.parcelReturnedBy().fullName());
+        assertEquals("Đã trao lại tại quầy", result.parcelReturnNote());
     }
 
     private OrderStatusHistory history(Long orderId, String from, String to, Long actorId, LocalDateTime at) {

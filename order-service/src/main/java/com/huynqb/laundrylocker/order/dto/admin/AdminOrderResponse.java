@@ -1,6 +1,7 @@
 package com.huynqb.laundrylocker.order.dto.admin;
 
 import com.huynqb.laundrylocker.order.dto.OrderDetailResponse;
+import com.huynqb.laundrylocker.order.dto.OrderParcelView;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
@@ -105,7 +106,59 @@ public record AdminOrderResponse(
         LocalDateTime pointsRefundedAt,
         /// Tổng số giờ gia hạn đã áp dụng và thời gian ban đầu (chỉ tính ở `/detail`; null khi chưa gia hạn).
         Integer extendedHours,
-        Integer initialDurationHours) {
+        Integer initialDurationHours,
+        /// Nhân viên phụ trách gắn với đơn (khi có `staffId`).
+        Person staff,
+        /// Tủ & ô nguồn của đơn (đặc biệt đơn drone bỏ tại tủ nguồn).
+        Long sourceLockerId,
+        LockerRef sourceLocker,
+        Long sourceBoxId,
+        Integer sourceBoxNumber,
+        /// Khai báo kiện đọc trực tiếp từ đơn (độc lập với `GET /api/orders/{id}`).
+        OrderParcelView parcel,
+        /// Thông tin ủy quyền lấy hộ trực tiếp từ đơn.
+        DelegateInfo delegate,
+        /// Snapshot chính sách sự cố đóng băng lúc tạo đơn drone.
+        IncidentPolicy incidentPolicy,
+        /// Đánh giá & khiếu nại của đơn (chỉ nạp ở `/detail`; null ở danh sách).
+        RatingSummary rating,
+        List<ComplaintSummary> complaints,
+        /// Người xác nhận & ghi chú trả kiện cho người gửi (đơn drone thất bại).
+        Person parcelReturnedBy,
+        String parcelReturnNote) {
+
+    public record DelegateInfo(String name, String phone, String note, LocalDateTime delegatedAt) {
+    }
+
+    public record IncidentPolicy(
+            String version,
+            Boolean compensationEnabled,
+            BigDecimal compensationRate,
+            BigDecimal compensationCap,
+            Boolean freeRedelivery,
+            Boolean refundShippingFee,
+            Integer recoverySlaHours,
+            Boolean approvalRequired,
+            Boolean disputeAllowed) {
+    }
+
+    public record RatingSummary(
+            Long id,
+            Integer rating,
+            String comment,
+            String adminReply,
+            boolean resolved,
+            LocalDateTime createdAt,
+            LocalDateTime repliedAt) {
+    }
+
+    public record ComplaintSummary(
+            Long id,
+            String type,
+            String description,
+            String status,
+            LocalDateTime createdAt) {
+    }
 
     /// recipientType SENDER | RECEIVER | DELEGATE | OTHER; collectionMethod CASH | TRANSFER (null = không thu).
     public record Handover(
