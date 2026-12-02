@@ -7,6 +7,7 @@ import com.huynqb.laundrylocker.locker.client.OrderClient;
 import com.huynqb.laundrylocker.locker.client.UserClient;
 import com.huynqb.laundrylocker.locker.dto.ActiveBoxOrderDto;
 import com.huynqb.laundrylocker.locker.dto.BoxIncidentResolutionRequest;
+import com.huynqb.laundrylocker.locker.dto.CellResponse;
 import com.huynqb.laundrylocker.locker.dto.ForceOpenRequest;
 import com.huynqb.laundrylocker.locker.dto.LockerResponse;
 import com.huynqb.laundrylocker.locker.dto.ReportAttachmentRequest;
@@ -407,6 +408,25 @@ class LockerServiceForceOpenAndIncidentTest {
 
         assertTrue(service.getLocker(LOCKER_ID).online());
         assertEquals(Boolean.TRUE, service.layout(LOCKER_ID).online());
+    }
+
+    @Test
+    void layoutTellsWhichFaultyBoxStillHoldsAnOrder() {
+        box.setStatus("FAULT");
+        box.setPreFaultStatus("OCCUPIED");
+        LockerBox restored = new LockerBox();
+        restored.setId(6L);
+        restored.setLockerId(LOCKER_ID);
+        restored.setBoxNumber(4);
+        restored.setStatus("AVAILABLE");
+        restored.setActive(true);
+        restored.setPreFaultStatus("OCCUPIED");
+        when(boxRepository.findByLockerIdOrderByRowIndexAscColIndexAsc(LOCKER_ID)).thenReturn(List.of(box, restored));
+
+        List<CellResponse> cells = service.layout(LOCKER_ID).cells();
+
+        assertEquals("OCCUPIED", cells.get(0).preFaultStatus(), "iot dựa vào đây để không mở thử ô lỗi còn hàng");
+        assertNull(cells.get(1).preFaultStatus(), "ô không còn bị giữ vì sự cố thì không báo trạng thái cũ");
     }
 
     private BoxIncidentResolutionRequest incident(String action, String seal) {

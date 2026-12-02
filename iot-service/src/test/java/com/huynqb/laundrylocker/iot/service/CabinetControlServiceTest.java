@@ -30,7 +30,7 @@ import static org.mockito.Mockito.*;
 @MockitoSettings(strictness = Strictness.LENIENT)
 class CabinetControlServiceTest {
 
-    static final long LOCKER = 7L, TECH = 42L, OTHER_TECH = 43L;
+    static final long LOCKER = 7L, TECH = 42L, OTHER_TECH = 43L, FAULTY_FULL_BOX = 46L, FAULTY_RESERVED_BOX = 47L;
 
     @Mock LockerMqttService mqtt;
     @Mock LockerClient lockerClient;
@@ -101,7 +101,11 @@ class CabinetControlServiceTest {
                 LOCKER, "CAB-TU01", "Tủ thật", List.of(
                         new com.huynqb.laundrylocker.iot.dto.LockerLayoutView.Cell(44L, 1, 0, 0, "FAULT"),
                         new com.huynqb.laundrylocker.iot.dto.LockerLayoutView.Cell(BOX, 2, 0, 1, "AVAILABLE"),
-                        new com.huynqb.laundrylocker.iot.dto.LockerLayoutView.Cell(FULL_BOX, 3, 0, 2, "OCCUPIED")))));
+                        new com.huynqb.laundrylocker.iot.dto.LockerLayoutView.Cell(FULL_BOX, 3, 0, 2, "OCCUPIED"),
+                        new com.huynqb.laundrylocker.iot.dto.LockerLayoutView.Cell(FAULTY_FULL_BOX, 4, 1, 0, "FAULT",
+                                "OCCUPIED"),
+                        new com.huynqb.laundrylocker.iot.dto.LockerLayoutView.Cell(FAULTY_RESERVED_BOX, 5, 1, 1,
+                                "PENDING_CHECK", "RESERVED")))));
     }
 
     // ---- F3-G19: KTV đang giữ phiếu, lệnh an toàn, nhật ký mở ô ----
@@ -144,6 +148,19 @@ class CabinetControlServiceTest {
         assertEquals("BOX_NOT_IN_LOCKER", assertThrows(BusinessException.class,
                 () -> service.openBox(LOCKER, 999L, TECH, "LOCKER_TECHNICIAN")).getCode());
         verify(mqtt, never()).sendUnlockCommandAsync(anyLong(), anyLong());
+    }
+
+    @Test
+    void faultyBoxStillHoldingAnOrderIsNotTestOpened() {
+        BusinessException ex = assertThrows(BusinessException.class,
+                () -> service.openBox(LOCKER, FAULTY_FULL_BOX, TECH, "LOCKER_TECHNICIAN"));
+        assertEquals("BOX_IN_USE", ex.getCode());
+        assertTrue(ex.getMessage().contains("báo sự cố nhưng vẫn còn hàng"), ex.getMessage());
+        verify(mqtt, never()).sendUnlockCommandAsync(anyLong(), anyLong());
+
+        // Ô lỗi đã giữ chỗ nhưng chưa có hàng thì vẫn mở thử được.
+        when(mqtt.sendUnlockCommandAsync(LOCKER, FAULTY_RESERVED_BOX)).thenReturn(accepted());
+        assertEquals(true, service.openBox(LOCKER, FAULTY_RESERVED_BOX, TECH, "LOCKER_TECHNICIAN").get("accepted"));
     }
 
     @Test
