@@ -21,6 +21,9 @@ public interface DronePickupRepository extends JpaRepository<DronePickup, Long> 
 
     List<DronePickup> findByTechnicianIdAndStatusInOrderByCreatedAtDesc(Long technicianId, Collection<String> statuses);
 
+    /// Mọi lần lấy hàng tận nhà của một KTV — lịch sử đơn đã xong của KTV (F3-G19).
+    List<DronePickup> findByTechnicianId(Long technicianId);
+
     boolean existsByTechnicianIdAndStatusIn(Long technicianId, Collection<String> statuses);
 
     /// Khoá dòng: hai KTV cùng bấm nhận, hoặc job hết hạn chạy trùng lúc KTV bấm, không được chạy xen.

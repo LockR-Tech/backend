@@ -279,6 +279,72 @@ class DroneDeliveryQueryServiceTest {
         assertNull(response.currentLongitude());
     }
 
+    // ---- F3-G19: đơn đã xong của KTV ----
+
+    private LockerOrder finished(long id, String status, java.time.LocalDateTime updatedAt) {
+        LockerOrder order = order();
+        order.setId(id);
+        order.setOrderCode("ORD-" + id);
+        order.setStatus(status);
+        order.setDeliveryStage("DELIVERED");
+        order.setUpdatedAt(updatedAt);
+        return order;
+    }
+
+    private DroneMission missionFor(long orderId, Long assignedBy) {
+        DroneMission mission = mission(assignedBy);
+        mission.setId(1000L + orderId);
+        mission.setOrderId(orderId);
+        return mission;
+    }
+
+    @Test
+    void finishedHistoryKeepsOnlyMyFinishedOrdersNewestFirstAndPages() {
+        var now = java.time.LocalDateTime.now();
+        when(missionRepository.findByAssignedByUserId(77L)).thenReturn(List.of(
+                missionFor(31L, 77L), missionFor(32L, 77L), missionFor(33L, 77L)));
+        when(pickupRepository.findByTechnicianId(77L)).thenReturn(List.of());
+        when(missionRepository.findByOrderIdIn(any())).thenReturn(List.of(
+                missionFor(31L, 77L), missionFor(32L, 77L), missionFor(33L, 77L)));
+        when(pickupRepository.findByOrderIdIn(any())).thenReturn(List.of());
+        when(orderRepository.findAllById(any())).thenReturn(List.of(
+                finished(31L, "COMPLETED", now.minusDays(2)),
+                finished(32L, "CANCELED", now.minusHours(1)),
+                finished(33L, "STORING", now)));
+
+        var first = service.finishedForTechnician(77L, 0, 1);
+        assertEquals(2, first.totalElements());
+        assertEquals(2, first.totalPages());
+        assertEquals(List.of("ORD-32"), first.content().stream().map(DroneDeliveryOrderResponse::orderCode).toList());
+        assertEquals(List.of("ORD-31"), service.finishedForTechnician(77L, 1, 1).content().stream()
+                .map(DroneDeliveryOrderResponse::orderCode).toList());
+    }
+
+    @Test
+    void finishedHistoryHidesOrdersWhoseFlightAnotherTechnicianTook() {
+        when(missionRepository.findByAssignedByUserId(77L)).thenReturn(List.of());
+        var pickup = new com.huynqb.laundrylocker.order.model.DronePickup();
+        pickup.setOrderId(31L);
+        pickup.setTechnicianId(77L);
+        pickup.setStatus(com.huynqb.laundrylocker.order.model.DronePickup.PICKED_UP);
+        when(pickupRepository.findByTechnicianId(77L)).thenReturn(List.of(pickup));
+        when(pickupRepository.findByOrderIdIn(any())).thenReturn(List.of(pickup));
+        when(missionRepository.findByOrderIdIn(any())).thenReturn(List.of(missionFor(31L, 88L)));
+        when(orderRepository.findAllById(any())).thenReturn(List.of(
+                finished(31L, "COMPLETED", java.time.LocalDateTime.now())));
+
+        assertEquals(0, service.finishedForTechnician(77L, 0, 20).totalElements());
+    }
+
+    @Test
+    void finishedHistoryIsEmptyForATechnicianWithoutWork() {
+        when(missionRepository.findByAssignedByUserId(77L)).thenReturn(List.of());
+        when(pickupRepository.findByTechnicianId(77L)).thenReturn(List.of());
+        var page = service.finishedForTechnician(77L, 0, 500);
+        assertEquals(0, page.totalElements());
+        assertEquals(DroneDeliveryQueryService.MAX_HISTORY_PAGE_SIZE, page.size());
+    }
+
     private LockerOrder order() {
         LockerOrder order = new LockerOrder();
         order.setId(21L);

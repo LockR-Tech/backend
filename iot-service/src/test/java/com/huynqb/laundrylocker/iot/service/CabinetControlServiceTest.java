@@ -6,6 +6,8 @@ import com.huynqb.laundrylocker.common.dto.ApiResponse;
 import com.huynqb.laundrylocker.common.exception.BusinessException;
 import com.huynqb.laundrylocker.iot.client.LockerClient;
 import com.huynqb.laundrylocker.iot.dto.LockerView;
+import com.huynqb.laundrylocker.iot.model.BoxAccessLog;
+import com.huynqb.laundrylocker.iot.repository.BoxAccessLogRepository;
 import com.huynqb.laundrylocker.iot.settings.TestIotRules;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -34,11 +36,14 @@ class CabinetControlServiceTest {
     @Mock LockerClient lockerClient;
     @Mock CabinetControlLogService logs;
     @Mock CabinetLayoutLookup layoutLookup;
+    @Mock BoxAccessLogRepository accessLogs;
     CabinetControlService service;
 
     @BeforeEach
     void setUp() {
-        service = new CabinetControlService(mqtt, lockerClient, TestIotRules.of(Map.of()), logs, layoutLookup);
+        service = new CabinetControlService(mqtt, lockerClient, TestIotRules.of(Map.of()), logs, layoutLookup, accessLogs);
+        when(lockerClient.holdsActiveReport(anyLong(), anyLong())).thenReturn(ApiResponse.ok(false));
+        stubLayout();
         when(lockerClient.lockers(List.of(LOCKER))).thenReturn(
                 ApiResponse.ok(List.of(new LockerView(LOCKER, "CAB-TU01", "Tủ thật", TECH))));
     }
@@ -89,6 +94,94 @@ class CabinetControlServiceTest {
         assertEquals("TIMEOUT", r.get("status"));
         verify(logs).recordWeb(eq(LOCKER), eq(TECH), eq("BOX_OPEN"), isNull(), eq(44L), isNull(),
                 eq("TIMEOUT"), contains("không phản hồi"));
+    }
+
+    private void stubLayout() {
+        when(layoutLookup.layout(LOCKER)).thenReturn(java.util.Optional.of(new com.huynqb.laundrylocker.iot.dto.LockerLayoutView(
+                LOCKER, "CAB-TU01", "Tủ thật", List.of(
+                        new com.huynqb.laundrylocker.iot.dto.LockerLayoutView.Cell(44L, 1, 0, 0, "FAULT"),
+                        new com.huynqb.laundrylocker.iot.dto.LockerLayoutView.Cell(BOX, 2, 0, 1, "AVAILABLE"),
+                        new com.huynqb.laundrylocker.iot.dto.LockerLayoutView.Cell(FULL_BOX, 3, 0, 2, "OCCUPIED")))));
+    }
+
+    // ---- F3-G19: KTV đang giữ phiếu, lệnh an toàn, nhật ký mở ô ----
+
+    @Test
+    void technicianHoldingAnInProgressReportControlsTheLocker() {
+        when(lockerClient.holdsActiveReport(LOCKER, OTHER_TECH)).thenReturn(ApiResponse.ok(true));
+        when(mqtt.sendLidCommandAsync(LOCKER, 1, "home")).thenReturn(accepted());
+        Map<String, Object> r = service.lid(LOCKER, 1, "home", OTHER_TECH, "LOCKER_TECHNICIAN");
+        assertEquals(true, r.get("accepted"));
+        verify(logs).recordWeb(LOCKER, OTHER_TECH, "LID_HOME", 1, null, null, "ACCEPTED", "Tủ đã nhận lệnh nắp home");
+    }
+
+    @Test
+    void ticketHolderGetsOnlySafeCommandsAndLogs() {
+        when(lockerClient.holdsActiveReport(LOCKER, OTHER_TECH)).thenReturn(ApiResponse.ok(true));
+        when(mqtt.sendUnlockCommandAsync(LOCKER, BOX)).thenReturn(accepted());
+        assertEquals(true, service.openBox(LOCKER, BOX, OTHER_TECH, "LOCKER_TECHNICIAN").get("accepted"));
+        service.logs(LOCKER, 20, OTHER_TECH, "LOCKER_TECHNICIAN");
+        assertEquals("CABINET_FORBIDDEN", assertThrows(BusinessException.class,
+                () -> service.lid(LOCKER, 1, "open", OTHER_TECH, "LOCKER_TECHNICIAN")).getCode());
+        assertEquals("CABINET_FORBIDDEN", assertThrows(BusinessException.class,
+                () -> service.requireLockerInScope(LOCKER, OTHER_TECH, "LOCKER_TECHNICIAN")).getCode(),
+                "gán Pi / cấu hình phần cứng vẫn chỉ cho KTV phụ trách tủ");
+        assertEquals("CABINET_FORBIDDEN", assertThrows(BusinessException.class,
+                () -> service.panel(LOCKER, OTHER_TECH, "LOCKER_TECHNICIAN")).getCode());
+    }
+
+    @Test
+    void reportLookupFailureKeepsTheLockerClosedToOtherTechnicians() {
+        when(lockerClient.holdsActiveReport(LOCKER, OTHER_TECH)).thenThrow(new RuntimeException("down"));
+        assertEquals("CABINET_FORBIDDEN", assertThrows(BusinessException.class,
+                () -> service.lid(LOCKER, 1, "stop", OTHER_TECH, "LOCKER_TECHNICIAN")).getCode());
+    }
+
+    @Test
+    void technicianCannotOpenABoxHoldingAnOrder() {
+        assertEquals("BOX_IN_USE", assertThrows(BusinessException.class,
+                () -> service.openBox(LOCKER, FULL_BOX, TECH, "LOCKER_TECHNICIAN")).getCode());
+        assertEquals("BOX_NOT_IN_LOCKER", assertThrows(BusinessException.class,
+                () -> service.openBox(LOCKER, 999L, TECH, "LOCKER_TECHNICIAN")).getCode());
+        verify(mqtt, never()).sendUnlockCommandAsync(anyLong(), anyLong());
+    }
+
+    @Test
+    void adminStillOpensAnyBox() {
+        when(mqtt.sendUnlockCommandAsync(LOCKER, FULL_BOX)).thenReturn(accepted());
+        assertEquals(true, service.openBox(LOCKER, FULL_BOX, 999L, "ADMIN").get("accepted"));
+    }
+
+    @Test
+    void jogAndTuningAreAdminOnly() {
+        assertEquals("CABINET_ADMIN_ONLY", assertThrows(BusinessException.class,
+                () -> service.lidJog(LOCKER, 1, 1, "open", TECH, "LOCKER_TECHNICIAN")).getCode());
+        assertEquals("CABINET_ADMIN_ONLY", assertThrows(BusinessException.class,
+                () -> service.lidTune(LOCKER, 1, Map.of("rps", 1.5), TECH, "LOCKER_TECHNICIAN")).getCode());
+        verify(mqtt, never()).sendLidJogAsync(anyLong(), anyInt(), anyDouble(), any());
+        verify(mqtt, never()).sendLidTuneAsync(anyLong(), anyInt(), any());
+    }
+
+    @Test
+    void accessLogsHideTheActorFromTechniciansAndRespectScope() {
+        BoxAccessLog row = new BoxAccessLog();
+        row.setId(5L);
+        row.setLockerId(LOCKER);
+        row.setBoxId(BOX);
+        row.setActorUserId(CUSTOMER);
+        row.setCredentialType("PIN");
+        row.setResult("SUCCESS");
+        when(accessLogs.findByLockerIdOrderByCreatedAtDescIdDesc(eq(LOCKER), any())).thenReturn(List.of(row));
+
+        var techView = service.accessLogs(LOCKER, null, TECH, "LOCKER_TECHNICIAN");
+        assertEquals(1, techView.size());
+        assertNull(techView.get(0).actorUserId());
+        assertEquals("PIN", techView.get(0).credentialType());
+        assertEquals(CUSTOMER, service.accessLogs(LOCKER, 500, 999L, "ADMIN").get(0).actorUserId());
+        verify(accessLogs).findByLockerIdOrderByCreatedAtDescIdDesc(LOCKER,
+                org.springframework.data.domain.PageRequest.of(0, CabinetControlService.MAX_ACCESS_LOGS));
+        assertEquals("CABINET_FORBIDDEN", assertThrows(BusinessException.class,
+                () -> service.accessLogs(LOCKER, 10, OTHER_TECH, "LOCKER_TECHNICIAN")).getCode());
     }
 
     @Test
@@ -163,7 +256,7 @@ class CabinetControlServiceTest {
         return new CabinetControlService(mqtt, lockerClient, TestIotRules.of(Map.of(
                 com.huynqb.laundrylocker.iot.settings.IotSettingsCatalog.TEST_OPEN_ENABLED, enabled,
                 com.huynqb.laundrylocker.iot.settings.IotSettingsCatalog.TEST_OPEN_USER_IDS, userIds,
-                com.huynqb.laundrylocker.iot.settings.IotSettingsCatalog.TEST_OPEN_LOCKER_IDS, lockerIds)), logs, layoutLookup);
+                com.huynqb.laundrylocker.iot.settings.IotSettingsCatalog.TEST_OPEN_LOCKER_IDS, lockerIds)), logs, layoutLookup, accessLogs);
     }
 
     private String testOpenError(CabinetControlService s, long lockerId, long boxId, Long userId) {

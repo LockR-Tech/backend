@@ -28,6 +28,11 @@ public interface LockerClient {
     @GetMapping("/internal/lockers/batch")
     ApiResponse<List<LockerView>> lockers(@RequestParam(value = "ids", required = false) List<Long> ids);
 
+    /// KTV đang giữ (IN_PROGRESS) một phiếu sự cố của tủ này — cho KTV đang sửa tủ không do mình
+    /// phụ trách dùng lệnh an toàn và xem nhật ký của tủ (F3-G19).
+    @GetMapping("/internal/lockers/{id}/reports/in-progress/holder")
+    ApiResponse<Boolean> holdsActiveReport(@PathVariable Long id, @RequestParam("userId") Long userId);
+
     /// Tủ báo mở ô thất bại (FAILED/JAMMED) ⇒ ô chuyển FAULT + mở/gộp phiếu sự cố (docs F3.07).
     /// Body giống `BoxFaultRequest` của locker-service (`reason`).
     @PostMapping("/internal/boxes/{id}/fault")

@@ -92,7 +92,17 @@ public class CabinetControlController {
         return ApiResponse.ok(control.logs(lockerId, limit, userId, roles));
     }
 
-    /// Mở một ô của tủ.
+    /// Nhật ký mở ô của tủ (khách, kiosk, KTV, cảnh báo phần cứng), mới nhất trước — KTV xem khi sửa tủ (F3-G19).
+    @GetMapping("/api/locker-technician/cabinet/{lockerId}/access-logs")
+    public ApiResponse<List<com.huynqb.laundrylocker.iot.dto.BoxAccessLogResponse>> accessLogs(
+            @PathVariable Long lockerId,
+            @RequestParam(required = false) Integer limit,
+            @RequestHeader(value = "X-User-Id", required = false) Long userId,
+            @RequestHeader(value = "X-User-Roles", required = false) String roles) {
+        return ApiResponse.ok(control.accessLogs(lockerId, limit, userId, roles));
+    }
+
+    /// Mở một ô của tủ. KTV không mở được ô đang giữ hàng của đơn.
     @PostMapping("/api/locker-technician/cabinet/{lockerId}/boxes/{boxId}/open")
     public ApiResponse<Map<String, Object>> openBox(
             @PathVariable Long lockerId,
@@ -126,7 +136,7 @@ public class CabinetControlController {
                 control.lid(lockerId, axis, action, userId, roles));
     }
 
-    /// Chạy nắp N vòng về phía mở/đóng. Body: {"revolutions": 2, "direction": "open"|"close"}.
+    /// Chạy nắp N vòng về phía mở/đóng (chỉ ADMIN). Body: {"revolutions": 2, "direction": "open"|"close"}.
     @PostMapping("/api/locker-technician/cabinet/{lockerId}/lid/{axis}/jog")
     public ApiResponse<Map<String, Object>> jog(
             @PathVariable Long lockerId,
@@ -140,7 +150,7 @@ public class CabinetControlController {
                 control.lidJog(lockerId, axis, revolutions, direction, userId, roles));
     }
 
-    /// Chỉnh thông số nắp. Body: {"rps": 1.5, "pulse_us": 1000, "steps_per_rev": 400, ...}.
+    /// Chỉnh thông số nắp (chỉ ADMIN). Body: {"rps": 1.5, "pulse_us": 1000, "steps_per_rev": 400, ...}.
     @PutMapping("/api/locker-technician/cabinet/{lockerId}/lid/{axis}/tuning")
     public ApiResponse<Map<String, Object>> tune(
             @PathVariable Long lockerId,

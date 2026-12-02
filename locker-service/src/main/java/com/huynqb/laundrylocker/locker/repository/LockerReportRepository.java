@@ -27,6 +27,9 @@ public interface LockerReportRepository extends JpaRepository<LockerReport, Long
 
     List<LockerReport> findByAssignedToUserIdOrderByCreatedAtDesc(Long assignedToUserId);
 
+    /// KTV đang giữ một phiếu của tủ (iot-service cho dùng lệnh an toàn + xem nhật ký tủ, F3-G19).
+    boolean existsByLockerIdAndAssignedToUserIdAndStatus(Long lockerId, Long assignedToUserId, String status);
+
     Optional<LockerReport> findFirstByBoxIdAndStatusInOrderByCreatedAtDesc(Long boxId, List<String> statuses);
 
     Optional<LockerReport> findFirstByDroneUnitIdAndStatusInOrderByCreatedAtDesc(
