@@ -18,6 +18,10 @@ public interface AuthClient {
     @PostMapping("/users/{userId}/password")
     ApiResponse<Map<String, Object>> changePassword(@PathVariable Long userId, @RequestBody Map<String, Object> request);
 
+    /// Body `{newPassword}`. Admin đặt mật khẩu mới (không cần mật khẩu cũ) và thu hồi mọi refresh token.
+    @PutMapping("/users/{userId}/password")
+    ApiResponse<Map<String, Object>> adminSetPassword(@PathVariable Long userId, @RequestBody Map<String, Object> request);
+
     /// Mỗi phần tử `{userId, provider, emailVerified, status, hasPassword}`.
     @GetMapping("/accounts/by-users")
     ApiResponse<List<Map<String, Object>>> accountsByUsers(@RequestParam("userIds") List<Long> userIds);

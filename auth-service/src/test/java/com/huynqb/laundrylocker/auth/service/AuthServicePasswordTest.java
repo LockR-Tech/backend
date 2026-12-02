@@ -183,6 +183,40 @@ class AuthServicePasswordTest {
         assertFalse(saved.getValue().getPasswordSet());
     }
 
+    @Test
+    void adminSetPasswordEncodesMarksPasswordSetAndRevokesTokens() {
+        account.setPasswordSet(false);
+
+        Map<String, Object> result = service.adminSetPassword(10L, "TempPass#123");
+
+        assertEquals("hash:TempPass#123", account.getPasswordHash());
+        assertTrue(account.getPasswordSet());
+        assertTrue(otherDevice.getRevoked());
+        assertEquals(true, result.get("hasPassword"));
+        assertEquals(1, result.get("revokedTokens"));
+    }
+
+    @Test
+    void adminSetPasswordRejectsShortOrBlankPassword() {
+        assertEquals("AUTH_NEW_PASSWORD_REQUIRED", assertThrows(BusinessException.class,
+                () -> service.adminSetPassword(10L, "   ")).getCode());
+        assertEquals("AUTH_PASSWORD_INVALID", assertThrows(BusinessException.class,
+                () -> service.adminSetPassword(10L, "12345")).getCode());
+        assertEquals("hash:old-secret", account.getPasswordHash());
+        assertFalse(otherDevice.getRevoked());
+    }
+
+    @Test
+    void adminSetPasswordRejectsDeletedAccount() {
+        account.setStatus("DELETED");
+
+        BusinessException error = assertThrows(BusinessException.class,
+                () -> service.adminSetPassword(10L, "ValidPass123"));
+
+        assertEquals("AUTH_ACCOUNT_ALREADY_DELETED", error.getCode());
+        assertEquals("hash:old-secret", account.getPasswordHash());
+    }
+
     /// tempToken mà phone-login cấp cho số chưa có tài khoản (bước bắt buộc trước complete-registration).
     private String phoneTempToken(String phone) {
         when(authAccountRepository.findByPhoneNumber(anyString())).thenReturn(Optional.empty());

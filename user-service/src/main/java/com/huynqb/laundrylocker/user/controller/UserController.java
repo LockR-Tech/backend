@@ -1,6 +1,7 @@
 package com.huynqb.laundrylocker.user.controller;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.huynqb.laundrylocker.common.audit.ActionLog;
 import com.huynqb.laundrylocker.common.dto.ApiResponse;
 import com.huynqb.laundrylocker.common.dto.UserSummary;
 import com.huynqb.laundrylocker.common.exception.BusinessException;
@@ -19,6 +20,7 @@ import com.huynqb.laundrylocker.user.dto.UserProfileView;
 import com.huynqb.laundrylocker.user.service.UserProfileService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.util.StringUtils;
 import org.springframework.web.bind.annotation.*;
@@ -39,6 +41,9 @@ public class UserController {
     private final AuthClient authClient;
     private final NotificationClient notificationClient;
     private final ObjectMapper objectMapper;
+
+    @Autowired(required = false)
+    private ActionLog actionLog;
 
     // /api/users/** đi qua gateway với mọi JWT hợp lệ, nên quyền kiểm ở đây: tạo/liệt kê chỉ ADMIN
     // (web dùng /api/admin/users), đọc/sửa theo id chỉ chính chủ hoặc ADMIN.
@@ -449,6 +454,33 @@ public class UserController {
         userProfileService.get(id);
         syncAuthStatus(id, resolved);
         return ApiResponse.ok("USER_STATUS_UPDATED", "User status updated", userProfileService.updateStatus(id, resolved));
+    }
+
+    /// Admin đặt/cấp lại mật khẩu mới khi khách hàng không tự dùng được quên mật khẩu.
+    /// Kiểm tra hồ sơ tồn tại + độ dài mật khẩu trước, rồi đẩy sang auth-service (bật `passwordSet`,
+    /// thu hồi mọi refresh token cũ) và ghi nhật ký thao tác (không lưu mật khẩu).
+    @PutMapping("/api/admin/users/{id}/password")
+    public ApiResponse<Map<String, Object>> adminResetPassword(
+            @PathVariable Long id,
+            @RequestBody(required = false) Map<String, Object> request) {
+        Object raw = request == null ? null : (request.containsKey("newPassword") ? request.get("newPassword") : request.get("password"));
+        String newPassword = raw == null ? "" : String.valueOf(raw);
+        if (!StringUtils.hasText(newPassword)) {
+            throw new BusinessException("USER_PASSWORD_REQUIRED", "Vui lòng nhập mật khẩu mới");
+        }
+        if (newPassword.length() < 6 || newPassword.length() > 100) {
+            throw new BusinessException("USER_PASSWORD_INVALID", "Mật khẩu mới phải từ 6 đến 100 ký tự");
+        }
+        UserSummary target = userProfileService.get(id);
+        Map<String, Object> result = fetchFromAuth(
+                () -> authClient.adminSetPassword(id, Map.of("newPassword", newPassword))).data();
+        if (actionLog != null) {
+            String contact = target.email() != null ? target.email() : target.phoneNumber();
+            String label = !StringUtils.hasText(target.fullName()) ? contact
+                    : contact == null ? target.fullName() : target.fullName() + " · " + contact;
+            actionLog.record(ActionLog.Entry.of("USER_PASSWORD_RESET", "USER", id, label));
+        }
+        return ApiResponse.ok("USER_PASSWORD_UPDATED", "Password updated", result);
     }
 
     private void syncAuthStatus(Long userId, String status) {

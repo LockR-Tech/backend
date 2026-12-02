@@ -226,6 +226,21 @@ class AssistantServiceTest {
         assertEquals(1, withoutOrders.size());
     }
 
+    @Test
+    void recentConversationsExposeLastAssistantReply() {
+        when(conversations.listRecent(eq(USER), eq(20), eq(0))).thenReturn(List.of(
+                new ConversationRow(
+                        15L, USER, "Phí gia hạn là bao nhiêu?",
+                        LocalDateTime.now(), LocalDateTime.now(), 2,
+                        "Phí gia hạn là 1.000đ mỗi giờ.", false)));
+
+        List<ChatDtos.ConversationView> list = service().recentConversations(USER, 0, 20);
+
+        assertEquals(1, list.size());
+        assertEquals("Phí gia hạn là 1.000đ mỗi giờ.", list.get(0).lastAnswer());
+        assertFalse(list.get(0).lastAnswerRefused());
+    }
+
     private AssistantService service() {
         AssistantRules rules = new AssistantRules(
                 BusinessSettings.inMemory("assistant", new AssistantSettingsCatalog(), settings));

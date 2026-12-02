@@ -50,7 +50,7 @@ public final class OrderNextActions {
             return "WAIT_FOR_BOX_INCIDENT";
         }
         return switch (order.getStatus()) {
-            case "INITIALIZED" -> "PAY_AND_DROP";
+            case "INITIALIZED" -> isPaidOrFree(order) ? "DROP_ITEMS" : "PAY_AND_DROP";
             case "STORING" -> "PICKUP";
             case "COMPLETED" -> "DONE";
             case "CANCELED" -> "CANCELED";
@@ -62,6 +62,7 @@ public final class OrderNextActions {
     public static String nextActionMessage(LockerOrder order) {
         return switch (nextAction(order)) {
             case "PAY_AND_DROP" -> "Pay and place storage items in locker.";
+            case "DROP_ITEMS" -> "Place storage items in locker.";
             case "WAIT_FOR_DRONE" -> "Maintenance will accept and launch the drone delivery.";
             case "WAIT_FOR_PICKUP" -> "A drone technician will come to the pickup address to collect the parcel.";
             case "DROP_PARCEL_FOR_DRONE" ->
@@ -94,6 +95,18 @@ public final class OrderNextActions {
                     || "READY_FOR_PICKUP".equalsIgnoreCase(order.getDeliveryStage());
             return active && "UNPAID".equalsIgnoreCase(order.getPaymentStatus());
         }
-        return "INITIALIZED".equals(order.getStatus());
+        return "INITIALIZED".equals(order.getStatus()) && !isPaidOrFree(order);
+    }
+
+    static boolean isPaidOrFree(LockerOrder order) {
+        if ("PAID".equalsIgnoreCase(order.getPaymentStatus())) {
+            return true;
+        }
+        BigDecimal total = order.getTotalPrice();
+        if (total == null || total.compareTo(BigDecimal.ZERO) <= 0) {
+            return true;
+        }
+        BigDecimal paid = order.getPaidAmount();
+        return paid != null && paid.compareTo(total) >= 0;
     }
 }
