@@ -142,6 +142,16 @@ public class AuthController {
         return ApiResponse.ok("PASSWORD_CHANGED", "Password changed", authService.changePassword(userId, request));
     }
 
+    /// Admin đặt/cấp lại mật khẩu mới cho người dùng (user-service gọi). Thu hồi mọi refresh token.
+    @PutMapping("/internal/auth/users/{userId}/password")
+    public ApiResponse<Map<String, Object>> adminSetPassword(
+            @PathVariable Long userId, @RequestBody AdminResetPasswordRequest request) {
+        return ApiResponse.ok(
+                "PASSWORD_RESET_BY_ADMIN",
+                "Password updated",
+                authService.adminSetPassword(userId, request == null ? null : request.newPassword()));
+    }
+
     /// Admin khoá/mở người dùng (user-service gọi). INACTIVE ⇒ không đăng nhập/làm mới token được nữa.
     @PutMapping("/internal/auth/users/{userId}/status")
     public ApiResponse<Map<String, Object>> updateAccountStatus(

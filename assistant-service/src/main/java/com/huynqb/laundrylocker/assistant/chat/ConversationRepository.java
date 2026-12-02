@@ -18,7 +18,12 @@ public class ConversationRepository {
     public static final String ASSISTANT = "ASSISTANT";
 
     public record ConversationRow(
-            long id, long userId, String title, LocalDateTime createdAt, LocalDateTime updatedAt, int messageCount) {
+            long id, long userId, String title, LocalDateTime createdAt, LocalDateTime updatedAt, int messageCount,
+            String lastAnswer, boolean lastAnswerRefused) {
+        public ConversationRow(
+                long id, long userId, String title, LocalDateTime createdAt, LocalDateTime updatedAt, int messageCount) {
+            this(id, userId, title, createdAt, updatedAt, messageCount, null, false);
+        }
     }
 
     public record MessageRow(
@@ -27,7 +32,11 @@ public class ConversationRepository {
     }
 
     private static final String CONVERSATION_COLUMNS = "c.id, c.user_id, c.title, c.created_at, c.updated_at, "
-            + "(SELECT count(*) FROM assistant_messages m WHERE m.conversation_id = c.id) AS message_count";
+            + "(SELECT count(*) FROM assistant_messages m WHERE m.conversation_id = c.id) AS message_count, "
+            + "(SELECT m.content FROM assistant_messages m WHERE m.conversation_id = c.id AND m.role = 'ASSISTANT' "
+            + "ORDER BY m.id DESC LIMIT 1) AS last_answer, "
+            + "COALESCE((SELECT m.refused FROM assistant_messages m WHERE m.conversation_id = c.id AND m.role = 'ASSISTANT' "
+            + "ORDER BY m.id DESC LIMIT 1), false) AS last_answer_refused";
 
     private final JdbcTemplate jdbc;
 
@@ -114,7 +123,9 @@ public class ConversationRepository {
             rs.getString("title"),
             time(rs, "created_at"),
             time(rs, "updated_at"),
-            rs.getInt("message_count"));
+            rs.getInt("message_count"),
+            rs.getString("last_answer"),
+            rs.getBoolean("last_answer_refused"));
 
     private static final RowMapper<MessageRow> MESSAGE_MAPPER = (rs, i) -> new MessageRow(
             rs.getLong("id"),

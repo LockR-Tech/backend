@@ -484,6 +484,34 @@ public class AuthService {
         return issue(account, user.roles());
     }
 
+    /// Admin đặt/cấp lại mật khẩu mới cho người dùng (user-service gọi khi khách không dùng được
+    /// chức năng quên mật khẩu). Đặt lại hash mật khẩu, bật `passwordSet = true` và thu hồi mọi
+    /// refresh token để phiên cũ không còn hiệu lực.
+    @Transactional
+    public Map<String, Object> adminSetPassword(Long userId, String newPassword) {
+        if (!StringUtils.hasText(newPassword)) {
+            throw new BusinessException("AUTH_NEW_PASSWORD_REQUIRED", "Vui lòng nhập mật khẩu mới");
+        }
+        if (newPassword.length() < 6 || newPassword.length() > 100) {
+            throw new BusinessException("AUTH_PASSWORD_INVALID", "Mật khẩu mới phải từ 6 đến 100 ký tự");
+        }
+        AuthAccount account = authAccountRepository
+                .findByUserId(userId)
+                .orElseThrow(() -> new BusinessException(
+                        "AUTH_USER_NOT_FOUND",
+                        "Không tìm thấy tài khoản",
+                        org.springframework.http.HttpStatus.NOT_FOUND));
+        requireNotDeleted(account);
+        account.setPasswordHash(passwordEncoder.encode(newPassword));
+        account.setPasswordSet(true);
+        int revoked = revokeRefreshTokens(account.getId());
+        Map<String, Object> result = new HashMap<>();
+        result.put("userId", userId);
+        result.put("hasPassword", true);
+        result.put("revokedTokens", revoked);
+        return result;
+    }
+
     /// Admin khoá/mở người dùng (user-service gọi). Khoá ⇒ thu hồi mọi refresh token để phiên đang mở
     /// không gia hạn được; access token đã cấp vẫn dùng được tới khi hết hạn (JWT không trạng thái).
     @Transactional

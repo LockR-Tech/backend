@@ -28,7 +28,8 @@ public final class ChatDtos {
     }
 
     public record ConversationView(
-            long id, long userId, String title, int messageCount, LocalDateTime createdAt, LocalDateTime updatedAt) {
+            long id, long userId, String title, int messageCount, LocalDateTime createdAt, LocalDateTime updatedAt,
+            String lastAnswer, boolean lastAnswerRefused) {
     }
 
     public record MessageView(

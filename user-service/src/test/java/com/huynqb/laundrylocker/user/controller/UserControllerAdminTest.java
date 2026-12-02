@@ -225,4 +225,35 @@ class UserControllerAdminTest {
 
         assertNull(controller.adminGet(5L).data().provider());
     }
+
+    @Test
+    void adminResetPasswordValidatesLengthAndForwardsToAuth() {
+        when(authClient.adminSetPassword(anyLong(), anyMap())).thenReturn(ApiResponse.ok(Map.of("hasPassword", true)));
+
+        BusinessException blank = assertThrows(BusinessException.class,
+                () -> controller.adminResetPassword(5L, Map.of("newPassword", "   ")));
+        assertEquals("USER_PASSWORD_REQUIRED", blank.getCode());
+
+        BusinessException tooShort = assertThrows(BusinessException.class,
+                () -> controller.adminResetPassword(5L, Map.of("newPassword", "12345")));
+        assertEquals("USER_PASSWORD_INVALID", tooShort.getCode());
+        verify(authClient, never()).adminSetPassword(anyLong(), anyMap());
+
+        ApiResponse<Map<String, Object>> res =
+                controller.adminResetPassword(5L, Map.of("newPassword", "Support#2026"));
+
+        assertEquals("USER_PASSWORD_UPDATED", res.code());
+        verify(userProfileService).get(5L);
+        verify(authClient).adminSetPassword(5L, Map.of("newPassword", "Support#2026"));
+    }
+
+    @Test
+    void adminResetPasswordRejectsUnknownUserWithoutCallingAuth() {
+        when(userProfileService.get(404L)).thenThrow(new NotFoundException("User", 404L));
+
+        assertThrows(NotFoundException.class,
+                () -> controller.adminResetPassword(404L, Map.of("newPassword", "Support#2026")));
+
+        verify(authClient, never()).adminSetPassword(anyLong(), anyMap());
+    }
 }

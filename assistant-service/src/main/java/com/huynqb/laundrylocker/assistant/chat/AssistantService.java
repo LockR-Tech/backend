@@ -290,7 +290,8 @@ public class AssistantService {
 
     private static ConversationView view(ConversationRow row) {
         return new ConversationView(
-                row.id(), row.userId(), row.title(), row.messageCount(), row.createdAt(), row.updatedAt());
+                row.id(), row.userId(), row.title(), row.messageCount(), row.createdAt(), row.updatedAt(),
+                row.lastAnswer(), row.lastAnswerRefused());
     }
 
     private static BusinessException unavailable(ProviderException ex) {
