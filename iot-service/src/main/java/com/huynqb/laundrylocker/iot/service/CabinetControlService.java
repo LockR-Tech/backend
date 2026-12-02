@@ -152,7 +152,8 @@ public class CabinetControlService {
                 .toList();
     }
 
-    /// Ô phải thuộc tủ và không giữ hàng của đơn; không tra được sơ đồ thì từ chối.
+    /// Ô phải thuộc tủ và không giữ hàng của đơn — kể cả ô bị báo sự cố khi đang chứa hàng (FAULT nhưng trước đó
+    /// OCCUPIED); không tra được sơ đồ thì từ chối.
     private void requireFreeBox(Long lockerId, Long boxId, String label) {
         var layout = layoutLookup.layout(lockerId).orElseThrow(() -> new BusinessException(
                 "LOCKER_LOOKUP_FAILED", "Không tra được sơ đồ tủ, chưa " + label + " được",
@@ -160,9 +161,11 @@ public class CabinetControlService {
         var cell = layout.cells().stream().filter(c -> boxId.equals(c.id())).findFirst()
                 .orElseThrow(() -> new BusinessException(
                         "BOX_NOT_IN_LOCKER", "Ô này không thuộc tủ " + lockerId, HttpStatus.NOT_FOUND));
-        if ("OCCUPIED".equalsIgnoreCase(cell.status())) {
+        if (cell.holdsParcel()) {
             throw new BusinessException("BOX_IN_USE",
-                    "Ô " + cell.boxNumber() + " đang giữ hàng của một đơn — không " + label, HttpStatus.CONFLICT);
+                    "Ô " + cell.boxNumber() + (cell.status() != null && !"OCCUPIED".equalsIgnoreCase(cell.status())
+                            ? " đang báo sự cố nhưng vẫn còn hàng của một đơn — không "
+                            : " đang giữ hàng của một đơn — không ") + label, HttpStatus.CONFLICT);
         }
     }
 

@@ -5485,7 +5485,8 @@ public class LockerService {
                 box.getArucoMarkerSizeCm(),
                 box.getArucoAssignedAt(),
                 box.getArucoAssignedBy(),
-                box.getActive());
+                box.getActive(),
+                isFaultHold(box.getStatus()) ? box.getPreFaultStatus() : null);
     }
 
     /// Ô tắt cờ hoạt động thì reserveBox luôn từ chối ⇒ không báo "AVAILABLE" cho app/kiosk/admin nữa mà báo
