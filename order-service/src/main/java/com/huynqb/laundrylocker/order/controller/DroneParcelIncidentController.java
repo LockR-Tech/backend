@@ -45,6 +45,15 @@ public class DroneParcelIncidentController {
         return ApiResponse.ok(service.camera(orderId, userId, roles));
     }
 
+    /// Admin xem camera trực tiếp của drone từ trang chi tiết phần cứng (qua Cloudflare Tunnel HTTPS).
+    @GetMapping("/api/admin/drone-orders/drones/{droneCode}/camera")
+    public ApiResponse<Map<String, Object>> adminDroneCamera(
+            @PathVariable String droneCode,
+            @RequestHeader(value = "X-User-Roles", required = false) String roles) {
+        requireAdmin(roles);
+        return ApiResponse.ok(service.adminDroneCamera(droneCode));
+    }
+
     /// F1-G16 — người gửi / người nhận xem camera drone trong lúc drone đang bay.
     @GetMapping("/api/orders/{orderId}/drone-delivery/camera")
     public ApiResponse<Map<String, Object>> customerCamera(

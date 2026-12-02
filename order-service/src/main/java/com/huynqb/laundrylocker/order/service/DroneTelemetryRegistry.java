@@ -52,6 +52,16 @@ public class DroneTelemetryRegistry {
         return entry != null && nowMs - entry.receivedAtMs() <= liveWindowMs && entry.frame().autopilotConnected();
     }
 
+    /// Pi companion còn gửi telemetry (không yêu cầu Pixhawk/autopilot đang cắm).
+    public boolean isPiOnline(String droneCode, long windowMs) {
+        return isPiOnline(droneCode, windowMs, System.currentTimeMillis());
+    }
+
+    boolean isPiOnline(String droneCode, long windowMs, long nowMs) {
+        Entry entry = droneCode == null ? null : latest.get(droneCode);
+        return entry != null && nowMs - entry.receivedAtMs() <= windowMs;
+    }
+
     public Optional<DroneTelemetryFrame> latest(String droneCode) {
         Entry entry = droneCode == null ? null : latest.get(droneCode);
         return entry == null ? Optional.empty() : Optional.of(entry.frame());

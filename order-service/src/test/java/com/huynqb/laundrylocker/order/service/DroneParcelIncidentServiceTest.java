@@ -869,6 +869,31 @@ class DroneParcelIncidentServiceTest {
         assertNotEquals(DroneCameraLinkSigner.signature("k", "D", 1), DroneCameraLinkSigner.signature("k", "D", 2));
     }
 
+    @Test
+    void adminDroneCameraWorksWithoutMissionAndFallsBackToDeviceKey() {
+        when(telemetryRegistry.latest("DRONE-S550-07"))
+                .thenReturn(Optional.of(frameWithCamera("https://live-drone-test.trycloudflare.com/stream.mjpg")));
+        when(telemetryRegistry.isPiOnline("DRONE-S550-07", 60_000L)).thenReturn(true);
+        when(telemetryRegistry.isLive("DRONE-S550-07")).thenReturn(false);
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "cameraStreamSecret", "");
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "telemetrySecret", "root-telemetry-secret");
+
+        Map<String, Object> cam = service.adminDroneCamera("DRONE-S550-07");
+
+        assertEquals("DRONE-S550-07", cam.get("droneCode"));
+        assertEquals(true, cam.get("piOnline"));
+        assertEquals(false, cam.get("telemetryLive"));
+        assertEquals("CONNECTING", cam.get("status"));
+        assertEquals(true, cam.get("integrationAvailable"));
+        assertEquals("MJPEG", cam.get("streamType"));
+        assertEquals(true, cam.get("streamSigned"));
+        String url = (String) cam.get("streamUrl");
+        assertTrue(url.startsWith("https://live-drone-test.trycloudflare.com/stream.mjpg?drone=DRONE-S550-07&exp="), url);
+        long exp = Long.parseLong(url.replaceAll(".*[?&]exp=(\\d+).*", "$1"));
+        String expectedDeviceKey = DroneTelemetrySigner.deviceKey("root-telemetry-secret", "DRONE-S550-07");
+        assertTrue(url.endsWith("&sig=" + DroneCameraLinkSigner.signature(expectedDeviceKey, "DRONE-S550-07", exp)), url);
+    }
+
     private static LockerOrder policyOrder() {
         LockerOrder order = new LockerOrder();
         order.setId(21L);

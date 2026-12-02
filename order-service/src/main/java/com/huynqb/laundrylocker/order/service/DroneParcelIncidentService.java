@@ -108,9 +108,12 @@ public class DroneParcelIncidentService {
     @Value("${app.drone.camera.stream-url-template:}")
     private String cameraStreamUrlTemplate;
 
-    /// Khoá chung với Pi để ký link xem camera qua Cloudflare Tunnel (F1-G16); trống = không ký (dev / LAN).
+    /// Khoá chung với Pi để ký link xem camera qua Cloudflare Tunnel (F1-G16); trống ⇒ suy từ DRONE_TELEMETRY_SECRET (DEVICE_KEY của drone).
     @Value("${app.drone.camera.stream-secret:}")
     private String cameraStreamSecret;
+
+    @Value("${app.drone.telemetry.secret:}")
+    private String telemetrySecret;
 
     /// Link xem camera dùng được trong bao lâu; app / web xin link mới trước khi hết hạn.
     @Value("${app.drone.camera.link-ttl-seconds:600}")
@@ -366,7 +369,7 @@ public class DroneParcelIncidentService {
             return result;
         }
         DroneCameraLinkSigner.SignedLink link = DroneCameraLinkSigner.sign(
-                streamBase, mission.getDroneCode(), cameraStreamSecret, cameraLinkTtlSeconds, Instant.now());
+                streamBase, mission.getDroneCode(), effectiveCameraSecret(mission.getDroneCode()), cameraLinkTtlSeconds, Instant.now());
         result.put("status", "CONNECTING");
         result.put("integrationAvailable", true);
         result.put("streamType", streamBase.toLowerCase().contains(".m3u8") ? "HLS" : "MJPEG");
@@ -377,6 +380,59 @@ public class DroneParcelIncidentService {
             result.put("streamExpiresAt", link.expiresAt().toString());
         }
         return result;
+    }
+
+    /// Admin xem camera trực tiếp của một drone (trang chi tiết phần cứng drone, không cần đơn đang bay).
+    /// Luôn trả link HTTPS đã ký qua Cloudflare Tunnel khi Pi đã báo `cameraPublicUrl` hoặc có cấu hình template.
+    @Transactional(readOnly = true)
+    public Map<String, Object> adminDroneCamera(String droneCode) {
+        String code = droneCode == null ? "" : droneCode.trim();
+        DroneTelemetryFrame frame = StringUtils.hasText(code)
+                ? telemetryRegistry.latest(code).orElse(null)
+                : null;
+        boolean piOnline = StringUtils.hasText(code) && telemetryRegistry.isPiOnline(code, 60_000L);
+        boolean telemetryLive = StringUtils.hasText(code) && telemetryRegistry.isLive(code);
+
+        Map<String, Object> result = new HashMap<>();
+        result.put("droneCode", code);
+        result.put("piOnline", piOnline);
+        result.put("telemetryLive", telemetryLive);
+        result.put("mavlinkStatus", frame != null && frame.link() != null && frame.link().mavlink() != null
+                ? frame.link().mavlink() : "DISCONNECTED");
+        result.put("observedAt", frame == null || frame.observedAt() == null ? "" : frame.observedAt());
+
+        String reported = frame == null || frame.pi() == null ? null
+                : DroneCameraLinkSigner.isPublicHttps(frame.pi().cameraPublicUrl())
+                ? frame.pi().cameraPublicUrl() : frame.pi().cameraStreamUrl();
+        String streamBase = StringUtils.hasText(cameraStreamUrlTemplate)
+                ? cameraStreamUrlTemplate.replace("{droneCode}", code)
+                : DroneCameraLinkSigner.isPublicHttps(reported) ? reported.trim() : null;
+        if (streamBase == null) {
+            result.put("status", piOnline ? "UNAVAILABLE" : "OFFLINE");
+            result.put("integrationAvailable", false);
+            return result;
+        }
+        DroneCameraLinkSigner.SignedLink link = DroneCameraLinkSigner.sign(
+                streamBase, code, effectiveCameraSecret(code), cameraLinkTtlSeconds, Instant.now());
+        result.put("status", piOnline ? "CONNECTING" : "OFFLINE");
+        result.put("integrationAvailable", true);
+        result.put("streamType", streamBase.toLowerCase().contains(".m3u8") ? "HLS" : "MJPEG");
+        result.put("streamUrl", link.url());
+        result.put("streamSigned", link.expiresAt() != null);
+        if (link.expiresAt() != null) {
+            result.put("streamExpiresAt", link.expiresAt().toString());
+        }
+        return result;
+    }
+
+    private String effectiveCameraSecret(String droneCode) {
+        if (StringUtils.hasText(cameraStreamSecret)) {
+            return cameraStreamSecret.trim();
+        }
+        if (StringUtils.hasText(telemetrySecret) && StringUtils.hasText(droneCode)) {
+            return DroneTelemetrySigner.deviceKey(telemetrySecret.trim(), droneCode);
+        }
+        return "";
     }
 
     @Transactional(readOnly = true)

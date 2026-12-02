@@ -226,15 +226,21 @@ public class DroneTelemetryService {
     private void syncBatteryQuietly(String droneCode, DroneTelemetryFrame frame, long now) {
         Integer battery = frame.batteryPercent();
         String mavlink = frame.link() != null && frame.link().mavlink() != null ? frame.link().mavlink() : "DISCONNECTED";
+        String publicCamUrl = frame.pi() != null && DroneCameraLinkSigner.isPublicHttps(frame.pi().cameraPublicUrl())
+                ? frame.pi().cameraPublicUrl().trim() : null;
+        String camUrl = publicCamUrl != null
+                ? publicCamUrl
+                : (frame.pi() != null ? frame.pi().cameraStreamUrl() : null);
         BatterySync last = lastBattery.get(droneCode);
         boolean batteryChanged = last == null || !java.util.Objects.equals(last.percent(), battery);
         boolean mavlinkChanged = last == null || !java.util.Objects.equals(last.mavlink(), mavlink);
+        boolean camUrlChanged = last == null || !java.util.Objects.equals(last.cameraUrl(), camUrl);
         boolean intervalElapsed = last == null || (now - last.atMs() >= 3000);
 
-        if (!batteryChanged && !mavlinkChanged && !intervalElapsed) {
+        if (!batteryChanged && !mavlinkChanged && !camUrlChanged && !intervalElapsed) {
             return;
         }
-        lastBattery.put(droneCode, new BatterySync(battery, mavlink, now));
+        lastBattery.put(droneCode, new BatterySync(battery, mavlink, camUrl, now));
         try {
             java.math.BigDecimal voltage = frame.battery() != null && frame.battery().voltageV() != null
                     ? java.math.BigDecimal.valueOf(frame.battery().voltageV()) : null;
@@ -243,7 +249,6 @@ public class DroneTelemetryService {
             String mac = frame.pi() != null ? frame.pi().macAddress() : null;
             String ip = frame.pi() != null ? frame.pi().ipAddress() : null;
             String fw = frame.pi() != null ? frame.pi().firmware() : null;
-            String camUrl = frame.pi() != null ? frame.pi().cameraStreamUrl() : null;
             String camStatus = frame.pi() != null ? frame.pi().cameraStatus() : (camUrl != null ? "LIVE" : "OFFLINE");
             String mode = frame.flight() != null && frame.flight().mode() != null ? frame.flight().mode() : "UNKNOWN";
             Boolean armed = frame.flight() != null && frame.flight().armed() != null ? frame.flight().armed() : Boolean.FALSE;
@@ -307,6 +312,6 @@ public class DroneTelemetryService {
     record Route(double[] source, double[] destination, double lengthM) {
     }
 
-    private record BatterySync(Integer percent, String mavlink, long atMs) {
+    private record BatterySync(Integer percent, String mavlink, String cameraUrl, long atMs) {
     }
 }

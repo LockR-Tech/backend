@@ -244,6 +244,33 @@ class DroneTelemetryServiceTest {
     }
 
     @Test
+    void publicCameraTunnelUrlIsPreferredWhenSyncingToLockerService() {
+        clock += 1_000;
+        DroneTelemetryFrame withTunnel = new DroneTelemetryFrame(
+                1, DRONE, clock, Instant.ofEpochMilli(clock).toString(),
+                new DroneTelemetryFrame.Link("disconnected", null),
+                new DroneTelemetryFrame.Position(null, null, null, null, null, true),
+                new DroneTelemetryFrame.Gps(null, null, null, true),
+                new DroneTelemetryFrame.Battery(null, null, null, null, true),
+                new DroneTelemetryFrame.Velocity(null, null, null, true),
+                new DroneTelemetryFrame.Flight(null, null, null, null, true),
+                new DroneTelemetryFrame.Landed(null, null, true),
+                new DroneTelemetryFrame.PiInfo(
+                        "88:A2:9E:D9:FD:67",
+                        "192.168.0.178",
+                        "v1.0.0",
+                        "http://192.168.0.178:8080/stream.mjpg",
+                        "LIVE",
+                        "https://quick-cam-test.trycloudflare.com/stream.mjpg"));
+
+        service.ingest(DRONE, withTunnel);
+
+        verify(lockerDroneClient, times(1)).reportTelemetry(argThat(r ->
+                DRONE.equals(r.code())
+                        && "https://quick-cam-test.trycloudflare.com/stream.mjpg".equals(r.cameraStreamUrl())));
+    }
+
+    @Test
     void anOlderFrameArrivingLateIsDropped() {
         mission.setStatus("LAUNCHING");
         DroneTelemetryFrame airborne = frame("IN_AIR", SOURCE[0], SOURCE[1], 3, 0.5, 14.8);
