@@ -18,6 +18,11 @@ public interface MaintenanceScheduleRepository extends JpaRepository<Maintenance
 
     List<MaintenanceSchedule> findByPendingReportId(Long pendingReportId);
 
+    /// Lịch chưa xoá của một tủ / một drone — đồng bộ KTV phụ trách lịch theo KTV phụ trách thiết bị.
+    List<MaintenanceSchedule> findByLockerIdAndDeletedAtIsNull(Long lockerId);
+
+    List<MaintenanceSchedule> findByDroneUnitIdAndDeletedAtIsNull(Long droneUnitId);
+
     /** Lịch Drone vừa được tạo nhưng chưa có biên bản nghiệm thu lần đầu. */
     boolean existsByDroneUnitIdAndActiveTrueAndLastDoneAtIsNull(Long droneUnitId);
 

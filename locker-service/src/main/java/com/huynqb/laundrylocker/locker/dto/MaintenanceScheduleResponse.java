@@ -48,7 +48,24 @@ public record MaintenanceScheduleResponse(
         // Ngày bắt đầu hiệu lực của kế hoạch
         LocalDateTime startDate,
         // true khi KTV đang xem đã từng kiểm tra lịch này nhưng hiện lịch đã được phân công cho KTV khác
-        Boolean reassignedToOther) {
+        Boolean reassignedToOther,
+        // Kỳ hiện tại đến hạn hôm nay (theo ngày VN) và chưa được kiểm tra
+        Boolean dueToday,
+        // Kỳ hiện tại đã quá hạn (hạn trước hôm nay theo ngày VN) mà chưa được kiểm tra ⇒ Admin được giao KTV thay thế
+        Boolean overdue,
+        // Số ngày quá hạn của kỳ hiện tại (0 khi chưa quá hạn)
+        Integer overdueDays,
+        // KTV thay thế đang được giao riêng kỳ hiện tại (null khi KTV phụ trách thiết bị tự làm)
+        Long substituteTechnicianId,
+        String substituteTechnicianName,
+        LocalDateTime substituteAssignedAt,
+        String substituteReason,
+        // Góc nhìn của người gọi: ADMIN | PRIMARY (KTV phụ trách thiết bị) | SUBSTITUTE (KTV thay thế 1 kỳ) | FORMER (KTV cũ)
+        String viewerRole,
+        // Khi viewerRole = SUBSTITUTE: lượt giao thay của chính người xem (ACTIVE | COMPLETED) và hạn của kỳ đó
+        Long substitutionId,
+        String substitutionStatus,
+        LocalDateTime substitutionCycleDueAt) {
 
     public MaintenanceScheduleResponse(
             Long id,
@@ -66,7 +83,8 @@ public record MaintenanceScheduleResponse(
         this(id, lockerId, lockerName, lockerCode, droneUnitId, droneCode, title, intervalDays,
                 lastDoneAt, nextDueAt, active, due, null, null, "NORMAL", null, null, null, null, null, null,
                 List.of(), null, null, null, null, null, Boolean.TRUE.equals(active) ? (Boolean.TRUE.equals(due) ? "ONGOING" : "UPCOMING") : "ENDED",
-                false, null, false, null, nextDueAt, false);
+                false, null, false, null, nextDueAt, false,
+                false, false, 0, null, null, null, null, "ADMIN", null, null, null);
     }
 
     public MaintenanceScheduleResponse(
@@ -93,7 +111,8 @@ public record MaintenanceScheduleResponse(
                 lastDoneAt, nextDueAt, active, due, assignedTechnicianId, assignedTechnicianName,
                 priority, description, checklist, storeId, address, null, null, List.of(), null, null, null, null,
                 null, Boolean.TRUE.equals(active) ? (Boolean.TRUE.equals(due) ? "ONGOING" : "UPCOMING") : "ENDED",
-                false, null, false, null, nextDueAt, false);
+                false, null, false, null, nextDueAt, false,
+                false, false, 0, null, null, null, null, "ADMIN", null, null, null);
     }
 }
 

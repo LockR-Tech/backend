@@ -119,6 +119,15 @@ public class LockerService {
     @Autowired(required = false)
     private ObjectProvider<ActionLog> actionLog;
 
+    /// KTV thay thế MỘT kỳ kiểm tra quá hạn. Tiêm qua field (không qua constructor) để các test dựng
+    /// LockerService bằng tay vẫn chạy; null ⇒ coi như không có lượt giao thay nào.
+    @Autowired(required = false)
+    private MaintenanceScheduleSubstitutionRepository substitutionRepository;
+
+    void setSubstitutionRepository(MaintenanceScheduleSubstitutionRepository substitutionRepository) {
+        this.substitutionRepository = substitutionRepository;
+    }
+
     private void audit(ActionLog.Entry entry, Long actorUserId, String rolesHeader) {
         ActionLog logger = actionLog == null ? null : actionLog.getIfAvailable();
         if (logger == null || entry == null) {
@@ -315,6 +324,7 @@ public class LockerService {
         }
         locker.setAssignedTechnicianId(technicianId);
         LockerUnit saved = lockerRepository.save(locker);
+        syncScheduleTechnicianWithDevice(scheduleRepository.findByLockerIdAndDeletedAtIsNull(lockerId), technicianId);
         // Có / mất KTV phụ trách đổi việc tủ có nhận đơn mới không (F3-G16) ⇒ app và kiosk tải lại danh sách tủ.
         publishLockerCatalogChanged(lockerId);
         publishLockerAvailabilityChanged(lockerId);
@@ -2452,7 +2462,14 @@ public class LockerService {
             schedule.setDroneUnitId(request.droneUnitId());
         }
 
-        if (resolvedAssigneeId != null) {
+        // KTV phụ trách lịch = KTV phụ trách thiết bị. Chỉ khi thiết bị chưa có KTV mới dùng KTV Admin chọn.
+        Long deviceTechnicianId = targetLocker != null
+                ? targetLocker.getAssignedTechnicianId()
+                : (targetDrone != null ? targetDrone.getAssignedTechnicianId() : null);
+        if (admin && deviceTechnicianId != null) {
+            resolvedAssigneeId = deviceTechnicianId;
+        }
+        if (resolvedAssigneeId != null && !Objects.equals(resolvedAssigneeId, deviceTechnicianId)) {
             requireTechnician(resolvedAssigneeId, scheduleTechnicianRole(schedule));
         }
         int intervalDays = request.intervalDays() == null ? 0 : request.intervalDays();
@@ -2542,21 +2559,65 @@ public class LockerService {
                 }
             }
         }
+        // Các kỳ Admin giao riêng cho KTV này (KTV thay thế 1 kỳ quá hạn) — ưu tiên lượt đang hiệu lực.
+        Map<Long, MaintenanceScheduleSubstitution> ownSubstitutionBySchedule = new HashMap<>();
+        if (technicianId != null && substitutionRepository != null) {
+            for (MaintenanceScheduleSubstitution sub : substitutionRepository
+                    .findBySubstituteTechnicianIdAndStatusInOrderByCreatedAtDesc(technicianId, VISIBLE_SUBSTITUTION_STATUSES)) {
+                ownSubstitutionBySchedule.merge(sub.getScheduleId(), sub,
+                        (kept, next) -> !kept.isActive() && next.isActive() ? next : kept);
+            }
+        }
         return scheduleRepository.findByDeletedAtIsNullOrderByNextDueAtAsc().stream()
                 .filter(s -> technicianId == null
                         || technicianId.equals(s.getAssignedTechnicianId())
+                        || ownSubstitutionBySchedule.containsKey(s.getId())
                         || latestOwnLogBySchedule.containsKey(s.getId()))
                 .filter(s -> !"LOCKER".equalsIgnoreCase(target) || s.getLockerId() != null)
                 .filter(s -> !"DRONE".equalsIgnoreCase(target) || s.getDroneUnitId() != null)
                 .filter(s -> lockerId == null || lockerId.equals(s.getLockerId()))
                 .filter(s -> droneUnitId == null || droneUnitId.equals(s.getDroneUnitId()))
                 .map(s -> {
-                    boolean reassignedAway = technicianId != null && !technicianId.equals(s.getAssignedTechnicianId());
-                    return toSchedule(s, technicianNames, reassignedAway ? latestOwnLogBySchedule.get(s.getId()) : null);
+                    ScheduleView view = viewForTechnician(
+                            s, technicianId, ownSubstitutionBySchedule.get(s.getId()), latestOwnLogBySchedule.get(s.getId()));
+                    return view == null ? null : toSchedule(s, technicianNames, view);
                 })
+                .filter(Objects::nonNull)
                 .filter(dto -> matchesScheduleStatusFilter(dto, normalizedStatus))
                 .sorted(SCHEDULE_NEAREST_FIRST)
                 .toList();
+    }
+
+    /// Góc nhìn của KTV `technicianId` với một lịch:
+    /// - PRIMARY: KTV phụ trách thiết bị (= KTV phụ trách lịch) ⇒ thấy đầy đủ, kể cả kỳ đã giao cho người khác.
+    /// - SUBSTITUTE: KTV được Admin giao thay MỘT kỳ quá hạn. Lượt đang hiệu lực ⇒ thấy kỳ hiện tại để kiểm tra;
+    ///   đã nộp biên bản ⇒ chỉ thấy kết quả của chính mình, không thấy các kỳ sau.
+    /// - FORMER: KTV cũ (thiết bị đã đổi KTV) ⇒ chỉ thấy lần kiểm tra gần nhất của chính mình.
+    /// Trả về null khi không có gì để hiện.
+    private ScheduleView viewForTechnician(
+            MaintenanceSchedule s,
+            Long technicianId,
+            MaintenanceScheduleSubstitution ownSubstitution,
+            MaintenanceInspectionLog latestOwnLog) {
+        if (technicianId == null) {
+            return ScheduleView.ADMIN;
+        }
+        if (technicianId.equals(s.getAssignedTechnicianId())) {
+            return ScheduleView.PRIMARY;
+        }
+        if (ownSubstitution != null) {
+            if (ownSubstitution.isActive() && isCurrentCycle(ownSubstitution, s)) {
+                return new ScheduleView(VIEWER_SUBSTITUTE, null, ownSubstitution);
+            }
+            MaintenanceInspectionLog substituteLog = ownSubstitution.getInspectionLogId() == null
+                    ? null
+                    : inspectionLogRepository.findById(ownSubstitution.getInspectionLogId()).orElse(null);
+            if (substituteLog == null) {
+                substituteLog = latestOwnLog;
+            }
+            return substituteLog == null ? null : new ScheduleView(VIEWER_SUBSTITUTE, substituteLog, ownSubstitution);
+        }
+        return latestOwnLog == null ? null : new ScheduleView(VIEWER_FORMER, latestOwnLog, null);
     }
 
     private static boolean matchesScheduleStatusFilter(MaintenanceScheduleResponse dto, String normalizedStatus) {
@@ -2565,6 +2626,12 @@ public class LockerService {
         }
         if ("AWAITING_REVIEW".equals(normalizedStatus)) {
             return Boolean.TRUE.equals(dto.awaitingAdminReview());
+        }
+        if ("DUE_OVERDUE".equals(normalizedStatus)) {
+            return Boolean.TRUE.equals(dto.dueToday()) || Boolean.TRUE.equals(dto.overdue());
+        }
+        if ("OVERDUE".equals(normalizedStatus)) {
+            return Boolean.TRUE.equals(dto.overdue());
         }
         return normalizedStatus.equalsIgnoreCase(dto.lifecycleStatus());
     }
@@ -2611,6 +2678,10 @@ public class LockerService {
         long ongoingCount = base.stream().filter(s -> "ONGOING".equals(s.lifecycleStatus())).count();
         long upcomingCount = base.stream().filter(s -> "UPCOMING".equals(s.lifecycleStatus())).count();
         long endedCount = base.stream().filter(s -> "ENDED".equals(s.lifecycleStatus())).count();
+        long dueOrOverdueCount = base.stream()
+                .filter(s -> Boolean.TRUE.equals(s.dueToday()) || Boolean.TRUE.equals(s.overdue()))
+                .count();
+        long overdueCount = base.stream().filter(s -> Boolean.TRUE.equals(s.overdue())).count();
 
         // Thống kê theo thiết bị (lọc theo KTV + status, giữ nguyên đếm của từng thiết bị để chuyển đổi nhanh)
         List<MaintenanceScheduleResponse> deviceFacetPool = targetAndSearch.stream()
@@ -2657,7 +2728,8 @@ public class LockerService {
                 content, safePage, safeSize, totalElements, totalPages,
                 awaitingReviewCount, ongoingCount, upcomingCount, endedCount,
                 deviceCounts, technicianCounts,
-                deviceFacetPool.size(), techFacetPool.size());
+                deviceFacetPool.size(), techFacetPool.size(),
+                dueOrOverdueCount, overdueCount);
     }
 
     /// Xem phân bổ lịch bảo trì Drone theo trạm (locker) và kiểm tra xem kế hoạch dự kiến
@@ -2953,6 +3025,253 @@ public class LockerService {
                 || normalizeCriteria(dto.locationNote()).contains(normalizedSearch);
     }
 
+    // ---- KTV thay thế MỘT kỳ kiểm tra quá hạn ----
+
+    private static final String VIEWER_ADMIN = "ADMIN";
+    private static final String VIEWER_PRIMARY = "PRIMARY";
+    private static final String VIEWER_SUBSTITUTE = "SUBSTITUTE";
+    private static final String VIEWER_FORMER = "FORMER";
+    private static final List<String> VISIBLE_SUBSTITUTION_STATUSES =
+            List.of(MaintenanceScheduleSubstitution.ACTIVE, MaintenanceScheduleSubstitution.COMPLETED);
+
+    /// Góc nhìn khi dựng DTO lịch. `limitedLog != null` ⇒ chỉ phản ánh biên bản đó của người xem
+    /// (KTV cũ, hoặc KTV thay thế đã nộp biên bản) — không lộ kỳ sau / người khác.
+    private record ScheduleView(
+            String role, MaintenanceInspectionLog limitedLog, MaintenanceScheduleSubstitution viewerSubstitution) {
+        static final ScheduleView ADMIN = new ScheduleView(VIEWER_ADMIN, null, null);
+        static final ScheduleView PRIMARY = new ScheduleView(VIEWER_PRIMARY, null, null);
+    }
+
+    /// Lượt giao thay chỉ áp dụng cho đúng kỳ có hạn `cycleDueAt` == `nextDueAt` hiện tại của lịch.
+    private static boolean isCurrentCycle(MaintenanceScheduleSubstitution sub, MaintenanceSchedule s) {
+        if (sub == null || s == null || sub.getCycleDueAt() == null || s.getNextDueAt() == null) {
+            return false;
+        }
+        return Math.abs(java.time.Duration.between(sub.getCycleDueAt(), s.getNextDueAt()).toSeconds()) < 1;
+    }
+
+    /// Lượt giao thay đang hiệu lực cho kỳ hiện tại của lịch (null nếu KTV phụ trách thiết bị tự làm).
+    private MaintenanceScheduleSubstitution activeSubstitution(MaintenanceSchedule s) {
+        if (substitutionRepository == null || s == null || s.getId() == null) {
+            return null;
+        }
+        List<MaintenanceScheduleSubstitution> active = substitutionRepository
+                .findByScheduleIdAndStatusOrderByCreatedAtDesc(s.getId(), MaintenanceScheduleSubstitution.ACTIVE);
+        if (active == null) {
+            return null;
+        }
+        return active.stream().filter(sub -> isCurrentCycle(sub, s)).findFirst().orElse(null);
+    }
+
+    /// Huỷ mọi lượt giao thay còn ACTIVE của lịch (Admin xoá lịch, dời hạn, hoặc kỳ đã được người khác hoàn tất).
+    private void cancelActiveSubstitutions(MaintenanceSchedule s, LocalDateTime now) {
+        if (substitutionRepository == null || s == null || s.getId() == null) {
+            return;
+        }
+        List<MaintenanceScheduleSubstitution> active = substitutionRepository
+                .findByScheduleIdAndStatusOrderByCreatedAtDesc(s.getId(), MaintenanceScheduleSubstitution.ACTIVE);
+        if (active == null || active.isEmpty()) {
+            return;
+        }
+        for (MaintenanceScheduleSubstitution sub : active) {
+            sub.setStatus(MaintenanceScheduleSubstitution.CANCELLED);
+            sub.setCancelledAt(now);
+        }
+        substitutionRepository.saveAll(active);
+    }
+
+    /// KTV phụ trách lịch kiểm tra luôn là KTV phụ trách thiết bị: đổi KTV của tủ / drone ⇒ đổi theo.
+    /// Lượt giao thay đang hiệu lực mà người thay thế chính là KTV mới thì không còn ý nghĩa ⇒ huỷ.
+    private void syncScheduleTechnicianWithDevice(List<MaintenanceSchedule> schedules, Long technicianId) {
+        if (schedules == null || schedules.isEmpty()) {
+            return;
+        }
+        LocalDateTime now = LocalDateTime.now();
+        List<MaintenanceSchedule> changed = new ArrayList<>();
+        for (MaintenanceSchedule s : schedules) {
+            if (Objects.equals(s.getAssignedTechnicianId(), technicianId)) {
+                continue;
+            }
+            s.setAssignedTechnicianId(technicianId);
+            changed.add(s);
+            MaintenanceScheduleSubstitution active = activeSubstitution(s);
+            if (active != null && Objects.equals(active.getSubstituteTechnicianId(), technicianId)) {
+                active.setStatus(MaintenanceScheduleSubstitution.CANCELLED);
+                active.setCancelledAt(now);
+                substitutionRepository.save(active);
+            }
+        }
+        if (!changed.isEmpty()) {
+            scheduleRepository.saveAll(changed);
+        }
+    }
+
+    /// Admin giao MỘT kỳ kiểm tra đã quá hạn cho KTV khác (KTV thay thế). Chỉ áp dụng khi kỳ hiện tại
+    /// quá hạn mà chưa ai kiểm tra; KTV phụ trách thiết bị vẫn giữ các kỳ sau. Chọn lại chính KTV phụ
+    /// trách thiết bị ⇒ trả kỳ về cho người đó (huỷ lượt giao thay).
+    @Transactional
+    public MaintenanceScheduleResponse assignSubstituteTechnician(
+            Long id, Long technicianId, String reason, Long actorUserId) {
+        MaintenanceSchedule schedule = scheduleRepository
+                .findById(id)
+                .orElseThrow(() -> new NotFoundException("MaintenanceSchedule", id));
+        if (!Boolean.TRUE.equals(schedule.getActive()) || schedule.getDeletedAt() != null) {
+            throw new BusinessException("SCHEDULE_INACTIVE", "Lịch kiểm tra đã ngưng", HttpStatus.CONFLICT);
+        }
+        assertNotInspectionInProgress(schedule);
+        if (technicianId == null) {
+            throw new BusinessException(
+                    "SUBSTITUTE_TECHNICIAN_REQUIRED", "Vui lòng chọn KTV thực hiện kỳ kiểm tra quá hạn");
+        }
+        MaintenanceScheduleResponse current = toSchedule(schedule);
+        if (!Boolean.TRUE.equals(current.overdue())) {
+            throw new BusinessException(
+                    "SCHEDULE_NOT_OVERDUE",
+                    "Chỉ được đổi KTV khi kỳ kiểm tra đã quá hạn mà KTV phụ trách chưa thực hiện",
+                    HttpStatus.CONFLICT);
+        }
+        MaintenanceScheduleSubstitution previous = activeSubstitution(schedule);
+        Long performerId = previous != null ? previous.getSubstituteTechnicianId() : schedule.getAssignedTechnicianId();
+        if (Objects.equals(performerId, technicianId)) {
+            throw new BusinessException(
+                    "SUBSTITUTE_SAME_TECHNICIAN", "KTV này đang phụ trách kỳ kiểm tra hiện tại", HttpStatus.CONFLICT);
+        }
+        boolean backToPrimary = Objects.equals(technicianId, schedule.getAssignedTechnicianId());
+        if (!backToPrimary) {
+            requireTechnician(technicianId, scheduleTechnicianRole(schedule));
+        }
+        LocalDateTime now = LocalDateTime.now();
+        String normalizedReason = StringUtils.hasText(reason) ? reason.trim() : null;
+        if (previous != null) {
+            previous.setStatus(MaintenanceScheduleSubstitution.CANCELLED);
+            previous.setCancelledAt(now);
+            substitutionRepository.save(previous);
+            notifySubstitutionRevoked(schedule, previous);
+        }
+        String actorName = resolveUserName(actorUserId);
+        String primaryName = schedule.getAssignedTechnicianId() == null
+                ? null
+                : resolveUserName(schedule.getAssignedTechnicianId());
+        // Nhắc lại từ đầu cho người thực hiện mới (mỗi ngày nhắc 1 lần theo lastDueNotifiedAt).
+        schedule.setLastDueNotifiedAt(null);
+        MaintenanceSchedule saved = scheduleRepository.save(schedule);
+        if (backToPrimary) {
+            notifySubstitutionReturnedToPrimary(saved);
+            audit(ActionLog.Entry.of("SCHEDULE_SUBSTITUTE_CANCELLED", "SCHEDULE", saved.getId(), saved.getTitle())
+                    .locker(saved.getLockerId())
+                    .change(previous == null ? null : previous.getSubstituteTechnicianName(), primaryName)
+                    .note(normalizedReason), actorUserId, "ADMIN");
+            return toSchedule(saved);
+        }
+        if (substitutionRepository == null) {
+            throw new BusinessException(
+                    "SUBSTITUTION_UNAVAILABLE", "Chưa hỗ trợ giao KTV thay thế", HttpStatus.SERVICE_UNAVAILABLE);
+        }
+        MaintenanceScheduleSubstitution sub = new MaintenanceScheduleSubstitution();
+        sub.setScheduleId(saved.getId());
+        sub.setCycleDueAt(saved.getNextDueAt());
+        sub.setOriginalTechnicianId(saved.getAssignedTechnicianId());
+        sub.setOriginalTechnicianName(primaryName);
+        sub.setSubstituteTechnicianId(technicianId);
+        sub.setSubstituteTechnicianName(resolveUserName(technicianId));
+        sub.setAssignedBy(actorUserId);
+        sub.setAssignedByName(actorName);
+        sub.setReason(normalizedReason);
+        sub.setStatus(MaintenanceScheduleSubstitution.ACTIVE);
+        sub.setCreatedAt(now);
+        substitutionRepository.save(sub);
+        notifySubstituteAssigned(saved, sub);
+        notifyPrimarySubstituted(saved, sub);
+        audit(ActionLog.Entry.of("SCHEDULE_SUBSTITUTE_ASSIGNED", "SCHEDULE", saved.getId(), saved.getTitle())
+                .locker(saved.getLockerId())
+                .change(previous != null ? previous.getSubstituteTechnicianName() : primaryName,
+                        sub.getSubstituteTechnicianName())
+                .note(normalizedReason), actorUserId, "ADMIN");
+        return toSchedule(saved);
+    }
+
+    private String scheduleTargetLabel(MaintenanceSchedule schedule) {
+        return schedule.getLockerId() != null
+                ? "tủ " + lockerLabel(schedule.getLockerId())
+                : "drone " + droneLabel(schedule.getDroneUnitId());
+    }
+
+    private Long scheduleDeviceTechnicianId(MaintenanceSchedule schedule) {
+        if (schedule.getLockerId() != null) {
+            return lockerRepository.findById(schedule.getLockerId())
+                    .map(LockerUnit::getAssignedTechnicianId)
+                    .orElse(null);
+        }
+        if (schedule.getDroneUnitId() != null) {
+            return droneUnitRepository.findById(schedule.getDroneUnitId())
+                    .map(DroneUnit::getAssignedTechnicianId)
+                    .orElse(null);
+        }
+        return null;
+    }
+
+    private static String vnDateLabel(LocalDateTime at) {
+        if (at == null) {
+            return "";
+        }
+        return at.atZone(java.time.ZoneId.systemDefault())
+                .withZoneSameInstant(java.time.ZoneId.of("Asia/Ho_Chi_Minh"))
+                .toLocalDate()
+                .format(java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy"));
+    }
+
+    private String scheduleEventType(MaintenanceSchedule schedule) {
+        return schedule.getLockerId() != null ? DomainEventNames.LOCKER_SCHEDULE_DUE : DRONE_SCHEDULE_DUE;
+    }
+
+    private void notifySubstituteAssigned(MaintenanceSchedule schedule, MaintenanceScheduleSubstitution sub) {
+        String primary = StringUtils.hasText(sub.getOriginalTechnicianName())
+                ? "KTV " + sub.getOriginalTechnicianName()
+                : "KTV phụ trách thiết bị";
+        String reasonPart = StringUtils.hasText(sub.getReason()) ? " Lý do: " + sub.getReason() + "." : "";
+        String msg = "Admin giao bạn kiểm tra thay kỳ quá hạn (hạn " + vnDateLabel(sub.getCycleDueAt()) + ") của lịch \""
+                + schedule.getTitle() + "\" tại " + scheduleTargetLabel(schedule)
+                + ". Bạn chỉ phụ trách 1 lần này; các kỳ sau vẫn do " + primary + " phụ trách." + reasonPart;
+        publishStaffNotification(
+                scheduleEventType(schedule), sub.getSubstituteTechnicianId(), schedule.getId(), "MAINTENANCE_SCHEDULE",
+                "Được giao kiểm tra thay 1 kỳ", msg);
+    }
+
+    private void notifyPrimarySubstituted(MaintenanceSchedule schedule, MaintenanceScheduleSubstitution sub) {
+        if (schedule.getAssignedTechnicianId() == null) {
+            return;
+        }
+        String substitute = StringUtils.hasText(sub.getSubstituteTechnicianName())
+                ? sub.getSubstituteTechnicianName()
+                : "KTV #" + sub.getSubstituteTechnicianId();
+        String msg = "Kỳ kiểm tra định kỳ \"" + schedule.getTitle() + "\" tại " + scheduleTargetLabel(schedule)
+                + " (hạn " + vnDateLabel(sub.getCycleDueAt()) + ") đã quá hạn và được Admin phân công cho KTV "
+                + substitute + ". Các kỳ sau bạn vẫn tiếp tục phụ trách kiểm tra.";
+        publishStaffNotification(
+                scheduleEventType(schedule), schedule.getAssignedTechnicianId(), schedule.getId(), "MAINTENANCE_SCHEDULE",
+                "Kỳ kiểm tra quá hạn đã giao cho KTV khác", msg);
+    }
+
+    private void notifySubstitutionRevoked(MaintenanceSchedule schedule, MaintenanceScheduleSubstitution sub) {
+        String msg = "Admin đã thu hồi kỳ kiểm tra thay (hạn " + vnDateLabel(sub.getCycleDueAt()) + ") của lịch \""
+                + schedule.getTitle() + "\" tại " + scheduleTargetLabel(schedule) + ". Bạn không cần thực hiện kỳ này nữa.";
+        publishStaffNotification(
+                scheduleEventType(schedule), sub.getSubstituteTechnicianId(), schedule.getId(), "MAINTENANCE_SCHEDULE",
+                "Kỳ kiểm tra thay đã được thu hồi", msg);
+    }
+
+    private void notifySubstitutionReturnedToPrimary(MaintenanceSchedule schedule) {
+        if (schedule.getAssignedTechnicianId() == null) {
+            return;
+        }
+        String msg = "Admin đã trả lại cho bạn kỳ kiểm tra quá hạn (hạn " + vnDateLabel(schedule.getNextDueAt())
+                + ") của lịch \"" + schedule.getTitle() + "\" tại " + scheduleTargetLabel(schedule)
+                + ". Vui lòng thực hiện kiểm tra ngay.";
+        publishStaffNotification(
+                scheduleEventType(schedule), schedule.getAssignedTechnicianId(), schedule.getId(), "MAINTENANCE_SCHEDULE",
+                "Kỳ kiểm tra quá hạn được trả lại", msg);
+    }
+
     /// KTV đã kiểm tra xong lần này: dời mốc đến hạn = now + intervalDays.
     @Transactional
     public MaintenanceScheduleResponse completeSchedule(Long id) {
@@ -3020,7 +3339,11 @@ public class LockerService {
                     && (schedule.getLockerId() != null || schedule.getDroneUnitId() != null);
             if (opensReport) {
                 if (pendingAdminReviewLog.getCreatedReportId() == null) {
-                    Long assigneeId = schedule.getAssignedTechnicianId();
+                    // Biên bản của KTV thay thế ⇒ phiếu sự cố của kỳ đó giao cho chính người kiểm tra.
+                    Long assigneeId = pendingAdminReviewLog.getSubstitutionId() != null
+                                    && pendingAdminReviewLog.getTechnicianId() != null
+                            ? pendingAdminReviewLog.getTechnicianId()
+                            : schedule.getAssignedTechnicianId();
                     Long techId = assigneeId != null ? assigneeId : actorUserId;
                     if (schedule.getLockerId() != null) {
                         linkedReport = openInspectionReport(schedule, req, outcome, techId, assigneeId);
@@ -3076,8 +3399,20 @@ public class LockerService {
         if (!admin && schedule.getNextDueAt() != null && now.isBefore(schedule.getNextDueAt())) {
             throw new BusinessException("SCHEDULE_NOT_DUE", "Lịch kiểm tra chưa đến hạn thực hiện", HttpStatus.CONFLICT);
         }
-        if (!admin && schedule.getAssignedTechnicianId() != null
-                && !schedule.getAssignedTechnicianId().equals(actorUserId)) {
+        // Kỳ quá hạn đã được Admin giao thay ⇒ chỉ KTV thay thế làm kỳ này; KTV phụ trách thiết bị làm các kỳ sau.
+        MaintenanceScheduleSubstitution activeSub = activeSubstitution(schedule);
+        Long performerId = activeSub != null ? activeSub.getSubstituteTechnicianId() : schedule.getAssignedTechnicianId();
+        if (!admin && performerId != null && !performerId.equals(actorUserId)) {
+            if (activeSub != null && Objects.equals(actorUserId, schedule.getAssignedTechnicianId())) {
+                String who = StringUtils.hasText(activeSub.getSubstituteTechnicianName())
+                        ? activeSub.getSubstituteTechnicianName()
+                        : "KTV #" + activeSub.getSubstituteTechnicianId();
+                throw new BusinessException(
+                        "SCHEDULE_SUBSTITUTED",
+                        "Kỳ kiểm tra này đã quá hạn và được Admin phân công cho KTV " + who
+                                + ". Các kỳ sau bạn vẫn phụ trách.",
+                        HttpStatus.FORBIDDEN);
+            }
             throw new BusinessException(
                     "SCHEDULE_NOT_ASSIGNED", "Chỉ KTV phụ trách lịch mới hoàn tất được lần kiểm tra",
                     HttpStatus.FORBIDDEN);
@@ -3123,10 +3458,14 @@ public class LockerService {
         // thì là KTV phụ trách lịch. Phiếu KHÔNG ĐẠT giao cho người kiểm tra đó chứ không giao cho tài
         // khoản admin; không xác định được thì định tuyến như phiếu thường.
         Long inspectorId = admin
-                ? (req != null && req.technicianId() != null ? req.technicianId() : schedule.getAssignedTechnicianId())
+                ? (req != null && req.technicianId() != null ? req.technicianId() : performerId)
                 : actorUserId;
         Long techId = inspectorId != null ? inspectorId : actorUserId;
         inspectionLog.setTechnicianId(techId);
+        boolean doneBySubstitute = activeSub != null && Objects.equals(techId, activeSub.getSubstituteTechnicianId());
+        if (doneBySubstitute) {
+            inspectionLog.setSubstitutionId(activeSub.getId());
+        }
 
         String techName = admin && req != null ? req.technicianName() : null;
         if (!StringUtils.hasText(techName) && techId != null) {
@@ -3172,6 +3511,18 @@ public class LockerService {
         }
         MaintenanceSchedule saved = scheduleRepository.save(schedule);
         inspectionLogRepository.save(inspectionLog);
+        if (activeSub != null) {
+            // Kỳ giao thay đã có biên bản ⇒ đóng lượt giao thay; người khác hoàn tất thay (Admin ghi hộ) ⇒ huỷ.
+            if (doneBySubstitute) {
+                activeSub.setStatus(MaintenanceScheduleSubstitution.COMPLETED);
+                activeSub.setInspectionLogId(inspectionLog.getId());
+                activeSub.setCompletedAt(now);
+            } else {
+                activeSub.setStatus(MaintenanceScheduleSubstitution.CANCELLED);
+                activeSub.setCancelledAt(now);
+            }
+            substitutionRepository.save(activeSub);
+        }
         String inspectionNote = (createdReport != null ? "Mở phiếu RPT-" + createdReport.getId() : null);
         if (req != null && StringUtils.hasText(req.note())) {
             inspectionNote = inspectionNote == null ? req.note().trim() : inspectionNote + " · " + req.note().trim();
@@ -3544,8 +3895,13 @@ public class LockerService {
                         + "). Vui lòng thực hiện ngay.";
             }
 
-            List<Long> recipients = schedule.getAssignedTechnicianId() != null
-                    ? List.of(schedule.getAssignedTechnicianId())
+            // Kỳ đã giao thay ⇒ nhắc KTV thay thế, không nhắc KTV phụ trách thiết bị nữa.
+            MaintenanceScheduleSubstitution activeSub = activeSubstitution(schedule);
+            Long performerId = activeSub != null
+                    ? activeSub.getSubstituteTechnicianId()
+                    : schedule.getAssignedTechnicianId();
+            List<Long> recipients = performerId != null
+                    ? List.of(performerId)
                     : techniciansByRole.computeIfAbsent(scheduleTechnicianRole(schedule), this::technicianIds);
             for (Long technicianId : recipients) {
                 publishStaffNotification(
@@ -3559,14 +3915,14 @@ public class LockerService {
                     cachedAdminIds = technicianIds("ADMIN");
                 }
                 if (!cachedAdminIds.isEmpty()) {
-                    String assignedTechName = schedule.getAssignedTechnicianId() != null
-                            ? resolveUserName(schedule.getAssignedTechnicianId())
-                            : null;
+                    String assignedTechName = performerId != null ? resolveUserName(performerId) : null;
                     String assigneeNote = StringUtils.hasText(assignedTechName)
-                            ? " (KTV phụ trách: " + assignedTechName + ")"
+                            ? (activeSub != null
+                                    ? " (KTV thay thế kỳ này: " + assignedTechName + ")"
+                                    : " (KTV phụ trách: " + assignedTechName + ")")
                             : " (chưa phân công KTV)";
                     String actionHint = StringUtils.hasText(assignedTechName)
-                            ? "Vui lòng kiểm tra tiến độ và cân nhắc đổi KTV phụ trách."
+                            ? "Vui lòng kiểm tra tiến độ và cân nhắc đổi KTV thực hiện kỳ này."
                             : "Vui lòng phân công KTV phụ trách ngay.";
                     String adminTitle = "Cảnh báo lịch kiểm tra quá hạn " + overdueDays + " ngày";
                     String adminMessage = "Lịch \"" + schedule.getTitle() + "\" tại " + target + assigneeNote
@@ -3600,8 +3956,28 @@ public class LockerService {
         List<MaintenanceInspectionLog> logs =
                 inspectionLogRepository.findByScheduleIdOrderByCreatedAtDesc(scheduleId);
         if (!isAdmin && viewerUserId != null && !viewerUserId.equals(schedule.getAssignedTechnicianId())) {
+            // KTV thay thế: thấy 1 lượt kiểm tra gần nhất TRƯỚC khi được giao (để biết tình trạng thiết bị)
+            // + các lượt do chính mình kiểm tra; không thấy các lượt sau đó.
+            Set<Long> visibleIds = new java.util.HashSet<>();
+            for (MaintenanceInspectionLog log : logs) {
+                if (viewerUserId.equals(log.getTechnicianId())) {
+                    visibleIds.add(log.getId());
+                }
+            }
+            List<MaintenanceScheduleSubstitution> ownSubs = substitutionRepository == null
+                    ? List.of()
+                    : substitutionRepository.findByScheduleIdAndSubstituteTechnicianIdAndStatusInOrderByCreatedAtDesc(
+                            scheduleId, viewerUserId, VISIBLE_SUBSTITUTION_STATUSES);
+            for (MaintenanceScheduleSubstitution sub : ownSubs == null ? List.<MaintenanceScheduleSubstitution>of() : ownSubs) {
+                logs.stream()
+                        .filter(log -> log.getCreatedAt() != null && sub.getCreatedAt() != null
+                                && log.getCreatedAt().isBefore(sub.getCreatedAt()))
+                        .findFirst()
+                        .ifPresent(log -> visibleIds.add(log.getId()));
+            }
             logs = logs.stream()
-                    .filter(log -> viewerUserId.equals(log.getTechnicianId()))
+                    .filter(log -> visibleIds.contains(log.getId())
+                            || (log.getId() == null && viewerUserId.equals(log.getTechnicianId())))
                     .toList();
         }
         return logs.stream().map(this::toInspectionLogResponse).toList();
@@ -3689,7 +4065,9 @@ public class LockerService {
                 log.getAdminChecklistResults(),
                 log.getAdminReviewedAt(),
                 log.getRemediationReason(),
-                log.getRemediatedAt());
+                log.getRemediatedAt(),
+                log.getSubstitutionId(),
+                log.getSubstitutionId() != null);
     }
 
     private static List<String> splitPhotoUrls(String raw) {
@@ -3757,25 +4135,11 @@ public class LockerService {
         }
     }
 
-    /// Phân công hoặc thay đổi KTV phụ trách lịch kiểm tra định kỳ
+    /// Đổi KTV của lịch: KTV phụ trách lịch luôn là KTV phụ trách thiết bị nên Admin chỉ được giao
+    /// KTV khác cho RIÊNG kỳ đang quá hạn (xem {@link #assignSubstituteTechnician}).
     @Transactional
     public MaintenanceScheduleResponse assignTechnician(Long id, Long technicianId) {
-        MaintenanceSchedule schedule = scheduleRepository
-                .findById(id)
-                .orElseThrow(() -> new NotFoundException("MaintenanceSchedule", id));
-        if (!Boolean.TRUE.equals(schedule.getActive())) {
-            throw new BusinessException("SCHEDULE_INACTIVE", "Lịch kiểm tra đã ngưng", HttpStatus.CONFLICT);
-        }
-        assertNotInspectionInProgress(schedule);
-        if (technicianId != null) {
-            requireTechnician(technicianId, scheduleTechnicianRole(schedule));
-        }
-        schedule.setAssignedTechnicianId(technicianId);
-        MaintenanceSchedule saved = scheduleRepository.save(schedule);
-        if (technicianId != null) {
-            notifyScheduleAssignment(saved);
-        }
-        return toSchedule(saved);
+        return assignSubstituteTechnician(id, technicianId, null, null);
     }
 
     /// Cập nhật thông tin lịch kiểm tra định kỳ (chu kỳ, ưu tiên, checklist, mô tả, KTV, ngày kết thúc)
@@ -3795,6 +4159,14 @@ public class LockerService {
         }
         if (request.assignedTechnicianId() != null
                 && !request.assignedTechnicianId().equals(schedule.getAssignedTechnicianId())) {
+            // KTV phụ trách lịch đi theo KTV phụ trách thiết bị; chỉ thiết bị chưa có KTV mới chọn tay được.
+            Long deviceTechnicianId = scheduleDeviceTechnicianId(schedule);
+            if (deviceTechnicianId != null) {
+                throw new BusinessException(
+                        "SCHEDULE_TECHNICIAN_FOLLOWS_DEVICE",
+                        "KTV phụ trách lịch là KTV phụ trách thiết bị. Chỉ được giao KTV khác cho kỳ kiểm tra đã quá hạn.",
+                        HttpStatus.CONFLICT);
+            }
             assertNotInspectionInProgress(schedule);
             requireTechnician(request.assignedTechnicianId(), scheduleTechnicianRole(schedule));
             schedule.setAssignedTechnicianId(request.assignedTechnicianId());
@@ -3817,6 +4189,12 @@ public class LockerService {
             schedule.setChecklist(request.checklist());
         }
         if (request.firstDueDate() != null) {
+            boolean sameDue = schedule.getNextDueAt() != null
+                    && Math.abs(java.time.Duration.between(request.firstDueDate(), schedule.getNextDueAt()).toSeconds()) < 1;
+            if (!sameDue) {
+                // Dời hạn ⇒ kỳ đang giao thay không còn tồn tại.
+                cancelActiveSubstitutions(schedule, LocalDateTime.now());
+            }
             schedule.setNextDueAt(request.firstDueDate());
             if (schedule.getStartDate() == null || schedule.getLastDoneAt() == null) {
                 schedule.setStartDate(request.firstDueDate());
@@ -3855,6 +4233,7 @@ public class LockerService {
             throw new BusinessException("SCHEDULE_INACTIVE", "Lịch kiểm tra đã bị xoá trước đó", HttpStatus.CONFLICT);
         }
         assertNotInspectionInProgress(schedule);
+        cancelActiveSubstitutions(schedule, LocalDateTime.now());
         schedule.setActive(false);
         schedule.setDeletedAt(LocalDateTime.now());
         schedule.setDeletedBy(actorUserId);
@@ -3913,22 +4292,24 @@ public class LockerService {
     }
 
     private MaintenanceScheduleResponse toSchedule(MaintenanceSchedule s) {
-        return toSchedule(s, new HashMap<>(), null);
+        return toSchedule(s, new HashMap<>(), ScheduleView.ADMIN);
     }
 
     private MaintenanceScheduleResponse toSchedule(MaintenanceSchedule s, Map<Long, String> technicianNames) {
-        return toSchedule(s, technicianNames, null);
+        return toSchedule(s, technicianNames, ScheduleView.ADMIN);
     }
 
     /**
-     * Chuyển entity sang DTO. Khi {@code formerTechLastLog != null}, đây là góc nhìn lịch sử của KTV cũ
-     * sau khi Admin đã đổi phân công sang KTV khác: chỉ phản ánh kết quả kiểm tra gần nhất của chính KTV cũ
-     * (không làm lộ thông tin kiểm tra mới/phiếu sự cố mới của KTV hiện tại).
+     * Chuyển entity sang DTO theo góc nhìn {@code view}. Khi {@code view.limitedLog() != null} (KTV cũ, hoặc KTV
+     * thay thế đã nộp biên bản): chỉ phản ánh kết quả kiểm tra của chính người xem, không làm lộ thông tin
+     * kiểm tra/phiếu sự cố của các kỳ sau.
      */
     private MaintenanceScheduleResponse toSchedule(
             MaintenanceSchedule s,
             Map<Long, String> technicianNames,
-            MaintenanceInspectionLog formerTechLastLog) {
+            ScheduleView view) {
+        ScheduleView effectiveView = view == null ? ScheduleView.ADMIN : view;
+        MaintenanceInspectionLog formerTechLastLog = effectiveView.limitedLog();
         LockerUnit locker =
                 s.getLockerId() == null ? null : lockerRepository.findById(s.getLockerId()).orElse(null);
         DroneUnit drone =
@@ -3958,7 +4339,8 @@ public class LockerService {
                 ? null
                 : s.getEndDate().atZone(java.time.ZoneId.systemDefault()).withZoneSameInstant(vnZone).toLocalDate();
 
-        boolean reassignedToOther = formerTechLastLog != null;
+        boolean limitedView = formerTechLastLog != null;
+        boolean reassignedToOther = limitedView;
         MaintenanceInspectionLog latestLog = reassignedToOther
                 ? formerTechLastLog
                 : (s.getId() == null
@@ -4004,6 +4386,38 @@ public class LockerService {
         String effectiveLastResult = reassignedToOther
                 ? formerTechLastLog.getStatus()
                 : s.getLastResult();
+
+        // Đến hạn hôm nay / quá hạn theo NGÀY VN của kỳ hiện tại, chỉ khi kỳ đó chưa được kiểm tra
+        // (không đang chờ ghi nhận / xử lý phiếu sự cố).
+        boolean cycleOpen = !limitedView
+                && !ended
+                && !notStartedYet
+                && Boolean.TRUE.equals(s.getActive())
+                && s.getNextDueAt() != null
+                && !inspectionInProgress
+                && (s.getEndDate() == null || !s.getNextDueAt().isAfter(s.getEndDate()));
+        java.time.LocalDate dueDayVn = s.getNextDueAt() == null
+                ? null
+                : s.getNextDueAt().atZone(java.time.ZoneId.systemDefault()).withZoneSameInstant(vnZone).toLocalDate();
+        boolean dueToday = cycleOpen && dueDayVn.equals(todayVn);
+        boolean overdue = cycleOpen && dueDayVn.isBefore(todayVn);
+        int overdueDays = overdue ? (int) java.time.temporal.ChronoUnit.DAYS.between(dueDayVn, todayVn) : 0;
+
+        // Lượt giao thay đang hiệu lực của kỳ hiện tại (Admin & KTV phụ trách thiết bị thấy ai đang làm thay).
+        MaintenanceScheduleSubstitution activeSub = limitedView ? null : activeSubstitution(s);
+        MaintenanceScheduleSubstitution viewerSub = effectiveView.viewerSubstitution();
+        String viewerRole = effectiveView.role();
+        if (VIEWER_PRIMARY.equals(viewerRole) && activeSub != null) {
+            // KTV phụ trách thiết bị không được làm kỳ đã giao cho người khác.
+            due = false;
+        }
+        if (VIEWER_SUBSTITUTE.equals(viewerRole)) {
+            reassignedToOther = false;
+        }
+        String substitutionStatus = viewerSub == null
+                ? null
+                : (viewerSub.isActive() && !limitedView ? MaintenanceScheduleSubstitution.ACTIVE
+                        : MaintenanceScheduleSubstitution.COMPLETED);
         return new MaintenanceScheduleResponse(
                 s.getId(),
                 locker == null ? s.getLockerId() : locker.getId(),
@@ -4038,7 +4452,18 @@ public class LockerService {
                 inspectionInProgress,
                 pendingReportStatus,
                 effectiveStart,
-                reassignedToOther);
+                reassignedToOther,
+                dueToday,
+                overdue,
+                overdueDays,
+                activeSub == null ? null : activeSub.getSubstituteTechnicianId(),
+                activeSub == null ? null : activeSub.getSubstituteTechnicianName(),
+                activeSub == null ? null : activeSub.getCreatedAt(),
+                activeSub == null ? null : activeSub.getReason(),
+                viewerRole,
+                viewerSub == null ? null : viewerSub.getId(),
+                substitutionStatus,
+                viewerSub == null ? null : viewerSub.getCycleDueAt());
     }
 
     // ---- Drone fleet (thiết bị bay vật lý, khác ô tủ cellType=DRONE) ----
@@ -4160,7 +4585,9 @@ public class LockerService {
             throw new BusinessException("DRONE_ALREADY_ASSIGNED", "Drone is already assigned to another technician");
         }
         unit.setAssignedTechnicianId(userId);
-        return toDroneUnit(droneUnitRepository.save(unit));
+        DroneUnit saved = droneUnitRepository.save(unit);
+        syncScheduleTechnicianWithDevice(scheduleRepository.findByDroneUnitIdAndDeletedAtIsNull(id), userId);
+        return toDroneUnit(saved);
     }
 
     /** Admin giao Drone cho đúng KTV Drone hoặc bỏ phân công để hàng đợi chung xử lý. */
@@ -4177,8 +4604,9 @@ public class LockerService {
                 saved.getId(),
                 "Đổi KTV phụ trách: " + technicianLabel(previousTechnicianId) + " → " + technicianLabel(technicianId),
                 actorUserId);
-        // Chỉ đổi cấu hình phụ trách hiện tại của Drone. Phiếu/lịch cũ giữ nguyên người đã
-        // được giao hoặc được định tuyến tại thời điểm chúng được tạo.
+        // Phiếu cũ giữ nguyên người đã được giao/định tuyến. Lịch kiểm tra định kỳ luôn do KTV phụ trách
+        // thiết bị đảm nhận ⇒ đổi KTV của Drone thì các lịch chưa xoá của Drone cũng đổi theo.
+        syncScheduleTechnicianWithDevice(scheduleRepository.findByDroneUnitIdAndDeletedAtIsNull(id), technicianId);
         return toDroneUnit(saved);
     }
 
@@ -4596,6 +5024,7 @@ public class LockerService {
         requireDroneOwnership(unit, actorUserId);
         unit.setAssignedTechnicianId(null);
         DroneUnit saved = droneUnitRepository.save(unit);
+        syncScheduleTechnicianWithDevice(scheduleRepository.findByDroneUnitIdAndDeletedAtIsNull(id), null);
         appendDroneLog(saved.getId(), "Nhả quyền phụ trách drone", actorUserId);
         return toDroneUnit(saved);
     }
