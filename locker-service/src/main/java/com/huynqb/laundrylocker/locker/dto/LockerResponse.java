@@ -1,6 +1,6 @@
 package com.huynqb.laundrylocker.locker.dto;
 
-/// `assignedTechnicianId/Name` chỉ có giá trị ở API admin/KTV; API công khai (app khách, kiosk) để null.
+/// `assignedTechnicianId/Name`: KTV phụ trách tủ (hiển thị cho admin/KTV và badge trên app khách, kể cả khi ngoài ca).
 /// `online`: bộ điều khiển gắn với tủ có tín hiệu trong cửa sổ online — cùng cách tính với `online`
 /// của `/api/lockers/{id}/layout`. `null` = chưa biết (tủ chưa gắn bộ điều khiển, hoặc không tra được iot-service)
 /// ⇒ client không coi là mất kết nối; chỉ `false` khi bộ điều khiển đã gắn mà mất tín hiệu.

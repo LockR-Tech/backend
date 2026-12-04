@@ -689,23 +689,28 @@ class LockerServiceTicketRoutingTest {
     }
 
     @Test
-    void offDutyTechnicianIsNotRoutedNotifiedOrAllowedToClaim() {
+    void offDutyTechnicianKeepsLockerRoutingAndBlocksOthersUntilTheyClockIn() {
         locker.setAssignedTechnicianId(TECH);
         when(presenceRepository.findByUserId(TECH)).thenReturn(Optional.of(presence(TECH, false)));
-        when(userClient.listByRole("LOCKER_TECHNICIAN"))
-                .thenReturn(ApiResponse.ok(List.of(user(TECH, "LOCKER_TECHNICIAN"), user(OTHER_TECH, "LOCKER_TECHNICIAN"))));
 
         service.markFault(BOX_ID, "Cửa kẹt", CUSTOMER, List.of(), "CUSTOMER");
 
         LockerReport created = savedReport();
-        assertNull(created.getRoutedToUserId());
-        List<DomainEvent> routed = published(DomainEventNames.LOCKER_REPORT_ROUTED);
-        assertEquals(1, routed.size());
-        assertEquals(OTHER_TECH, routed.get(0).payload().get("userId"));
+        assertEquals(TECH, created.getRoutedToUserId());
+        // Ngoài ca ⇒ chưa gửi push, nhưng phiếu vẫn khóa riêng cho KTV phụ trách tủ.
+        assertTrue(published(DomainEventNames.LOCKER_REPORT_ROUTED).isEmpty());
 
-        // KTV ngoài ca không thấy phiếu trong danh sách routed=true và không nhận được việc.
-        assertTrue(service.routedReports(TECH).isEmpty());
+        // KTV khác không thấy phiếu trong danh sách và bị chặn nhận.
+        when(reportRepository.findAllByOrderByCreatedAtDesc()).thenReturn(List.of(created));
+        assertTrue(service.visibleKioskReportsForTechnician(OTHER_TECH).isEmpty());
         when(reportRepository.findById(created.getId())).thenReturn(Optional.of(created));
+        BusinessException otherEx = assertThrows(
+                BusinessException.class, () -> service.claimReport(created.getId(), OTHER_TECH));
+        assertEquals("REPORT_ROUTED_TO_OTHER", otherEx.getCode());
+
+        // Chính KTV phụ trách thấy phiếu ở danh sách chung, nhưng chưa vào ca thì chưa nhận được.
+        assertEquals(1, service.visibleKioskReportsForTechnician(TECH).size());
+        assertTrue(service.routedReports(TECH).isEmpty());
         BusinessException claimEx = assertThrows(
                 BusinessException.class, () -> service.claimReport(created.getId(), TECH));
         assertEquals("TECHNICIAN_OFF_DUTY", claimEx.getCode());
@@ -718,10 +723,8 @@ class LockerServiceTicketRoutingTest {
     }
 
     @Test
-    void assigningOffDutyTechnicianDoesNotRouteWaitingTicketsToThem() {
+    void assigningOffDutyTechnicianRoutesWaitingTicketsToThem() {
         when(presenceRepository.findByUserId(TECH)).thenReturn(Optional.of(presence(TECH, false)));
-        when(userClient.listByRole("LOCKER_TECHNICIAN"))
-                .thenReturn(ApiResponse.ok(List.of(user(TECH, "LOCKER_TECHNICIAN"), user(OTHER_TECH, "LOCKER_TECHNICIAN"))));
         LockerReport waiting = report(55L, "OPEN", null);
         when(reportRepository.findByLockerIdAndStatusAndAssignedToUserIdIsNull(LOCKER_ID, "OPEN"))
                 .thenReturn(List.of(waiting));
@@ -729,10 +732,8 @@ class LockerServiceTicketRoutingTest {
 
         service.assignLockerTechnician(LOCKER_ID, TECH);
 
-        assertNull(waiting.getRoutedToUserId());
-        List<DomainEvent> routed = published(DomainEventNames.LOCKER_REPORT_ROUTED);
-        assertEquals(1, routed.size());
-        assertEquals(OTHER_TECH, routed.get(0).payload().get("userId"));
+        assertEquals(TECH, waiting.getRoutedToUserId());
+        assertTrue(published(DomainEventNames.LOCKER_REPORT_ROUTED).isEmpty());
     }
 
     @Test

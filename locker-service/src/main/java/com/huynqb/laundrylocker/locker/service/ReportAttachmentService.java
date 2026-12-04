@@ -300,11 +300,12 @@ public class ReportAttachmentService {
         }
         assertCanAttachAsStaff(report, actorUserId, admin);
         Long repairLogId = null;
-        if (StringUtils.hasText(note)) {
+        String effectiveNote = StringUtils.hasText(note) ? note.trim() : defaultStaffAttachmentNote(parsed);
+        if (StringUtils.hasText(effectiveNote)) {
             RepairLog log = new RepairLog();
             log.setReportId(report.getId());
             log.setActorUserId(actorUserId);
-            log.setNote(note.trim());
+            log.setNote(effectiveNote);
             repairLogId = repairLogRepository.save(log).getId();
         }
         List<ReportAttachmentResponse> saved = attach(
@@ -312,8 +313,17 @@ public class ReportAttachmentService {
         audit(ActionLog.Entry.of("REPORT_PHOTOS_ADDED", "REPORT", report.getId(), "RPT-" + report.getId())
                 .locker(report.getLockerId())
                 .change(null, parsed.name() + " (" + saved.size() + " ảnh)")
-                .note(StringUtils.hasText(note) ? note.trim() : null), actorUserId, admin);
+                .note(effectiveNote), actorUserId, admin);
         return saved;
+    }
+
+    private static String defaultStaffAttachmentNote(AttachmentStage stage) {
+        return switch (stage) {
+            case INSPECTION -> "[XÁC NHẬN HIỆN TRƯỜNG] Đã chụp ảnh xác nhận hiện trường";
+            case PROGRESS -> "[TIẾN ĐỘ SỬA CHỮA] Đã cập nhật ảnh trong quá trình sửa";
+            case RESOLUTION -> "[NGHIỆM THU THÀNH CÔNG] Đã tải ảnh nghiệm thu";
+            case REPORT -> null;
+        };
     }
 
     /// Người upload xoá được khi phiếu chưa đóng; ADMIN xoá được mọi lúc (ảnh nhạy cảm, nhầm phiếu).

@@ -332,17 +332,14 @@ public class LockerService {
                 .stream()
                 .filter(report -> !ReportCategory.DRONE.equals(report.getCategory()))
                 .toList();
-        Long routeTarget = technicianId != null && onDuty(technicianId) ? technicianId : null;
+        Long routeTarget = technicianId;
         waiting.forEach(report -> report.setRoutedToUserId(routeTarget));
         reportRepository.saveAll(waiting);
         if (technicianId != null) {
             String message = "Bạn được giao phụ trách tủ " + locker.getName()
-                    + (routeTarget == null || waiting.isEmpty() ? "." : " — có " + waiting.size() + " phiếu sự cố đang chờ nhận.");
+                    + (waiting.isEmpty() ? "." : " — có " + waiting.size() + " phiếu sự cố đang chờ nhận.");
             publishStaffNotification(
                     DomainEventNames.LOCKER_REPORT_ASSIGNED, technicianId, lockerId, "LOCKER", message);
-            if (routeTarget == null) {
-                waiting.forEach(report -> notifyRouted(report, saved));
-            }
         } else {
             // Bỏ người phụ trách ⇒ phiếu đang chờ chuyển sang "mọi KTV tủ", báo lại để không ai bỏ sót.
             waiting.forEach(report -> notifyRouted(report, saved));
@@ -962,7 +959,7 @@ public class LockerService {
         RepairLog log = new RepairLog();
         log.setReportId(report.getId());
         log.setActorUserId(userId);
-        log.setNote("[BÁO LẠI] " + (StringUtils.hasText(reason) ? reason.trim() : "Ô tiếp tục được báo hỏng"));
+        log.setNote("[BỔ SUNG THÔNG TIN] " + (StringUtils.hasText(reason) ? reason.trim() : "Ô được ghi nhận thêm thông tin sự cố"));
         Long repairLogId = repairLogRepository.save(log).getId();
         attachmentService.attach(
                 report, AttachmentStage.REPORT, attachments, userId, repairLogId,
@@ -1215,7 +1212,9 @@ public class LockerService {
 
     @Transactional(readOnly = true)
     public LockerResponse getLocker(Long id) {
-        return toResponse(lockerRepository.findById(id).orElseThrow(() -> new NotFoundException("Locker", id)));
+        return toStaffResponse(
+                lockerRepository.findById(id).orElseThrow(() -> new NotFoundException("Locker", id)),
+                new HashMap<>());
     }
 
     @Transactional(readOnly = true)
@@ -1225,7 +1224,7 @@ public class LockerService {
 
     @Transactional(readOnly = true)
     public List<LockerResponse> listLockers() {
-        return toResponses(customerVisible(lockerRepository.findAll()), null);
+        return toResponses(customerVisible(lockerRepository.findAll()), new HashMap<>());
     }
 
     /// Danh sách cho khách / kiosk: tủ đang lắp đặt chưa nghiệm thu thì chưa hiện.
@@ -1242,7 +1241,7 @@ public class LockerService {
                 storeId == null ? lockerRepository.findAll() : lockerRepository.findByStoreId(storeId));
         return toResponses(lockers.stream()
                 .filter(locker -> rules == null || !rules.demoLockerHiddenFor(locker.getId(), userId, roles))
-                .toList(), null);
+                .toList(), new HashMap<>());
     }
 
     /// order-service hỏi trước khi giữ ô cho đơn mới: tủ demo đã ẩn thì khách thường không đặt được.
@@ -1886,7 +1885,7 @@ public class LockerService {
                 ? (report.getDroneUnitId() == null ? null : droneUnitRepository.findById(report.getDroneUnitId())
                         .map(DroneUnit::getAssignedTechnicianId).orElse(null))
                 : (locker == null ? null : locker.getAssignedTechnicianId());
-        if (routeTo != null && !onDuty(routeTo)) {
+        if (drone && routeTo != null && !onDuty(routeTo)) {
             routeTo = null;
         }
         report.setStatus("OPEN");
@@ -5820,9 +5819,9 @@ public class LockerService {
         return boxRepository.findByIdForUpdate(id).orElseThrow(() -> new NotFoundException("Box", id));
     }
 
-    /// API công khai (app khách, kiosk): không lộ KTV phụ trách.
+    /// Kèm KTV phụ trách của tủ (kể cả khi đang ngoài ca) để app khách và admin hiển thị badge.
     private LockerResponse toResponse(LockerUnit locker) {
-        return toResponse(locker, null, gatewayOnline(locker.getId()));
+        return toResponse(locker, new HashMap<>(), gatewayOnline(locker.getId()));
     }
 
     /// Admin/KTV: kèm KTV phụ trách; `technicianNames` là cache tên trong một lần trả danh sách.
@@ -6037,8 +6036,8 @@ public class LockerService {
     // ---- Định tuyến phiếu cho KTV tủ ----
 
     /// Có `assigneeId` (KTV tủ tự báo, KTV vừa kiểm tra) ⇒ giao luôn. Còn lại phiếu giữ OPEN và
-    /// được định tuyến cho KTV phụ trách tủ (null = mọi KTV tủ); KTV vẫn phải bấm nhận để chế tài
-    /// SLA áp vào.
+    /// luôn định tuyến riêng cho KTV phụ trách tủ (kể cả khi KTV đó chưa vào ca; null = tủ chưa gán KTV,
+    /// mở cho mọi KTV tủ); KTV vẫn phải bật Vào ca và bấm nhận để chế tài SLA áp vào.
     private void applyRouting(LockerReport report, LockerUnit locker, Long assigneeId) {
         if (assigneeId != null) {
             report.setAssignedToUserId(assigneeId);
@@ -6046,11 +6045,7 @@ public class LockerService {
             report.setStatus("IN_PROGRESS");
             return;
         }
-        Long routedTechnicianId = locker == null ? null : locker.getAssignedTechnicianId();
-        if (routedTechnicianId != null && !onDuty(routedTechnicianId)) {
-            routedTechnicianId = null;
-        }
-        report.setRoutedToUserId(routedTechnicianId);
+        report.setRoutedToUserId(locker == null ? null : locker.getAssignedTechnicianId());
     }
 
     /// Báo phiếu mới cho KTV phụ trách tủ, hoặc mọi KTV tủ khi tủ chưa có người phụ trách.
