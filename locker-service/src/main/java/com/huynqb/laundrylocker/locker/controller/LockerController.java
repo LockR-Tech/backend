@@ -593,14 +593,23 @@ public class LockerController {
         return ApiResponse.ok("SCHEDULE_CREATED", "Schedule created", lockerService.createSchedule(request));
     }
 
+    /// Admin giao KTV khác cho RIÊNG kỳ kiểm tra đang quá hạn (KTV phụ trách lịch vẫn là KTV phụ trách thiết bị).
     @PutMapping({"/api/admin/lockers/schedules/{id}/assign", "/api/maintenance/schedules/{id}/assign"})
     public ApiResponse<MaintenanceScheduleResponse> assignTechnicianToSchedule(
             @PathVariable Long id,
-            @RequestBody AssignTechnicianScheduleRequest request) {
+            @RequestBody AssignTechnicianScheduleRequest request,
+            @RequestHeader(value = "X-User-Id", required = false) Long actorUserId,
+            @RequestHeader(value = "X-User-Roles", required = false) String roles) {
+        if (roles != null && !UserRoles.isAdmin(roles)) {
+            throw new BusinessException(
+                    "ADMIN_REQUIRED",
+                    "Chỉ quản trị viên được đổi KTV cho kỳ kiểm tra quá hạn",
+                    org.springframework.http.HttpStatus.FORBIDDEN);
+        }
         return ApiResponse.ok(
-                "SCHEDULE_TECHNICIAN_ASSIGNED",
-                "Technician assigned to schedule",
-                lockerService.assignTechnician(id, request.technicianId()));
+                "SCHEDULE_SUBSTITUTE_ASSIGNED",
+                "Substitute technician assigned to the overdue cycle",
+                lockerService.assignSubstituteTechnician(id, request.technicianId(), request.reason(), actorUserId));
     }
 
     @PutMapping({"/api/admin/lockers/schedules/{id}", "/api/maintenance/schedules/{id}"})

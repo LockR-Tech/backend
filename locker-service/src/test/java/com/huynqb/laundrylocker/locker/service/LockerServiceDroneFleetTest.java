@@ -282,17 +282,25 @@ class LockerServiceDroneFleetTest {
     }
 
     @Test
-    void changingDroneTechnicianDoesNotRewriteExistingReportsOrdersOrSchedules() {
+    void changingDroneTechnicianMovesSchedulesButNotReportsOrOrders() {
         DroneUnit unit = droneUnit(1L, 42L, DroneStatus.IDLE, 80);
         when(droneUnitRepository.findById(1L)).thenReturn(Optional.of(unit));
         when(userClient.getUser(84L))
                 .thenReturn(ApiResponse.ok(new UserSummary(
                         84L, "drone-tech@test", "0908", "Drone Tech", "ACTIVE", Set.of("DRONE_TECHNICIAN"))));
+        MaintenanceSchedule schedule = new MaintenanceSchedule();
+        schedule.setId(9L);
+        schedule.setDroneUnitId(1L);
+        schedule.setAssignedTechnicianId(42L);
+        when(scheduleRepository.findByDroneUnitIdAndDeletedAtIsNull(1L)).thenReturn(List.of(schedule));
 
         DroneUnitResponse response = service.assignDroneTechnician(1L, 84L, 7L);
 
         assertEquals(84L, response.assignedTechnicianId());
-        verifyNoInteractions(reportRepository, scheduleRepository, orderClient);
+        // Lịch kiểm tra định kỳ luôn theo KTV phụ trách thiết bị; phiếu sự cố và đơn giữ nguyên.
+        assertEquals(84L, schedule.getAssignedTechnicianId());
+        verify(scheduleRepository).saveAll(List.of(schedule));
+        verifyNoInteractions(reportRepository, orderClient);
     }
 
     @Test

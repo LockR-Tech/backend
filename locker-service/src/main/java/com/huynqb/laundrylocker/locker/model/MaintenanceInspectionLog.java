@@ -48,6 +48,10 @@ public class MaintenanceInspectionLog {
     @Column(name = "created_report_id")
     private Long createdReportId;
 
+    /// Biên bản do KTV thay thế (Admin giao riêng kỳ quá hạn) thực hiện; null = KTV phụ trách thiết bị tự làm.
+    @Column(name = "substitution_id")
+    private Long substitutionId;
+
     @Column(name = "remediation_reason", length = 2000)
     private String remediationReason;
 

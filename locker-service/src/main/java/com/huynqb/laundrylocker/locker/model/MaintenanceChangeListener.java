@@ -34,6 +34,8 @@ public class MaintenanceChangeListener {
                     publish(MaintenanceChangeEvents.SCHEDULE, schedule.getId(), schedule.getLockerId());
             case MaintenanceInspectionLog inspection ->
                     publish(MaintenanceChangeEvents.SCHEDULE, inspection.getScheduleId(), inspection.getLockerId());
+            case MaintenanceScheduleSubstitution substitution ->
+                    publish(MaintenanceChangeEvents.SCHEDULE, substitution.getScheduleId(), null);
             case LockerUnit locker -> publish(MaintenanceChangeEvents.LOCKER, locker.getId(), locker.getId());
             case DroneUnit drone -> publish(MaintenanceChangeEvents.DRONE, drone.getId(), drone.getLockerId());
             case DroneMaintenanceLog log -> publish(MaintenanceChangeEvents.DRONE, log.getDroneUnitId(), null);

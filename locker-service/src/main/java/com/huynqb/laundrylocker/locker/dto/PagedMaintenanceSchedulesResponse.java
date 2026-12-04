@@ -17,5 +17,8 @@ public record PagedMaintenanceSchedulesResponse(
         Map<Long, Long> deviceCounts,
         Map<Long, Long> technicianCounts,
         long deviceTotalCount,
-        long technicianTotalCount) {
+        long technicianTotalCount,
+        // Card "Đến hạn hôm nay / Quá hạn" và số lịch quá hạn (được giao KTV thay thế)
+        long dueOrOverdueCount,
+        long overdueCount) {
 }
