@@ -4413,6 +4413,10 @@ public class LockerService {
         }
         if (VIEWER_SUBSTITUTE.equals(viewerRole)) {
             reassignedToOther = false;
+            if (limitedView) {
+                // KTV thay đã xong kỳ được giao: các kỳ sau thuộc KTV thiết bị, không còn "đến hạn" với người này.
+                due = false;
+            }
         }
         String substitutionStatus = viewerSub == null
                 ? null

@@ -196,6 +196,11 @@ class LockerServiceSubstitutionTest {
         assertEquals("COMPLETED", doneView.substitutionStatus());
         assertFalse(doneView.due());
         assertFalse(doneView.reassignedToOther());
+
+        // Kỳ sau quá hạn tiếp: vẫn là việc của KTV thiết bị, KTV thay thế không thấy "đến hạn".
+        schedule.setNextDueAt(LocalDateTime.now().minusDays(1));
+        assertFalse(service.listSchedules(SUBSTITUTE, "LOCKER").get(0).due());
+        assertTrue(service.listSchedules(PRIMARY, "LOCKER").get(0).due());
     }
 
     @Test
