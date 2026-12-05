@@ -43,4 +43,13 @@ public class AssistantRules {
     public boolean restoreDiacritics() {
         return settings.getBoolean(RESTORE_DIACRITICS);
     }
+
+    /// Tra dữ liệu hệ thống bằng công cụ chỉ-đọc theo vai trò người hỏi đang dùng (F4-G12).
+    public boolean liveDataEnabled() {
+        return settings.getBoolean(LIVE_DATA_ENABLED);
+    }
+
+    public int liveDataMaxRounds() {
+        return settings.getInt(LIVE_DATA_MAX_ROUNDS);
+    }
 }

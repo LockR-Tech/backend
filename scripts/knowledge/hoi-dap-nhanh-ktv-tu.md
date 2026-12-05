@@ -175,3 +175,13 @@ Cách hỏi khác: "lịch bị mất", "lịch ghi Đã chuyển KTV".
 ### Đổi vai trò giữa khách và kỹ thuật viên ở đâu?
 
 - Trang hồ sơ KTV › **Đổi vai trò** (chỉ hiện khi tài khoản có nhiều vai trò). Lần đăng nhập sau app hỏi lại vào với vai trò nào.
+
+## Trợ lý hỏi đáp
+
+### Trợ lý xem được phiếu và lịch của tôi không?
+
+Cách hỏi khác: "hỏi trợ lý phiếu đang giữ", "trợ lý tra lịch kiểm tra", "trợ lý có biết tủ tôi phụ trách không".
+
+- Được, khi bạn đang dùng app với vai trò **Kỹ thuật viên tủ**. Lúc hỏi, trợ lý tra được: phiếu sự cố bạn đang giữ hoặc đang chuyển tới bạn và chi tiết từng phiếu, tủ bạn phụ trách, ô đang lỗi và ô bất thường, tình trạng ô của một tủ, lịch kiểm tra định kỳ của bạn (gồm kỳ được giao kiểm tra thay), ca trực, hiệu suất và mức chế tài, đợt lắp đặt, việc tìm kiện drone rơi, trạng thái kết nối bộ điều khiển tủ.
+- Ví dụ: "Tôi đang giữ mấy phiếu, phiếu nào sắp trễ SLA?", "Hôm nay tôi có lịch kiểm tra nào?", "Tủ nào của tôi đang có ô lỗi?".
+- Trợ lý chỉ xem, không nhận phiếu, không hoàn tất kiểm tra hay mở ô thay bạn.

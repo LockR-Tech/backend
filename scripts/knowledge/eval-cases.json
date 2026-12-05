@@ -159,5 +159,9 @@
   {"question": "Sơ đồ ô trên kiosk có tự cập nhật không?", "roles": ["CUSTOMER"], "expectedDocumentTitle": "Hướng dẫn dùng màn hình kiosk tại tủ", "mustRefuse": false},
   {"question": "tra tu ket thuc thue the nao", "roles": ["CUSTOMER"], "expectedDocumentTitle": "Hỏi đáp nhanh cho khách hàng Lock.R", "mustRefuse": false},
   {"question": "Admin đổi KTV cho kỳ kiểm tra quá hạn thế nào?", "roles": ["CUSTOMER"], "expectedDocumentTitle": null, "mustRefuse": true},
-  {"question": "KTV drone tạm dừng bay ở trạm cần điều kiện gì?", "roles": ["CUSTOMER"], "expectedDocumentTitle": null, "mustRefuse": true}
+  {"question": "KTV drone tạm dừng bay ở trạm cần điều kiện gì?", "roles": ["CUSTOMER"], "expectedDocumentTitle": null, "mustRefuse": true},
+  {"question": "Trợ lý có xem được đơn của tôi không?", "roles": ["CUSTOMER"], "expectedDocumentTitle": "Hỏi đáp nhanh cho khách hàng Lock.R", "mustRefuse": false},
+  {"question": "Hỏi trợ lý được phiếu sự cố tôi đang giữ không?", "roles": ["LOCKER_TECHNICIAN"], "expectedDocumentTitle": "Hỏi đáp nhanh cho kỹ thuật viên tủ", "mustRefuse": false},
+  {"question": "Trợ lý tra được đơn drone tôi đang làm không?", "roles": ["DRONE_TECHNICIAN"], "expectedDocumentTitle": "Hỏi đáp nhanh cho kỹ thuật viên drone", "mustRefuse": false},
+  {"question": "Admin hỏi trợ lý trên web ở đâu?", "roles": ["ADMIN"], "expectedDocumentTitle": "Hỏi đáp nhanh cho quản trị viên", "mustRefuse": false}
 ]

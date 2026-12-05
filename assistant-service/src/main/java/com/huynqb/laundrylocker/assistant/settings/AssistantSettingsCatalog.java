@@ -20,6 +20,8 @@ public class AssistantSettingsCatalog implements SettingsCatalog {
     public static final String HISTORY_TURNS = "app.assistant.history-turns";
     public static final String ORDER_CONTEXT_ENABLED = "app.assistant.order-context-enabled";
     public static final String RESTORE_DIACRITICS = "app.assistant.restore-diacritics";
+    public static final String LIVE_DATA_ENABLED = "app.assistant.live-data-enabled";
+    public static final String LIVE_DATA_MAX_ROUNDS = "app.assistant.live-data-max-rounds";
 
     private static final String ASSISTANT = "Trợ lý hỏi đáp";
 
@@ -47,6 +49,15 @@ public class AssistantSettingsCatalog implements SettingsCatalog {
                 bool(RESTORE_DIACRITICS, ASSISTANT, "Thêm dấu cho câu hỏi gõ không dấu",
                         "Câu hỏi tiếng Việt gõ không dấu được mô hình thêm dấu trước khi tìm tài liệu, giúp tìm "
                                 + "đúng hơn. Tốn thêm một lượt gọi mô hình ngắn cho mỗi câu như vậy; lỗi thì dùng "
-                                + "nguyên câu gốc.", true));
+                                + "nguyên câu gốc.", true),
+                bool(LIVE_DATA_ENABLED, ASSISTANT, "Trả lời từ dữ liệu hệ thống theo vai trò",
+                        "Trợ lý được tra dữ liệu thật lúc hỏi (đơn, phiếu sự cố, lịch bảo trì, tủ, drone, thanh "
+                                + "toán…) bằng các công cụ chỉ-đọc của đúng vai trò người hỏi đang dùng — cùng phạm "
+                                + "vi dữ liệu họ tự xem được trong app hoặc trang quản trị. Không bao giờ gửi mã "
+                                + "PIN/QR, mã lấy hàng, OTP, mật khẩu, số tài khoản; số điện thoại và email bị che. "
+                                + "Tắt thì trợ lý chỉ dựa vào tài liệu (và dữ liệu đơn của khách).", true),
+                integer(LIVE_DATA_MAX_ROUNDS, ASSISTANT, "Số lượt tra dữ liệu tối đa mỗi câu hỏi",
+                        "Mỗi lượt mô hình có thể tra nhiều công cụ cùng lúc. Nhiều lượt hơn thì trả lời được câu "
+                                + "phức tạp hơn nhưng chậm và tốn chi phí hơn.", 3, 1, 6, "lượt"));
     }
 }

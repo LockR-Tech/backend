@@ -140,3 +140,13 @@ Cách hỏi khác: "lịch sử đơn", "đơn cũ biến mất", "đơn đã ho
 ### Bị khoá lệnh tay trong Công cụ bay?
 
 - Drone bạn phụ trách đang giao hàng thì lệnh tay bị khoá. Chỉ mở khoá khi chắc chắn kết nối hiện tại không phải drone đó. Công cụ bay chỉ dùng với SITL hoặc kênh điều khiển riêng của đội bay.
+
+## Trợ lý hỏi đáp
+
+### Trợ lý xem được đơn drone và drone của tôi không?
+
+Cách hỏi khác: "hỏi trợ lý đơn drone đang làm", "trợ lý tra thời tiết trạm", "trợ lý xem lịch sử bay".
+
+- Được, khi bạn đang dùng app với vai trò **Kỹ thuật viên drone**. Lúc hỏi, trợ lý tra được: đơn drone bạn đang được mời hoặc đang làm và chi tiết từng đơn, đơn đã xong, ca trực, thời tiết và trạng thái bay các trạm, trạm của drone bạn phụ trách, danh sách drone, lịch sử bay của drone bạn phụ trách, sự cố rơi kiện, phiếu sự cố drone, lịch bảo trì của bạn, hiệu suất.
+- Ví dụ: "Đơn drone tôi đang làm tới chặng nào?", "Trạm nào đang mưa hoặc đang dừng bay?", "Drone tôi phụ trách còn bao nhiêu pin?".
+- Trợ lý chỉ xem, không nhận đơn, không phóng, không dừng hay mở lại trạm.

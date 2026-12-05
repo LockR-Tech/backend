@@ -12,13 +12,20 @@ public final class ChatDtos {
     private ChatDtos() {
     }
 
-    /// `conversationId` null ⇒ mở hội thoại mới.
-    public record AskRequest(Long conversationId, @NotBlank @Size(max = 2000) String question) {
+    /// `conversationId` null ⇒ mở hội thoại mới. `role` = vai trò người hỏi đang dùng trong app/web
+    /// (CUSTOMER, LOCKER_TECHNICIAN, DRONE_TECHNICIAN, ADMIN) — chỉ nhận khi tài khoản có vai trò đó;
+    /// bỏ trống ⇒ khách hàng nếu tài khoản là khách, không thì vai trò đầu tiên tài khoản có (F4-G12).
+    public record AskRequest(Long conversationId, @NotBlank @Size(max = 2000) String question,
+                             @Size(max = 40) String role) {
+
+        public AskRequest(Long conversationId, String question) {
+            this(conversationId, question, null);
+        }
     }
 
-    /// Đoạn tài liệu làm căn cứ cho câu trả lời; `citedText` là câu được trích nguyên văn. Nguồn "Đơn hàng
-    /// của bạn" (dữ liệu đơn của người hỏi, không thuộc kho tri thức) có `documentId = chunkId = 0`,
-    /// `heading` là thời điểm lấy dữ liệu và `citedText` rỗng.
+    /// Đoạn tài liệu làm căn cứ cho câu trả lời; `citedText` là câu được trích nguyên văn. Nguồn không thuộc
+    /// kho tri thức — "Đơn hàng của bạn" và "Dữ liệu hệ thống" (dữ liệu tra bằng công cụ, F4-G12) — có
+    /// `documentId = chunkId = 0`, `heading` là thời điểm lấy dữ liệu (kèm tên dữ liệu) và `citedText` rỗng.
     public record SourceView(long documentId, String documentTitle, long chunkId, String heading, String citedText) {
     }
 

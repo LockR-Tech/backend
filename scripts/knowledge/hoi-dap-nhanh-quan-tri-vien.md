@@ -143,3 +143,18 @@ Cách hỏi khác: "AI không trả lời được", "trợ lý từ chối câu
 - Xem hội thoại ở **Kho tri thức** (hoặc tab **Trợ lý AI** trong hồ sơ người dùng): câu bị từ chối có điểm khớp cao nhất thấp hơn **Ngưỡng liên quan tối thiểu**.
 - Cách sửa: thêm mục trong tài liệu với tiêu đề viết đúng cách người dùng hỏi; kiểm tra tài liệu đã chọn đúng vai trò được đọc; hoặc chỉnh **Ngưỡng liên quan tối thiểu** / **Số đoạn gửi kèm** ở Cấu hình nghiệp vụ › **Trợ lý hỏi đáp** theo kết quả chạy đánh giá.
 - Cập nhật tài liệu: tải bản mới cùng tiêu đề, đợi **Sẵn sàng**, rồi xoá bản cũ để trợ lý không trả lời lẫn lộn.
+
+## Hỏi trợ lý trên web
+
+### Hỏi trợ lý trên trang quản trị ở đâu, tra được dữ liệu gì?
+
+Cách hỏi khác: "admin hỏi trợ lý", "trợ lý tra số liệu hệ thống", "chatbot trên web quản trị".
+
+- **Kho tri thức** › tab **Hỏi trợ lý**. Câu hỏi gửi với vai trò Quản trị viên: trợ lý đọc mọi tài liệu và tra được dữ liệu toàn hệ thống lúc hỏi: tổng quan, đơn (tìm theo mã, trạng thái, ngày), chi tiết đơn, doanh thu, người dùng, tủ và thống kê ô, phiếu sự cố, lịch bảo trì, KTV trong ca, drone, đơn drone, sự cố rơi kiện, trạng thái bay các trạm, thanh toán, hoàn tiền, đánh giá của khách, nhật ký thao tác, thiết bị IoT, điểm thưởng, địa điểm.
+- Ví dụ: "Hôm nay có bao nhiêu đơn?", "Có phiếu nào quá hạn SLA không?", "Trạm nào đang dừng bay, ai dừng?", "Có bao nhiêu yêu cầu hoàn tiền đang chờ?".
+- Trợ lý chỉ đọc, không đổi gì. Không bao giờ gửi mã PIN/QR, mã lấy hàng, OTP, mật khẩu, số tài khoản; số điện thoại và email bị che. Câu hỏi được lưu ở tab **Hội thoại**.
+
+### Bật tắt việc trợ lý tra dữ liệu hệ thống ở đâu?
+
+- **Cấu hình nghiệp vụ** › **Trợ lý hỏi đáp**: **Trả lời từ dữ liệu hệ thống theo vai trò** (tắt thì trợ lý chỉ dựa vào tài liệu và dữ liệu đơn của khách) và **Số lượt tra dữ liệu tối đa mỗi câu hỏi** (mặc định 3).
+- Mỗi vai trò chỉ tra được đúng phạm vi họ tự xem trong app: khách chỉ thấy dữ liệu của chính họ, KTV thấy phiếu, lịch, tủ, drone theo vai trò của mình.

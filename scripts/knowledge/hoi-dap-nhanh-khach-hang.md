@@ -158,3 +158,14 @@ Cách hỏi khác: "trả ô", "không thuê nữa", "lấy đồ ra luôn".
 ### Trời mưa thì drone có bay không?
 
 - Không bay khi thời tiết vượt ngưỡng an toàn (mưa, gió mạnh). Đơn chưa bay thì tạm chặn và chạy tiếp khi trời tốt; chặn quá lâu thì đơn tự đóng và tiền được ghi nhận hoàn. Drone đang bay mà trời chuyển xấu thì đơn không tự đóng; đội bay theo dõi và cho hạ cánh an toàn.
+
+## Trợ lý hỏi đáp
+
+### Trợ lý xem được đơn của tôi không?
+
+Cách hỏi khác: "trợ lý có biết đơn của tôi không", "hỏi trợ lý tình trạng đơn", "trợ lý tra giúp đơn".
+
+- Được. Lúc bạn hỏi, trợ lý tra được dữ liệu của chính bạn: đơn đã tạo và hàng người khác gửi cho bạn, hoàn tiền, báo cáo sự cố, sự cố giao drone, điểm thưởng; và danh sách tủ, ô còn trống. Ví dụ: "Đơn ORD-… của tôi xong chưa?", "Tiền hoàn của tôi tới đâu rồi?", "Tủ nào còn ô trống?".
+- Trợ lý chỉ xem, không làm thay bạn được: không huỷ đơn, không gia hạn, không thanh toán hộ.
+- Trợ lý không đọc mã PIN, mã QR hay mã lấy hàng. Xem mã trong **Đơn hàng** › **Đơn của tôi** (hàng người khác gửi thì ở **Hàng chờ nhận**).
+- Tài khoản vừa là khách vừa là kỹ thuật viên: trợ lý trả lời theo vai trò bạn đang dùng trong app. Đổi ở trang hồ sơ › **Đổi vai trò** (chỉ hiện khi tài khoản có nhiều vai trò) rồi hỏi lại.

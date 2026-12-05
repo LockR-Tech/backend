@@ -6,6 +6,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.huynqb.laundrylocker.assistant.chat.ChatDtos.*;
 import com.huynqb.laundrylocker.assistant.chat.ConversationRepository.ConversationRow;
 import com.huynqb.laundrylocker.assistant.chat.ConversationRepository.MessageRow;
+import com.huynqb.laundrylocker.assistant.data.LiveDataService;
 import com.huynqb.laundrylocker.assistant.knowledge.ChunkRepository;
 import com.huynqb.laundrylocker.assistant.knowledge.RetrievedChunk;
 import com.huynqb.laundrylocker.assistant.knowledge.RoleSet;
@@ -14,6 +15,7 @@ import com.huynqb.laundrylocker.assistant.provider.AnswerGenerator;
 import com.huynqb.laundrylocker.assistant.provider.AnswerGenerator.ChatTurn;
 import com.huynqb.laundrylocker.assistant.provider.AnswerGenerator.ContextDocument;
 import com.huynqb.laundrylocker.assistant.provider.AnswerGenerator.GeneratedAnswer;
+import com.huynqb.laundrylocker.assistant.provider.AnswerGenerator.LiveData;
 import com.huynqb.laundrylocker.assistant.provider.EmbeddingProvider;
 import com.huynqb.laundrylocker.assistant.provider.ProviderException;
 import com.huynqb.laundrylocker.assistant.query.OrderIntent;
@@ -22,6 +24,7 @@ import com.huynqb.laundrylocker.assistant.query.QuestionPreparer.PreparedQuestio
 import com.huynqb.laundrylocker.assistant.settings.AssistantRules;
 import com.huynqb.laundrylocker.common.exception.BusinessException;
 import com.huynqb.laundrylocker.common.exception.NotFoundException;
+import com.huynqb.laundrylocker.common.util.BusinessTime;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
@@ -29,15 +32,17 @@ import org.springframework.stereotype.Service;
 
 import java.time.Clock;
 import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-/// Hỏi đáp RAG: chuẩn bị câu hỏi (thêm dấu nếu gõ không dấu) → nhúng → tìm đoạn tài liệu người hỏi
-/// được đọc → nếu câu hỏi nói về đơn của chính người hỏi thì kèm dữ liệu đơn thật của họ → không có
-/// đoạn nào đạt ngưỡng và không có dữ liệu đơn thì trả lời "tài liệu chưa đề cập" mà không gọi mô
-/// hình → ngược lại Claude trả lời kèm trích dẫn.
+/// Hỏi đáp RAG: chuẩn bị câu hỏi (thêm dấu nếu gõ không dấu) → xác định vai trò người hỏi đang dùng →
+/// nhúng → tìm đoạn tài liệu vai trò đó được đọc → khách hỏi về đơn của chính họ thì kèm dữ liệu đơn thật →
+/// bật tra dữ liệu thì kèm bộ công cụ chỉ-đọc của vai trò (F4-G12) → không có đoạn nào đạt ngưỡng, không có
+/// dữ liệu đơn và không có công cụ thì trả lời "tài liệu chưa đề cập" mà không gọi mô hình → ngược lại
+/// Claude trả lời kèm trích dẫn.
 @Slf4j
 @Service
 public class AssistantService {
@@ -46,6 +51,7 @@ public class AssistantService {
             + "hỏi, hoặc liên hệ bộ phận hỗ trợ Lock.R để được giúp đỡ.";
     /// Nguồn "Đơn hàng của bạn" không thuộc kho tri thức ⇒ documentId/chunkId = 0 (id thật bắt đầu từ 1).
     static final long ORDER_SOURCE_ID = 0;
+    private static final DateTimeFormatter SOURCE_TIME = DateTimeFormatter.ofPattern("HH:mm dd/MM/yyyy");
 
     private final ConversationRepository conversations;
     private final ChunkRepository chunks;
@@ -54,20 +60,30 @@ public class AssistantService {
     private final AssistantRules rules;
     private final QuestionPreparer questions;
     private final OrderContextService orderContext;
+    private final LiveDataService liveData;
     private final ObjectMapper objectMapper;
     private final Clock clock;
 
     @Autowired
     public AssistantService(ConversationRepository conversations, ChunkRepository chunks, EmbeddingProvider embeddings,
                             AnswerGenerator generator, AssistantRules rules, QuestionPreparer questions,
-                            OrderContextService orderContext, ObjectMapper objectMapper) {
-        this(conversations, chunks, embeddings, generator, rules, questions, orderContext, objectMapper,
+                            OrderContextService orderContext, LiveDataService liveData, ObjectMapper objectMapper) {
+        this(conversations, chunks, embeddings, generator, rules, questions, orderContext, liveData, objectMapper,
                 Clock.systemDefaultZone());
+    }
+
+    /// Không có công cụ tra dữ liệu (test cũ).
+    AssistantService(ConversationRepository conversations, ChunkRepository chunks, EmbeddingProvider embeddings,
+                     AnswerGenerator generator, AssistantRules rules, QuestionPreparer questions,
+                     OrderContextService orderContext, ObjectMapper objectMapper, Clock clock) {
+        this(conversations, chunks, embeddings, generator, rules, questions, orderContext, null, objectMapper,
+                clock);
     }
 
     AssistantService(ConversationRepository conversations, ChunkRepository chunks, EmbeddingProvider embeddings,
                      AnswerGenerator generator, AssistantRules rules, QuestionPreparer questions,
-                     OrderContextService orderContext, ObjectMapper objectMapper, Clock clock) {
+                     OrderContextService orderContext, LiveDataService liveData, ObjectMapper objectMapper,
+                     Clock clock) {
         this.conversations = conversations;
         this.chunks = chunks;
         this.embeddings = embeddings;
@@ -75,6 +91,7 @@ public class AssistantService {
         this.rules = rules;
         this.questions = questions;
         this.orderContext = orderContext;
+        this.liveData = liveData;
         this.objectMapper = objectMapper;
         this.clock = clock;
     }
@@ -87,11 +104,16 @@ public class AssistantService {
 
     /// `userId` là X-User-Id gateway gắn sau khi kiểm JWT — dữ liệu đơn chỉ lấy theo id này.
     public AskResponse ask(long userId, List<String> roles, AskRequest request) {
-        return ask(userId, roles, request, false);
+        return ask(userId, null, roles, request, false);
     }
 
     /// [english] = app đang ở tiếng Anh (`X-App-Language: en`): câu trả lời viết bằng tiếng Anh (F3-G15).
     public AskResponse ask(long userId, List<String> roles, AskRequest request, boolean english) {
+        return ask(userId, null, roles, request, english);
+    }
+
+    /// `accountId` = X-Account-Id (có thể null), chuyển tiếp cho các service khi tra dữ liệu.
+    public AskResponse ask(long userId, Long accountId, List<String> roles, AskRequest request, boolean english) {
         if (!rules.enabled()) {
             throw new BusinessException(
                     "ASSISTANT_DISABLED", "Trợ lý hỏi đáp đang tạm tắt", HttpStatus.SERVICE_UNAVAILABLE);
@@ -120,13 +142,20 @@ public class AssistantService {
         PreparedQuestion prepared = questions.prepare(question);
         String effective = prepared.text();
 
+        // App gửi vai trò đang dùng ⇒ chỉ tài liệu của vai trò đó (ADMIN đọc mọi tài liệu); app cũ chưa
+        // gửi ⇒ như trước: mọi vai trò tài khoản có.
+        boolean roleChosen = ActiveRole.chosen(request.role(), roles);
+        String role = ActiveRole.resolve(request.role(), roles);
+        List<String> readerRoles = roleChosen
+                ? (ActiveRole.ADMIN.equals(role) ? null : RoleSet.readerRoles(List.of(role)))
+                : (roles.contains(RoleSet.ADMIN) ? null : RoleSet.readerRoles(roles));
+
         List<RetrievedChunk> relevant;
         double topScore;
         try {
             float[] query = embeddings.embed(List.of(retrievalQuery(history, prepared.searchText())),
                     EmbeddingProvider.InputType.QUERY).get(0);
-            List<RetrievedChunk> found = chunks.search(
-                    query, roles.contains(RoleSet.ADMIN) ? null : RoleSet.readerRoles(roles), rules.topK());
+            List<RetrievedChunk> found = chunks.search(query, readerRoles, rules.topK());
             topScore = found.isEmpty() ? 0 : found.get(0).score();
             double minScore = rules.minScore();
             relevant = found.stream().filter(chunk -> chunk.score() >= minScore).toList();
@@ -134,7 +163,13 @@ public class AssistantService {
             throw unavailable(ex);
         }
 
-        ContextDocument orders = orderContext(userId, question, effective, history);
+        // "Đơn của tôi" của KTV/admin không phải đơn khách ⇒ chỉ nạp sẵn đơn khi đang ở vai trò khách.
+        ContextDocument orders = !roleChosen || ActiveRole.CUSTOMER.equals(role)
+                ? orderContext(userId, question, effective, history)
+                : null;
+        LiveData live = liveData != null && rules.liveDataEnabled()
+                ? liveData.forAsker(userId, accountId, role).orElse(null)
+                : null;
 
         String answerText;
         boolean refused;
@@ -142,23 +177,23 @@ public class AssistantService {
         String model = null;
         Long inputTokens = null;
         Long outputTokens = null;
-        if (relevant.isEmpty() && orders == null) {
+        if (relevant.isEmpty() && orders == null && live == null) {
             answerText = NO_ANSWER_TEXT;
             refused = true;
             sources = List.of();
         } else {
-            // Có dữ liệu đơn thì luôn để mô hình quyết định, kể cả khi không đoạn tài liệu nào đạt ngưỡng.
+            // Có dữ liệu đơn hoặc công cụ tra dữ liệu thì luôn để mô hình quyết định, kể cả khi không đoạn
+            // tài liệu nào đạt ngưỡng.
             GeneratedAnswer generated;
             try {
-                generated = english
-                        ? generator.generate(effective, relevant, history, orders, true)
-                        : generator.generate(effective, relevant, history, orders);
+                generated = generator.generate(new AnswerGenerator.Request(
+                        effective, relevant, history, orders, english, role, live));
             } catch (ProviderException ex) {
                 throw unavailable(ex);
             }
             answerText = generated.text().isBlank() ? NO_ANSWER_TEXT : generated.text();
             refused = generated.refused();
-            sources = sources(generated, relevant, orders);
+            sources = withDataSources(sources(generated, relevant, orders), generated.dataSources());
             model = generator.model();
             inputTokens = generated.inputTokens();
             outputTokens = generated.outputTokens();
@@ -279,6 +314,23 @@ public class AssistantService {
             String cited = citation.citedText() == null ? "" : citation.citedText().trim();
             unique.putIfAbsent(chunk.chunkId() + "|" + cited, new SourceView(
                     chunk.documentId(), chunk.documentTitle(), chunk.chunkId(), chunk.heading(), cited));
+        }
+        return List.copyOf(unique.values());
+    }
+
+    /// Mỗi bộ dữ liệu trợ lý đã tra (F4-G12) thành một nguồn không trích câu, như nguồn "Đơn hàng của bạn".
+    private List<SourceView> withDataSources(List<SourceView> sources, List<String> dataSources) {
+        if (dataSources.isEmpty()) {
+            return sources;
+        }
+        String fetchedAt = "Dữ liệu hệ thống lúc "
+                + clock.instant().atZone(BusinessTime.DEFAULT_BUSINESS_ZONE).format(SOURCE_TIME) + " (giờ Việt Nam)";
+        Map<String, SourceView> unique = new LinkedHashMap<>();
+        sources.forEach(source -> unique.put(source.documentId() == ORDER_SOURCE_ID
+                ? "data|" + source.documentTitle() : "doc|" + source.chunkId() + "|" + source.citedText(), source));
+        for (String label : dataSources) {
+            unique.putIfAbsent("data|" + label,
+                    new SourceView(ORDER_SOURCE_ID, label, ORDER_SOURCE_ID, fetchedAt, ""));
         }
         return List.copyOf(unique.values());
     }
