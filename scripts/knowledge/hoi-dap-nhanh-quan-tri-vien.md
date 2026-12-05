@@ -150,8 +150,8 @@ Cách hỏi khác: "AI không trả lời được", "trợ lý từ chối câu
 
 Cách hỏi khác: "admin hỏi trợ lý", "trợ lý tra số liệu hệ thống", "chatbot trên web quản trị".
 
-- **Kho tri thức** › tab **Hỏi trợ lý**. Câu hỏi gửi với vai trò Quản trị viên: trợ lý đọc mọi tài liệu và tra được dữ liệu toàn hệ thống lúc hỏi: tổng quan, đơn (tìm theo mã, trạng thái, ngày), chi tiết đơn, doanh thu, người dùng, tủ và thống kê ô, phiếu sự cố, lịch bảo trì, KTV trong ca, drone, đơn drone, sự cố rơi kiện, trạng thái bay các trạm, thanh toán, hoàn tiền, đánh giá của khách, nhật ký thao tác, thiết bị IoT, điểm thưởng, địa điểm.
-- Ví dụ: "Hôm nay có bao nhiêu đơn?", "Có phiếu nào quá hạn SLA không?", "Trạm nào đang dừng bay, ai dừng?", "Có bao nhiêu yêu cầu hoàn tiền đang chờ?".
+- **Kho tri thức** › tab **Hỏi trợ lý**. Câu hỏi gửi với vai trò Quản trị viên: trợ lý đọc mọi tài liệu và tra được dữ liệu toàn hệ thống lúc hỏi: tổng quan, đơn (tìm theo mã, trạng thái, ngày), chi tiết đơn, doanh thu, người dùng, tủ và thống kê ô, phiếu sự cố, lịch bảo trì, KTV trong ca, drone, đơn drone, sự cố rơi kiện, trạng thái bay các trạm, thanh toán, hoàn tiền, đánh giá của khách, nhật ký thao tác, thiết bị IoT, điểm thưởng, địa điểm; báo cáo doanh thu theo ngày / tủ / dịch vụ / địa điểm / khách / phương thức, thống kê đơn, giờ cao điểm, tăng trưởng người dùng, chi tiết tủ / drone / thanh toán / đánh giá / khuyến mãi, lịch sử xử lý phiếu, hồ sơ lắp đặt, hiệu suất từng KTV, nhật ký drone ↔ tủ, lịch sử chặn bay và tạm dừng trạm, giao dịch điểm, thông báo đã gửi, tác vụ tự động.
+- Ví dụ: "Hôm nay có bao nhiêu đơn?", "Có phiếu nào quá hạn SLA không?", "Trạm nào đang dừng bay, ai dừng?", "Có bao nhiêu yêu cầu hoàn tiền đang chờ?", "Doanh thu tuần này theo từng tủ?", "Tuần qua hệ thống chặn bay mấy lần, vì sao?".
 - Trợ lý chỉ đọc, không đổi gì. Không bao giờ gửi mã PIN/QR, mã lấy hàng, OTP, mật khẩu, số tài khoản; số điện thoại và email bị che. Câu hỏi được lưu ở tab **Hội thoại**.
 
 ### Bật tắt việc trợ lý tra dữ liệu hệ thống ở đâu?

@@ -32,6 +32,16 @@ record DataTool(String name, String role, String label, String description, Stri
             return new Param(name, "integer", description, true, true, null, 1, null);
         }
 
+        /// Đoạn đường dẫn chọn trong danh sách cố định (vd `/revenue/{view}` với view = daily | by-locker…).
+        static Param view(String name, String description, String... values) {
+            return new Param(name, "string", description, true, true, List.of(values), null, null);
+        }
+
+        /// Mã chữ-số nằm trong đường dẫn (vd mã giảm giá); chỉ nhận `[A-Za-z0-9_-]{1,40}`.
+        static Param code(String name, String description) {
+            return new Param(name, "string", description, true, true, null, null, null);
+        }
+
         static Param id(String name, String description) {
             return new Param(name, "integer", description, false, false, null, 1, null);
         }
@@ -46,6 +56,10 @@ record DataTool(String name, String role, String label, String description, Stri
 
         static Param choice(String name, String description, String... values) {
             return new Param(name, "string", description, false, false, List.of(values), null, null);
+        }
+
+        static Param requiredChoice(String name, String description, String... values) {
+            return new Param(name, "string", description, true, false, List.of(values), null, null);
         }
 
         static Param number(String name, String description, int min, int max) {

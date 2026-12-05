@@ -20,6 +20,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.regex.Pattern;
 
 /// Bộ công cụ tra dữ liệu cho một câu hỏi (F4-G12). Mỗi lời gọi đi thẳng tới service nội bộ với
 /// `X-User-Id` = người hỏi (gateway đã kiểm JWT) và `X-User-Roles` = **chỉ vai trò đang dùng**, nên
@@ -33,6 +34,7 @@ public class LiveDataService {
     static final int MAX_CHARS = 14_000;
     private static final int DEFAULT_PAGE_SIZE = 20;
     private static final int MAX_TEXT_PARAM = 100;
+    private static final Pattern PATH_TEXT = Pattern.compile("[A-Za-z0-9_-]{1,40}");
 
     private final ServiceCaller caller;
     private final OrderContextService orders;
@@ -196,6 +198,10 @@ public class LiveDataService {
                 if (!param.values().isEmpty() && !param.values().contains(text)) {
                     throw new InvalidInput("Tham số " + param.name() + " chỉ nhận: "
                             + String.join(", ", param.values()) + ".");
+                }
+                // Chữ trong đường dẫn: không cho "/", "..", "?"… lọt sang API khác của cùng service.
+                if (param.inPath() && param.values().isEmpty() && !PATH_TEXT.matcher(text).matches()) {
+                    throw new InvalidInput("Tham số " + param.name() + " chỉ gồm chữ, số, '-' hoặc '_'.");
                 }
                 yield text;
             }

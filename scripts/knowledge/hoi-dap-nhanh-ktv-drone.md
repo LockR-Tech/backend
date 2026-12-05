@@ -147,6 +147,6 @@ Cách hỏi khác: "lịch sử đơn", "đơn cũ biến mất", "đơn đã ho
 
 Cách hỏi khác: "hỏi trợ lý đơn drone đang làm", "trợ lý tra thời tiết trạm", "trợ lý xem lịch sử bay".
 
-- Được, khi bạn đang dùng app với vai trò **Kỹ thuật viên drone**. Lúc hỏi, trợ lý tra được: đơn drone bạn đang được mời hoặc đang làm và chi tiết từng đơn, đơn đã xong, ca trực, thời tiết và trạng thái bay các trạm, trạm của drone bạn phụ trách, danh sách drone, lịch sử bay của drone bạn phụ trách, sự cố rơi kiện, phiếu sự cố drone, lịch bảo trì của bạn, hiệu suất.
-- Ví dụ: "Đơn drone tôi đang làm tới chặng nào?", "Trạm nào đang mưa hoặc đang dừng bay?", "Drone tôi phụ trách còn bao nhiêu pin?".
+- Được, khi bạn đang dùng app với vai trò **Kỹ thuật viên drone**. Lúc hỏi, trợ lý tra được: đơn drone bạn đang được mời hoặc đang làm và chi tiết từng đơn, đơn đã xong, ca trực, thời tiết và trạng thái bay các trạm, trạm của drone bạn phụ trách, danh sách drone, lịch sử bay của drone bạn phụ trách, sự cố rơi kiện, phiếu sự cố drone, lịch bảo trì của bạn, hiệu suất; hàng chờ phóng, chi tiết và lịch sử xử lý từng phiếu / sự cố, nhật ký drone ↔ tủ và thời tiết chặng bay của một đơn, nhật ký từng drone, lịch sử kiểm tra định kỳ, việc thu hồi kiện được giao, điểm đánh giá của bạn, KTV đang trong ca.
+- Ví dụ: "Đơn drone tôi đang làm tới chặng nào?", "Trạm nào đang mưa hoặc đang dừng bay?", "Drone tôi phụ trách còn bao nhiêu pin?", "Đơn này thả hàng lỗi ở bước nào?".
 - Trợ lý chỉ xem, không nhận đơn, không phóng, không dừng hay mở lại trạm.

@@ -199,6 +199,7 @@ public final class OrderDocumentFormatter {
         String type = upper(order.type());
         out.append(index).append(". Mã đơn ").append(orElse(order.orderCode(), "(không rõ)"))
                 .append(" · ").append(typeLabel(type)).append(" · ").append(ownerLabel(type)).append('\n');
+        line(out, "Id đơn (để tra lịch sử đơn)", order.id() == null ? null : String.valueOf(order.id()));
         line(out, "Trạng thái", statusWithStage(type, order.status(), order.deliveryStage()));
         line(out, "Thanh toán", payment(order));
         Long boxId = order.receiveBoxId() != null ? order.receiveBoxId() : order.sendBoxId();
@@ -229,6 +230,7 @@ public final class OrderDocumentFormatter {
         String type = upper(order.type());
         out.append(index).append(". Mã đơn ").append(orElse(order.orderCode(), "(không rõ)"))
                 .append(" · ").append(typeLabel(type)).append(" · người khác gửi cho bạn\n");
+        line(out, "Id đơn (để tra lịch sử đơn)", order.id() == null ? null : String.valueOf(order.id()));
         line(out, "Người gửi", StringUtils.hasText(order.senderName()) ? order.senderName().trim() : null);
         line(out, "Trạng thái", statusWithStage(type, order.status(), order.deliveryStage()));
         line(out, "Thanh toán", paymentStatusLabel(order.paymentStatus()));

@@ -182,6 +182,6 @@ Cách hỏi khác: "lịch bị mất", "lịch ghi Đã chuyển KTV".
 
 Cách hỏi khác: "hỏi trợ lý phiếu đang giữ", "trợ lý tra lịch kiểm tra", "trợ lý có biết tủ tôi phụ trách không".
 
-- Được, khi bạn đang dùng app với vai trò **Kỹ thuật viên tủ**. Lúc hỏi, trợ lý tra được: phiếu sự cố bạn đang giữ hoặc đang chuyển tới bạn và chi tiết từng phiếu, tủ bạn phụ trách, ô đang lỗi và ô bất thường, tình trạng ô của một tủ, lịch kiểm tra định kỳ của bạn (gồm kỳ được giao kiểm tra thay), ca trực, hiệu suất và mức chế tài, đợt lắp đặt, việc tìm kiện drone rơi, trạng thái kết nối bộ điều khiển tủ.
-- Ví dụ: "Tôi đang giữ mấy phiếu, phiếu nào sắp trễ SLA?", "Hôm nay tôi có lịch kiểm tra nào?", "Tủ nào của tôi đang có ô lỗi?".
+- Được, khi bạn đang dùng app với vai trò **Kỹ thuật viên tủ**. Lúc hỏi, trợ lý tra được: phiếu sự cố bạn đang giữ hoặc đang chuyển tới bạn và chi tiết từng phiếu, tủ bạn phụ trách, ô đang lỗi và ô bất thường, tình trạng ô của một tủ, lịch kiểm tra định kỳ của bạn (gồm kỳ được giao kiểm tra thay), ca trực, hiệu suất và mức chế tài, đợt lắp đặt, việc tìm kiện drone rơi, trạng thái kết nối bộ điều khiển tủ; lịch sử xử lý từng phiếu, lịch sử từng lịch kiểm tra, nhật ký điều khiển / mở ô và bảng điều khiển của tủ bạn đang giữ phiếu, chi tiết và nhật ký thiết bị, hồ sơ lắp đặt, đơn đang chiếm một ô, điểm đánh giá của bạn, KTV đang trong ca.
+- Ví dụ: "Tôi đang giữ mấy phiếu, phiếu nào sắp trễ SLA?", "Hôm nay tôi có lịch kiểm tra nào?", "Tủ nào của tôi đang có ô lỗi?", "Phiếu này ai đã làm gì rồi?", "Ô 5 tủ này có đang giữ hàng không?".
 - Trợ lý chỉ xem, không nhận phiếu, không hoàn tất kiểm tra hay mở ô thay bạn.

@@ -1,6 +1,7 @@
 package com.huynqb.laundrylocker.assistant.data;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.huynqb.laundrylocker.assistant.data.DataTool.Param;
 import com.huynqb.laundrylocker.assistant.orders.OrderContextService;
 import com.huynqb.laundrylocker.assistant.provider.AnswerGenerator.ContextDocument;
 import com.huynqb.laundrylocker.assistant.provider.AnswerGenerator.LiveData;
@@ -18,6 +19,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -57,9 +59,11 @@ class LiveDataServiceTest {
     void everyToolStaysInsideItsRolesApiPrefixes() {
         Map<String, List<String>> allowed = Map.of(
                 "CUSTOMER", List.of("/api/orders/", "/api/payments/my-", "/api/lockers", "/api/loyalty/",
-                        "/api/wallet/", "/api/promotions/", "/api/notifications"),
+                        "/api/wallet/", "/api/promotions/", "/api/notifications", "/api/stores", "/api/user/"),
                 "LOCKER_TECHNICIAN", List.of("/api/locker-technician/", "/api/maintenance/"),
-                "DRONE_TECHNICIAN", List.of("/api/drone-technician/", "/api/maintenance/"),
+                // Gateway cho KTV drone vào /api/locker-technician/drone-recoveries (thu hồi kiện được giao).
+                "DRONE_TECHNICIAN", List.of("/api/drone-technician/", "/api/maintenance/",
+                        "/api/locker-technician/drone-recoveries"),
                 "ADMIN", List.of("/api/admin/"));
         for (DataTool tool : DataToolCatalog.all()) {
             if (DataTool.ORDER_CONTEXT.equals(tool.service())) {
@@ -69,10 +73,46 @@ class LiveDataServiceTest {
             assertTrue(allowed.get(tool.role()).stream().anyMatch(tool.path()::startsWith),
                     tool.name() + " → " + tool.path());
         }
-        // Khách không tra theo id người khác.
-        DataToolCatalog.forRole("CUSTOMER").forEach(tool -> tool.params().forEach(param ->
-                assertFalse(param.name().toLowerCase().contains("user") || param.name().equals("id"),
-                        tool.name() + "." + param.name())));
+        // Khách không tra theo id người dùng; tra theo id đơn / phiếu / sự cố chỉ qua các API đã kiểm
+        // (đọc code) là service tự chặn người không phải chủ / người tham gia.
+        Set<String> ownershipChecked = Set.of(
+                "/api/orders/{orderId}/timeline",            // OrderAccess.requireParticipant
+                "/api/orders/{orderId}/drone-delivery",      // DroneDeliveryQueryService.get: ORDER_FORBIDDEN
+                "/api/lockers/reports/{reportId}",           // LockerService.assertReporter
+                "/api/lockers/reports/{reportId}/logs",      // LockerService.assertReporter
+                "/api/orders/drone-incidents/{incidentId}",  // DroneParcelIncidentService.assertCanView
+                "/api/lockers/{lockerId}/boxes/available",   // danh sách ô trống công khai
+                "/api/promotions/validate/{code}");          // chỉ kiểm mã, readOnly
+        DataToolCatalog.forRole("CUSTOMER").forEach(tool -> {
+            tool.params().forEach(param ->
+                    assertFalse(param.name().toLowerCase().contains("user") || param.name().equals("id"),
+                            tool.name() + "." + param.name()));
+            if (tool.params().stream().anyMatch(Param::inPath)) {
+                assertTrue(ownershipChecked.contains(tool.path()), tool.name() + " → " + tool.path());
+            }
+        });
+    }
+
+    @Test
+    void pathTextCannotEscapeToAnotherApi() {
+        LiveData customer = tools("CUSTOMER");
+        LiveData admin = tools("ADMIN");
+
+        ToolOutput traversal = customer.call("check_voucher", Map.of("code", "../../admin/orders"));
+        ToolOutput query = customer.call("check_voucher", Map.of("code", "A?x=1"));
+        ToolOutput badView = admin.call("admin_revenue_report", Map.of("view", "../users"));
+        ToolOutput missingCategory = admin.call("admin_drone_comm_logs", Map.of());
+        customer.call("check_voucher", Map.of("code", "GIAM20", "orderTotal", 150000));
+        admin.call("admin_flight_control", Map.of("view", "blocks/summary", "hours", 24));
+
+        assertTrue(traversal.error());
+        assertTrue(query.error());
+        assertTrue(badView.error());
+        assertTrue(missingCategory.error());
+        assertEquals(2, calls.size());
+        assertEquals("/api/promotions/validate/GIAM20", calls.get(0).path());
+        assertEquals(List.of("150000"), calls.get(0).query().get("orderTotal"));
+        assertEquals("/api/admin/drone-flight-control/blocks/summary", calls.get(1).path());
     }
 
     @Test
