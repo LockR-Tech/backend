@@ -30,6 +30,7 @@ final class DataToolCatalog {
     private static final String IOT = "iot-service";
     private static final String LOYALTY = "loyalty-service";
     private static final String STORE = "store-service";
+    private static final String NOTIFICATION = "notification-service";
 
     private static final Param PAGE = number("page", "Trang, bắt đầu từ 0 (mặc định 0).", 0, 1000);
     private static final Param SIZE = number("size", "Số dòng mỗi trang (mặc định 20, tối đa 50).", 1, 50);
@@ -57,6 +58,35 @@ final class DataToolCatalog {
             tool("loyalty_summary", CUSTOMER, "Điểm thưởng của bạn",
                     "Điểm thưởng, hạng thành viên của người hỏi.",
                     LOYALTY, "/api/loyalty/summary", Map.of()),
+            tool("my_points_history", CUSTOMER, "Lịch sử điểm của bạn",
+                    "Các lần người hỏi được cộng / bị trừ / đổi điểm thưởng: số điểm, lý do, đơn liên quan, thời gian.",
+                    LOYALTY, "/api/loyalty/points/history", Map.of()),
+            tool("my_payments", CUSTOMER, "Lịch sử thanh toán của bạn",
+                    "Các giao dịch tiền của người hỏi (thanh toán đơn, hoàn tiền…): số tiền, loại, nguồn, mô tả, "
+                            + "mã đơn, thời gian — mới nhất trước.",
+                    PAYMENT, "/api/wallet/transactions", Map.of()),
+            tool("my_spending", CUSTOMER, "Thống kê chi tiêu của bạn",
+                    "Tổng tiền người hỏi đã chi, chia theo dịch vụ (thuê ô, gửi hàng, khác) và phương thức.",
+                    PAYMENT, "/api/wallet/spending-stats", Map.of(),
+                    choice("period", "Khoảng thời gian: DAY = hôm nay, MONTH = tháng này, YEAR = năm nay, "
+                            + "ALL = từ trước tới nay (mặc định).", "DAY", "MONTH", "YEAR", "ALL")),
+            tool("my_vouchers", CUSTOMER, "Mã giảm giá của bạn",
+                    "Mã giảm giá người hỏi đã lưu / đổi bằng điểm: mức giảm, điều kiện, hạn dùng, đã dùng chưa.",
+                    ORDER, "/api/promotions/vouchers/my", Map.of(),
+                    choice("status", "Lọc theo trạng thái mã (tuỳ chọn).", "SAVED", "USED", "EXPIRED")),
+            tool("active_promotions", CUSTOMER, "Khuyến mãi đang chạy",
+                    "Các chương trình khuyến mãi đang áp dụng (toàn hệ thống hoặc theo tủ).",
+                    ORDER, "/api/promotions/active", Map.of(),
+                    id("lockerId", "Chỉ khuyến mãi dùng được ở tủ này (tuỳ chọn).")),
+            tool("my_notifications", CUSTOMER, "Thông báo của bạn",
+                    "Thông báo trong app gửi cho người hỏi: tiêu đề, nội dung, đã đọc chưa, thời gian.",
+                    NOTIFICATION, "/api/notifications", Map.of()),
+            tool("my_ratings", CUSTOMER, "Đánh giá của bạn",
+                    "Các đánh giá sao người hỏi đã gửi cho đơn hàng.",
+                    ORDER, "/api/orders/my-ratings", Map.of()),
+            tool("my_complaints", CUSTOMER, "Khiếu nại của bạn",
+                    "Các khiếu nại người hỏi đã gửi về đơn hàng và trạng thái xử lý.",
+                    ORDER, "/api/orders/my-complaints", Map.of()),
             tool("lockers", CUSTOMER, "Danh sách tủ",
                     "Các tủ Lock.R: tên, địa chỉ, trạng thái hoạt động, số ô trống theo cỡ.",
                     LOCKER, "/api/lockers", Map.of()),

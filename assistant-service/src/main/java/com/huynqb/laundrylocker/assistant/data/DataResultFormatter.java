@@ -32,6 +32,15 @@ final class DataResultFormatter {
     private static final Pattern OFFSET_TIME =
             Pattern.compile("\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}(:\\d{2}(\\.\\d{1,9})?)?(Z|[+-]\\d{2}:\\d{2})");
     private static final DateTimeFormatter OUT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
+    /// Mã số đi sau "PIN", "OTP", "mã mở ô", "mã lấy hàng"… trong câu chữ (nội dung thông báo, ghi chú):
+    /// lớp chặn thứ hai, phòng khi một nội dung nào đó có chép mã.
+    /// Cho phép tối đa 5 chữ chen giữa ("Mã mở ô của bạn là 482913"). Mã đơn `ORD-…`, số tiền "150000đ"
+    /// và mã giảm giá chữ-số không bị đụng.
+    private static final Pattern CODE_IN_TEXT = Pattern.compile(
+            "\\b(PIN|OTP|mã)((?:\\s+\\p{L}+){0,5}?)(\\s*:?\\s*)\\d{4,8}\\b",
+            Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE | Pattern.UNICODE_CHARACTER_CLASS);
+    /// Số điện thoại Việt Nam trong câu chữ (vd ghi chú "đã gửi mã cho người nhận 0912345678").
+    private static final Pattern PHONE_IN_TEXT = Pattern.compile("(?<!\\d)(?:\\+?84|0)\\d{8,10}(?!\\d)");
     private static final Set<String> SECRET_KEYS = Set.of(
             "pin", "pickupcode", "confirmcode", "sealcode", "accesscode", "unlockcode", "opencode",
             "sharecode", "verificationcode", "signature", "key", "apikey", "ipaddress", "macaddress",
@@ -147,7 +156,12 @@ final class DataResultFormatter {
             return maskEmail(value);
         }
         String time = time(value);
-        return time != null ? time : truncate(value);
+        return time != null ? time : truncate(redactText(value));
+    }
+
+    static String redactText(String value) {
+        String out = CODE_IN_TEXT.matcher(value).replaceAll("$1$2$3••••••");
+        return PHONE_IN_TEXT.matcher(out).replaceAll(match -> maskPhone(match.group()));
     }
 
     /// Thời gian trần ⇒ hiểu theo múi giờ lưu trữ; có offset ⇒ đúng thời điểm đó. Đều ra giờ Việt Nam.

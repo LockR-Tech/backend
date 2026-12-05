@@ -48,6 +48,28 @@ class DataResultFormatterTest {
     }
 
     @Test
+    void codesAndPhonesInsideFreeTextAreHidden() throws Exception {
+        String body = """
+                {"success":true,"data":[
+                  {"title":"Hàng đã vào tủ","message":"Mã mở ô của bạn là 482913, hạn lấy 20:00."},
+                  {"message":"PIN: 123456 · OTP 9876 · mã nhận hàng 556677"},
+                  {"note":"Đã cấp mã nhận hàng cho người nhận 0912345678 (+84987654321)"},
+                  {"message":"Đơn ORD-20261205-AB12 đã thanh toán 150000đ, mã giảm GIAM20"}]}
+                """;
+
+        String out = formatter(30, 10_000).format(body);
+
+        for (String secret : new String[]{"482913", "123456", "9876", "556677", "0912345678", "987654321"}) {
+            assertFalse(out.contains(secret), secret + " must be hidden");
+        }
+        assertTrue(out.contains("Mã mở ô của bạn là ••••••"));
+        assertTrue(out.contains("•••678"));
+        assertTrue(out.contains("ORD-20261205-AB12"), "order codes stay");
+        assertTrue(out.contains("150000đ"), "amounts stay");
+        assertTrue(out.contains("GIAM20"), "voucher codes stay");
+    }
+
+    @Test
     void convertsStoredTimesToVietnamTime() throws Exception {
         String body = """
                 {"success":true,"data":{"createdAt":"2026-12-05T03:15:30.123","expiresAt":"2026-12-05T20:00:00Z",

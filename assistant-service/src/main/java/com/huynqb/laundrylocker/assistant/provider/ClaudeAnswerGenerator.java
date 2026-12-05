@@ -116,7 +116,8 @@ public class ClaudeAnswerGenerator implements AnswerGenerator {
     /// Nhãn và cách hiểu "của tôi" theo vai trò.
     private static final Map<String, String[]> ROLE_TEXT = Map.of(
             "CUSTOMER", new String[]{"khách hàng",
-                    "\"của tôi\" là đơn, thanh toán, hoàn tiền, báo cáo sự cố và điểm thưởng của chính họ."},
+                    "\"của tôi\" là đơn, thanh toán, chi tiêu, hoàn tiền, báo cáo sự cố, khiếu nại, đánh giá, "
+                            + "thông báo, mã giảm giá và điểm thưởng của chính họ."},
             "LOCKER_TECHNICIAN", new String[]{"kỹ thuật viên tủ",
                     "\"của tôi\" là phiếu sự cố, lịch kiểm tra định kỳ, tủ, ca trực và hiệu suất của chính họ; "
                             + "trả lời theo nghiệp vụ kỹ thuật viên tủ trong app."},

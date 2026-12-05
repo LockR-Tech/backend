@@ -56,7 +56,8 @@ class LiveDataServiceTest {
     @Test
     void everyToolStaysInsideItsRolesApiPrefixes() {
         Map<String, List<String>> allowed = Map.of(
-                "CUSTOMER", List.of("/api/orders/", "/api/payments/my-", "/api/lockers", "/api/loyalty/summary"),
+                "CUSTOMER", List.of("/api/orders/", "/api/payments/my-", "/api/lockers", "/api/loyalty/",
+                        "/api/wallet/", "/api/promotions/", "/api/notifications"),
                 "LOCKER_TECHNICIAN", List.of("/api/locker-technician/", "/api/maintenance/"),
                 "DRONE_TECHNICIAN", List.of("/api/drone-technician/", "/api/maintenance/"),
                 "ADMIN", List.of("/api/admin/"));
@@ -120,6 +121,26 @@ class LiveDataServiceTest {
         assertNull(calls.get(0).query().get("ignored"));
         assertEquals(List.of("true"), calls.get(1).query().get("mine"));
         assertEquals(List.of("DRONE"), calls.get(1).query().get("target"));
+    }
+
+    @Test
+    void customerSeesOnlyTheirOwnMoneyVouchersAndNotifications() {
+        LiveData live = tools("CUSTOMER");
+
+        live.call("my_spending", Map.of("period", "MONTH"));
+        live.call("my_vouchers", Map.of());
+        live.call("my_notifications", Map.of());
+        ToolOutput badPeriod = live.call("my_spending", Map.of("period", "WEEK"));
+
+        assertEquals("payment-service", calls.get(0).service());
+        assertEquals("/api/wallet/spending-stats", calls.get(0).path());
+        assertEquals(List.of("MONTH"), calls.get(0).query().get("period"));
+        assertEquals("/api/promotions/vouchers/my", calls.get(1).path());
+        assertEquals("notification-service", calls.get(2).service());
+        calls.forEach(call -> assertEquals(
+                Map.of("X-User-Id", "42", "X-User-Roles", "CUSTOMER", "X-Account-Id", "7"), call.headers()));
+        assertTrue(badPeriod.error());
+        assertEquals(3, calls.size());
     }
 
     @Test
