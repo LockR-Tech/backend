@@ -39,6 +39,7 @@ Một tủ chỉ nhận đơn mới (gửi, thuê, drone) khi **đang Hoạt đ�
 - Chi tiết tủ › **Phụ trách & vị trí** › chọn KTV tủ › **Lưu**. Chỉ chọn được người có vai trò KTV tủ và chưa bị khoá.
 - Phiếu chờ (`OPEN`) chưa ai nhận của tủ được chuyển sang KTV mới nếu người đó **đang trong ca**; KTV ngoài ca thì phiếu báo cho mọi KTV tủ đang trong ca. KTV được thông báo.
 - Chọn **Chưa phân công**: tủ **ngừng nhận đơn mới** ngay, phiếu chờ báo cho mọi KTV tủ. Trang hỏi lại trước khi lưu.
+- Mọi **lịch kiểm tra định kỳ** của tủ chuyển theo KTV mới (KTV của lịch luôn là KTV phụ trách tủ).
 - Lập hồ sơ lắp đặt với KTV khác cũng đổi KTV phụ trách.
 - Nghỉ phép / nghỉ việc: gán người thay trước, rồi mới khoá tài khoản cũ.
 
@@ -87,6 +88,7 @@ Một tủ chỉ nhận đơn mới (gửi, thuê, drone) khi **đang Hoạt đ�
 - Chưa chắc tủ đang chạy gì thì bấm **Lấy cấu hình đang chạy** trước khi sửa.
 - Sai chân điều khiển có thể mở nhầm ô hoặc chạy nhầm nắp: chỉ sửa khi có KTV ở tủ, làm từng thay đổi nhỏ.
 - **Nhật ký điều khiển** ghi từng lệnh, nguồn và kết quả.
+- Quyền của KTV trên app: KTV phụ trách tủ, hoặc KTV **đang giữ phiếu sự cố đang xử lý** của tủ, dùng được lệnh an toàn (**Nắp về gốc**, **Dừng nắp**, **Mở thử ô**) và xem nhật ký điều khiển, nhật ký IoT của tủ. Ô đang giữ hàng (kể cả ô bị báo hỏng khi còn hàng) không mở thử được. Mở / đóng nắp, gán bộ điều khiển và cấu hình phần cứng: chỉ KTV phụ trách tủ và admin. Chạy nắp nhiều vòng và chỉnh thông số nắp: **chỉ admin**.
 
 ## Lập hồ sơ lắp đặt cho tủ
 
@@ -114,7 +116,9 @@ Một tủ chỉ nhận đơn mới (gửi, thuê, drone) khi **đang Hoạt đ�
 
 ## Xử lý phiếu sự cố tủ ở trang Bảo trì
 
-- **Bảo trì, sự cố thiết bị** (`/admin/maintenance`) › **Sự cố Kiosk**. Ưu tiên **Quá hạn SLA**, rồi phiếu **Mới mở**.
+- Menu **Bảo trì & sự cố tủ** (`/admin/kiosk-maintenance`) › **Sự cố Kiosk**. Ưu tiên **Quá hạn SLA**, rồi phiếu **Mới mở**. Drone có trang riêng **Bảo trì & sự cố Drone** (`/admin/drone-maintenance`).
+- Các thẻ số ở đầu trang bấm được: bấm vào thẻ (ví dụ **Phiếu mới mở**, **Quá hạn SLA**) là mở đúng danh sách phiếu đó.
+- Thẻ phiếu chia ảnh theo 4 nhóm: **Ảnh hiện trường (người báo)**, **Ảnh xác nhận của KTV**, **Ảnh trong quá trình sửa**, **Ảnh nghiệm thu**. Nhóm chưa có ảnh hiện ô viền nét đứt "Chưa có ảnh"; bấm ảnh để xem lớn.
 - **Phân công KTV / Đổi KTV**: chỉ KTV đúng chuyên môn, không bị đình chỉ; KTV được báo ngay. Admin giao được cả khi KTV đang ngoài ca; còn KTV tự nhận thì phải đang **trong ca**.
 - **Hoàn tất**: đóng phiếu thay KTV, ảnh nghiệm thu tuỳ chọn với admin. Ô về trạng thái trước khi hỏng, bãi đáp về OK, tủ bị phiếu này ngưng thì hoạt động lại.
 - **Gia hạn SLA** (trang KTV): admin gia hạn không giới hạn số lần và không tính vào lượt tự gia hạn của KTV. KTV tự gia hạn tối đa 2 lần, mỗi lần tới 24 giờ (mặc định).
@@ -123,7 +127,10 @@ Một tủ chỉ nhận đơn mới (gửi, thuê, drone) khi **đang Hoạt đ�
 
 ## Lập lịch kiểm tra định kỳ và nghiệm thu biên bản của KTV
 
-- **Lịch bảo trì & Nhật ký** › **Phần Kiosk** › **Thiết lập Kế hoạch Kiosk**: tủ, tên, KTV, chu kỳ ngày, ưu tiên, ngày giờ đầu tiên, checklist, SOP.
+- **Bảo trì & sự cố tủ** › **Lịch bảo trì & Nhật ký** › **Thiết lập Kế hoạch Kiosk**: tủ, tên, chu kỳ ngày, ưu tiên, ngày giờ đầu tiên, checklist, SOP. KTV của lịch tự lấy theo **KTV phụ trách tủ**; sửa lịch không đổi được KTV khi tủ đã có người phụ trách.
+- Thẻ số đầu trang (bấm để lọc danh sách): **Tổng Kiosk có lịch**, **Đến hạn hôm nay**, **Quá hạn kiểm định**, **Tỷ lệ đúng hạn**. Card **Đến hạn hôm nay / Quá hạn** gom lịch cần làm ngay.
+- Kỳ **quá hạn** mà KTV chưa làm: trong card **Đến hạn hôm nay / Quá hạn**, bấm **Đổi KTV** để giao **riêng kỳ đó** cho KTV khác làm thay 1 lần; các kỳ sau vẫn của KTV phụ trách tủ. Lịch chưa quá hạn không đổi được.
+- Dải nhắc "Có N kế hoạch bảo trì mới tạo trong 24 giờ qua chưa có lượt kiểm tra." đếm lịch mới tạo trong 24 giờ mà KTV chưa kiểm tra lần nào.
 - KTV phụ trách chỉ ghi kết quả **khi đã tới hạn**; mỗi sáng 07:00 hệ thống nhắc lịch sắp tới hạn.
 - Mọi mục Đạt / Không áp dụng: lịch dời sang kỳ sau; phiếu 1 lần tự đóng. Có mục **Không đạt**: tự mở phiếu sự cố `RPT-…`, lịch ghi **Chờ phiếu RPT-…**, hạn kế tiếp không dời tới khi phiếu hoàn tất.
 - Admin bấm **Ghi nhận kiểm tra** trên lịch KTV vừa làm xong là **nghiệm thu lại biên bản** đó (đạt / không đạt, ghi chú, ảnh của admin lưu riêng); chấm Không đạt thì mở phiếu cho KTV phụ trách.

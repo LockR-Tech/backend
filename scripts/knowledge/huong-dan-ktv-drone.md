@@ -4,8 +4,8 @@
 
 Trang KTV drone có sáu tab: **Điều phối**, **Đội bay**, **Sự cố**, **Việc của tôi**, **Định kỳ** và **Công cụ bay**.
 
-- **Điều phối**: lời mời lấy hàng, đơn đang lấy, gán drone, nạp, phóng, theo dõi chuyến bay, trả kiện.
-- **Đội bay**: drone bạn phụ trách và drone chưa có KTV.
+- **Điều phối**: thời tiết các trạm (và nút tạm dừng bay ở trạm), lời mời lấy hàng, đơn đang lấy, gán drone, nạp, phóng, theo dõi chuyến bay, trả kiện, nút **Đơn đã xong**.
+- **Đội bay**: drone bạn phụ trách và drone chưa có KTV; lịch sử chuyến bay của drone.
 - **Sự cố**: phiếu sự cố drone và sự cố rơi kiện.
 - **Việc của tôi**: phiếu và lịch bảo trì được giao.
 - **Định kỳ**: lịch bảo trì drone.
@@ -177,7 +177,43 @@ Hai chế độ thử — mô phỏng nhận diện trong phòng và chế độ
 - Drone còn phiếu chưa xong thì chưa về Sẵn sàng hoặc Đang sạc. Drone đang bay thì dùng **Báo chuyến bay thất bại**.
 - **Cập nhật pin %**: nhập tay 0–100 khi drone chưa gửi telemetry; telemetry tự cập nhật pin.
 - **Nhật ký bảo trì**: xem và thêm ghi chú cho drone bạn phụ trách.
-- Đổi KTV phụ trách drone không kéo phiếu hoặc lịch cũ sang người mới.
+- **Lịch sử chuyến bay**: trong thao tác của drone bạn phụ trách; xem ở mục sau.
+- Đổi KTV phụ trách drone (admin gán, hoặc bạn **Nhận xử lý** / **Nhả phụ trách**) thì **mọi lịch bảo trì định kỳ của drone chuyển theo người mới**. Phiếu sự cố cũ không chuyển theo.
+
+## Xem lịch sử chuyến bay của drone ở đâu?
+
+- Tab **Đội bay** › chọn drone bạn phụ trách › **Lịch sử chuyến bay**: "Các chuyến của <drone>, mới nhất trước", bấm **Xem thêm** để tải tiếp.
+- Mỗi chuyến ghi giờ **Cất cánh**, giờ **Kết thúc**, **Pin lúc cất cánh** và KTV phụ trách chuyến (**Bạn phụ trách** hoặc tên KTV khác). Chuyến của chính bạn mở được chi tiết.
+- Không có thông tin khách hàng trong lịch sử chuyến bay.
+- Chỉ KTV phụ trách drone xem được; drone của người khác thì app báo "Chỉ KTV phụ trách drone này xem được lịch sử chuyến bay."
+- Drone chưa bay lần nào thì ghi "Drone này chưa bay chuyến nào".
+
+## Xem lại các đơn đã giao xong ở đâu?
+
+- Tab **Điều phối** › nút **Đơn đã xong**: các đơn **hoàn tất, huỷ hoặc quá hạn** mà bạn đã phụ trách, mới nhất trước. Hàng đợi chính chỉ có đơn đang chạy nên đơn xong không còn ở đó.
+- Chưa có đơn nào thì ghi "Bạn chưa có đơn nào đã xong".
+
+## Nhật ký drone – tủ là gì?
+
+- Trong chi tiết đơn bạn đang hoặc đã làm có mục **Nhật ký drone – tủ**: các thông điệp giữa drone và tủ của đơn (mở nắp, đóng nắp, nhả hàng, xác nhận…), mới nhất trước; bấm để xem từng bước.
+- Dùng để xem chuyến bị kẹt ở bước nào: tủ chưa xác nhận mở nắp, drone chưa báo nhả hàng, nắp không đóng…
+- Bước lỗi tô đỏ; bước thành công có ghi chú không bị tô đỏ. Chưa có thông điệp thì ghi "Chưa có thông điệp nào giữa drone và tủ".
+
+## KTV drone tạm dừng bay ở một trạm thế nào?
+
+- Trong khung thời tiết của trạm (đầu tab **Điều phối**) có nút **Tạm dừng bay ở trạm này**. Nút nằm trong khung của chính trạm đó để không nhầm trạm.
+- Điều kiện:
+  - Phải **đang trong ca** (ngoài ca nút ghi "Vào ca để tạm dừng bay ở trạm").
+  - Chỉ trạm của drone bạn phụ trách hoặc hai đầu chuyến bạn đang chạy.
+  - Chọn lý do (**Thời tiết xấu**, **Bãi đáp không an toàn**, **Lệnh cấm bay khu vực**, **Lý do vận hành**, **Lý do khác**) và **bắt buộc ghi chú** tình hình.
+  - Không đặt giờ mở lại; không ghi đè lệnh dừng đang có.
+- Dừng xong, drone không cất cánh hay hạ cánh ở trạm đó nữa. App báo "Đã tạm dừng bay ở trạm. Quản trị viên sẽ mở lại khi an toàn." Khung trạm hiện dòng "Trạm đang tạm dừng bay: <lý do>".
+- **Chỉ quản trị viên mở lại** được. Mọi admin nhận thông báo ngay; trang **Điều khiển bay** trên web ghi tên **Người dừng**.
+- Lỗi thường gặp:
+  - "Vào ca trước khi tạm dừng bay ở trạm."
+  - "Bạn chỉ tạm dừng được trạm của drone mình phụ trách hoặc trạm của chuyến mình đang chạy."
+  - "Trạm này đang tạm dừng bay rồi."
+  - "Ghi rõ vì sao cần dừng bay ở trạm."
 
 ## Phiếu sự cố drone: nhận, gia hạn, trả, hoàn tất
 
@@ -189,9 +225,19 @@ Hai chế độ thử — mô phỏng nhận diện trong phòng và chế độ
 
 ## Bảo trì định kỳ drone
 
-- Tab **Định kỳ**: lịch do admin tạo, lọc **Đến hạn**, **Sắp tới**, ưu tiên. Bấm **Kiểm tra** để chấm checklist; nút khoá khi lịch của KTV khác hoặc còn phiếu chưa hoàn tất. Chưa tới hạn thì chưa ghi được.
+- Tab **Định kỳ**: lịch do admin tạo cho các drone bạn phụ trách, gom theo drone. Lọc theo drone và theo trạng thái: **Tất cả**, **Đang hiệu lực**, **Chưa bắt đầu**, **Đã kết thúc**, **Đã chuyển KTV**, **Kiểm tra thay**.
+- Bấm **Kiểm tra** để chấm checklist; nút khoá khi lịch của KTV khác, kỳ đã giao người khác làm thay, hoặc còn phiếu chưa hoàn tất. Chưa tới hạn thì chưa ghi được.
 - Chấm đủ mọi mục. Đạt hết: dời hạn và drone về hoạt động nếu không còn gì chặn. Có mục không đạt: drone chuyển **Lỗi**, hệ thống mở phiếu giao cho bạn; hoàn tất phiếu lịch mới dời hạn.
 - Nhắc lịch lúc 07:00 sáng cho lịch tới hạn hoặc còn trong 24 giờ (mặc định, admin chỉnh được).
+
+## Ai làm lịch bảo trì định kỳ của drone? Kiểm tra thay là gì?
+
+- Từ 04/12/2026 **KTV của lịch luôn là KTV phụ trách drone**. Bạn nhận phụ trách drone thì mọi lịch của drone chuyển sang bạn; nhả phụ trách thì lịch rời khỏi bạn (hiện ở **Đã chuyển KTV**, chỉ xem).
+- Kỳ kiểm tra **quá hạn** mà KTV phụ trách drone chưa làm: admin có thể giao **riêng kỳ đó** cho KTV khác làm thay 1 lần. Kỳ chưa quá hạn thì không giao thay được.
+- KTV làm thay thấy kỳ đó ở phần **Kỳ được giao kiểm tra thay** (nhãn **Kiểm tra thay 1 lần**); làm xong đổi thành **Đã kiểm tra thay**. Các kỳ sau quay về KTV phụ trách drone.
+- Trong kỳ giao thay chỉ người làm thay ghi kết quả được. KTV phụ trách drone được báo kỳ đó giao cho ai; các kỳ sau vẫn do họ làm.
+- Lịch sử: người làm thay chỉ thấy lượt gần nhất trước khi được giao và lượt của mình; KTV phụ trách và admin thấy mọi lượt, lượt làm thay có nhãn **KTV thay thế**.
+- App KTV drone không có lịch sử bảo trì riêng của drone và không có nút xin dời lịch; cần thì liên hệ admin.
 
 ## Công cụ bay: lập kế hoạch và telemetry dùng thế nào?
 
@@ -218,5 +264,5 @@ Hai chế độ thử — mô phỏng nhận diện trong phòng và chế độ
 
 - Hồ sơ: ảnh, họ tên, số điện thoại, ngôn ngữ, **Đổi vai trò** nếu có nhiều vai trò. Chạm ảnh đại diện để xem hiệu suất, đánh giá và bậc SLA.
 - Bậc SLA theo số phiếu trễ (mặc định, admin chỉnh được): **Cảnh báo SLA** từ 1, **Hạn chế nhận việc** từ 3, **Đình chỉ** từ 5.
-- Thông báo: lời mời hoặc việc được gán lấy hàng, việc bị thu hồi hoặc chuyển người, đơn bị huỷ hay đóng, phiếu sự cố mới, phiếu được giao, lịch tới hạn, nhiệm vụ thu hồi kiện.
+- Thông báo: lời mời hoặc việc được gán lấy hàng, việc bị thu hồi hoặc chuyển người, đơn bị huỷ hay đóng, phiếu sự cố mới, phiếu được giao, lịch tới hạn, kỳ kiểm tra được giao làm thay hoặc bị giao cho người khác, nhiệm vụ thu hồi kiện.
 - Nhận việc, từ chối, đã lấy hàng, không lấy được, gán drone, nạp, phóng, xác nhận chặng, huỷ, thất bại, đổi drone, trả kiện, báo rơi kiện đều được ghi nhật ký thao tác.

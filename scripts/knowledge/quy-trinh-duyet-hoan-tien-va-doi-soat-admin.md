@@ -42,7 +42,7 @@ Nếu lúc huỷ đơn hệ thống không tạo được phiếu, đơn giữ `
 
 - **Mức hoàn**: tới 100 % cước phí đơn.
 - **Điều kiện**: khách không mở được ô để cất hoặc lấy đồ do kẹt cửa, hỏng chốt, mất nguồn / mạng; KTV xác nhận lỗi hoặc mất điện kéo dài trên 30 phút; không có ô trống cùng cỡ để chuyển.
-- **Đối chiếu**: phiếu sự cố `RPT-…` của ô trong trang **Bảo trì, sự cố thiết bị**, và **Nhật ký mở tủ & IoT** ở tab **Nhật ký** của tủ (lệnh mở thất bại, mất kết nối). Đúng mã đơn, đúng số ô.
+- **Đối chiếu**: phiếu sự cố `RPT-…` của ô trong trang **Bảo trì & sự cố tủ**, và **Nhật ký mở tủ & IoT** ở tab **Nhật ký** của tủ (lệnh mở thất bại, mất kết nối). Đúng mã đơn, đúng số ô.
 - Khách báo hỏng khi đồ đang trong ô: phí quá giờ đã tự dừng từ lúc báo, xử lý xong hạn lấy đồ được cộng bù. Trường hợp này thường không cần hoàn cước nếu khách vẫn lấy được đồ.
 - Nhật ký cho thấy ô mở bình thường thì từ chối và ghi rõ thời điểm mở trong lý do.
 

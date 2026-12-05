@@ -22,7 +22,7 @@ Tài liệu nội bộ cho **Quản trị viên (ADMIN)**: đăng nhập trang q
 - **Chuông thông báo**: yêu cầu hoàn tiền, phiếu mới, sự cố drone, kết quả thu hồi kiện. Bấm tin để mở đúng trang.
 - **Tổng quan**: đơn hôm nay, doanh thu, tỷ lệ lấp đầy, **Đơn chờ xử lý**.
 - **Hoàn tiền**: tab **Yêu cầu chờ xử lý** còn phiếu nào.
-- **Bảo trì, sự cố thiết bị**: phiếu **Mới mở** chưa ai nhận, phiếu **Quá hạn SLA**, lịch kiểm tra **quá hạn / đến hạn hôm nay**, bộ điều khiển **Mất kết nối**.
+- **Bảo trì & sự cố tủ** và **Bảo trì & sự cố Drone**: phiếu **Mới mở** chưa ai nhận, phiếu **Quá hạn SLA**, lịch kiểm tra trong card **Đến hạn hôm nay / Quá hạn** (kỳ quá hạn có thể **Đổi KTV** làm thay 1 lần), dải nhắc kế hoạch mới tạo chưa kiểm tra, bộ điều khiển **Mất kết nối**. Thẻ số ở đầu các trang quản trị bấm được để mở đúng danh sách.
 - **Kiosk**: lọc KTV phụ trách **Chưa phân công** — tủ chưa có KTV **không nhận đơn mới**.
 - **Đồ lưu kho**: kiện chờ khách tới nhận, kiện còn nợ phí.
 - **Hành trình drone** và **Thời tiết & bay**: đơn bị chặn, trạm đang dừng; **Sự cố rơi kiện**: sự cố chờ xác minh hoặc chờ gửi phương án.
