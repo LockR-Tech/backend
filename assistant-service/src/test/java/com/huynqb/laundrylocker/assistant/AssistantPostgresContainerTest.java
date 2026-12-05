@@ -111,10 +111,9 @@ class AssistantPostgresContainerTest {
                 }
 
                 @Override
-                public GeneratedAnswer generate(String question, List<RetrievedChunk> chunks, List<ChatTurn> history,
-                                                ContextDocument extra) {
+                public GeneratedAnswer generate(Request request) {
                     generatorCalls.incrementAndGet();
-                    String cited = chunks.get(0).content();
+                    String cited = request.chunks().get(0).content();
                     return new GeneratedAnswer("Theo tài liệu: " + cited, false,
                             List.of(new Citation(0, cited)), 100, 10);
                 }
@@ -136,7 +135,9 @@ class AssistantPostgresContainerTest {
         jdbc.update("DELETE FROM assistant_conversations");
         jdbc.update("DELETE FROM kb_documents");
         jdbc.update("DELETE FROM eval_cases");
-        settings.update(Map.of("app.assistant.questions-per-hour", 30), null);
+        // Không tra dữ liệu hệ thống (F4-G12): các ca ở đây kiểm luồng chỉ dựa vào tài liệu.
+        settings.update(Map.of("app.assistant.questions-per-hour", 30, "app.assistant.live-data-enabled", false),
+                null);
         generatorCalls.set(0);
     }
 

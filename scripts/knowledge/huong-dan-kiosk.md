@@ -39,7 +39,7 @@ Số chưa có tài khoản sẽ được tạo tài khoản nhanh. Nhớ dùng 
 
 1. Chạm **Gửi Đồ / Thuê Tủ** (hoặc **Báo sự cố**), chọn **Email**.
 2. Nhập email (bàn phím có sẵn phím `@`, `.com`, `@gmail.com`) và bấm **Gửi mã OTP**.
-3. Mở hộp thư lấy mã 6 số (xem cả Spam), nhập vào kiosk rồi bấm **Xác nhận**.
+3. Mở hộp thư lấy mã 6 số, nhập vào kiosk rồi bấm **Xác nhận**. Màn nhập mã nhắc: "Chưa thấy mã? Xem mục Nội dung cập nhật hoặc Spam." — Gmail hay xếp thư Lock.R vào tab **Nội dung cập nhật** (Updates) và không báo thông báo cho tab đó.
 
 Thuê ô bằng email có lợi: mã mở ô và toàn bộ thông tin lượt thuê được gửi về email. Thuê bằng số điện thoại thì không có thư, hãy ghi lại hoặc chụp mã.
 
@@ -63,6 +63,8 @@ Giá thuê theo mức đang áp dụng, xem tài liệu "Bảng giá và thời 
 - **Đang dùng**, **Đã đặt**: đang có người sử dụng.
 - **Drone**: ô chỉ nhận hàng drone, không cho thuê.
 - **Lỗi / bảo trì**, **Chờ kiểm tra**: tạm không dùng được.
+
+Sơ đồ ô tự cập nhật khoảng **5 giây** một lần, nên ô vừa được đặt qua ứng dụng hoặc vừa trả sẽ đổi màu ngay trên kiosk. Ô bạn đang chọn mà người khác vừa đặt (hoặc ô vừa báo lỗi) thì kiosk bỏ chọn và báo "Ô … vừa không còn trống. Vui lòng chọn ô khác."
 
 Không có ô **Trống** nào thì chọn tủ khác hoặc quay lại sau; ứng dụng cho xem số ô trống của từng tủ.
 
@@ -102,13 +104,15 @@ Cách khác: đăng nhập kiosk, chạm **Ô của bạn** › **Mở tủ**. Q
 
 Chỉ mở ô thì đơn **vẫn đang thuê và vẫn tính giờ**. Kết thúc rồi thì mã mở ô hết hiệu lực, không mở lại được. Nếu kiosk báo **"Vui lòng mở ô bằng mã và lấy hết đồ trước khi kết thúc thuê."**, hãy mở ô lại rồi kết thúc ngay sau đó.
 
+Đã trả tiền nhưng chưa bấm **Đã bỏ hàng xong** (ô hiện **Đã đặt**) mà muốn trả ô luôn: vẫn bấm **Kết thúc thuê & trả ô** được; kiosk tự chốt bước cất đồ rồi kết thúc thuê.
+
 ## Gia hạn thuê trên kiosk được không?
 
 Chưa gia hạn trực tiếp trên kiosk được. Nút **Gia hạn thuê** ở kiosk chỉ nhắc bạn làm trên ứng dụng: mở ứng dụng Lock.R › **Đơn hàng** › **Đơn của tôi** › chọn đơn › **Gia hạn thuê**, rồi thanh toán phần gia hạn. Đăng nhập ứng dụng bằng đúng số điện thoại hoặc email đã dùng ở kiosk để thấy đơn.
 
 ## Quên mã mở ô đã thuê tại kiosk thì làm sao?
 
-- Thuê bằng **email**: xem thư Lock.R gửi sau khi thanh toán (cả mục Spam).
+- Thuê bằng **email**: xem thư Lock.R gửi sau khi thanh toán, cả mục **Nội dung cập nhật** (Gmail) và **Spam**.
 - Thuê bằng **số điện thoại**: cài ứng dụng Lock.R, đăng nhập bằng đúng số đó, vào **Đơn hàng** › **Đơn của tôi** để xem mã.
 - Hoặc đăng nhập lại trên kiosk, chạm **Ô của bạn** để xem mã và bấm **Mở tủ**.
 

@@ -5,7 +5,7 @@ Tài liệu nội bộ cho **Quản trị viên (ADMIN)**: đội drone, theo d�
 ## Thêm drone, chuyển trạm, đổi mã và gán KTV drone
 
 - **Đội bay** (`/admin/drones`) › **Thêm drone**: mã drone duy nhất và **Tủ gốc** có bãi đáp. Chưa có tủ nào có bãi đáp thì chưa thêm được drone.
-- Hồ sơ drone › **KTV phụ trách**: chọn KTV Drone rồi **Lưu**; phiếu sự cố mới của drone gửi riêng người này (khi đang trong ca). **Chưa phân công**: báo cho mọi KTV Drone.
+- Hồ sơ drone › **KTV phụ trách**: chọn KTV Drone rồi **Lưu**; phiếu sự cố mới của drone gửi riêng người này (khi đang trong ca). **Chưa phân công**: báo cho mọi KTV Drone. Mọi lịch bảo trì định kỳ của drone chuyển theo KTV phụ trách mới.
 - **Trạm / Kiosk của drone**: chuyển drone sang tủ khác có bãi đáp; bị khoá khi drone đang giữ chỗ hoặc đang bay.
 - **Đổi mã**: app KTV và thiết bị bay phải dùng mã mới ngay.
 - **Cập nhật pin** tay 0–100 %; ghi 100 % sẽ lưu luôn lần sạc gần nhất. Pin do drone tự báo không tính là lần sạc.
@@ -20,13 +20,13 @@ Tài liệu nội bộ cho **Quản trị viên (ADMIN)**: đội drone, theo d�
 - **Bảo trì**: admin hoặc KTV đưa vào kiểm tra; không nhận chuyến mới.
 - **Lỗi (Đang sửa lỗi)**: đang có phiếu sự cố; hoàn tất phiếu thì mới trở lại hoạt động.
 - Drone có pin bằng hoặc dưới ngưỡng (mặc định 20 %, chỉnh ở Cấu hình nghiệp vụ) không được nhận đơn và không được cất cánh.
-- **Bảo trì, sự cố thiết bị** › **Sự cố Drone** › phần sức khỏe đội bay: chip **Cần can thiệp** gom drone lỗi, bảo dưỡng hoặc pin yếu.
+- **Bảo trì & sự cố Drone** (`/admin/drone-maintenance`) › **Sự cố Drone** › phần sức khỏe đội bay: chip **Cần can thiệp** gom drone lỗi, bảo dưỡng hoặc pin yếu.
 
 ## Chuyển drone sang bảo trì hoặc báo sự cố drone
 
 - **Bảo trì** (thẻ drone hoặc hồ sơ): nên giữ **Tạo phiếu bảo trì Drone (Kế hoạch bảo trì)** — tạo phiếu 1 lần hoặc định kỳ cho KTV phụ trách; kiểm tra **đạt** thì drone tự về **Sẵn sàng**. Bỏ chọn thì chỉ đổi trạng thái, không phiếu, không báo KTV, phải tự **Kích hoạt** lại.
 - Drone **đang giữ chỗ hoặc đang bay** không chuyển bảo trì được: xong chuyến đã.
-- **Báo hỏng**: **Bảo trì, sự cố thiết bị** › **Sự cố Drone** › **Tạo báo cáo sự cố Drone** (drone, tiêu đề, mô tả, tối đa 10 ảnh). Drone chuyển **Lỗi** ngay và mở phiếu `RPT-…` cho KTV Drone.
+- **Báo hỏng**: **Bảo trì & sự cố Drone** › **Sự cố Drone** › **Tạo báo cáo sự cố Drone** (drone, tiêu đề, mô tả, tối đa 10 ảnh). Drone chuyển **Lỗi** ngay và mở phiếu `RPT-…` cho KTV Drone.
 - Tạo lịch bảo dưỡng định kỳ mới cho drone cũng đưa drone vào **Bảo trì** cho tới khi lần kiểm tra đầu tiên **Đạt**.
 - Kiểm tra **Không đạt** tự mở phiếu sự cố; hạn kế tiếp chỉ dời khi phiếu hoàn tất.
 
@@ -35,7 +35,18 @@ Tài liệu nội bộ cho **Quản trị viên (ADMIN)**: đội drone, theo d�
 - Hồ sơ drone › khối phần cứng: **Raspberry Pi** (địa chỉ, lần cập nhật), **Pixhawk** (chế độ bay, GPS, vệ tinh), **nguồn** (pin, điện áp).
 - Drone chưa có bộ điều khiển: chọn Pi phát hiện được hoặc nhập IP; hệ thống kiểm tra kết nối và chặn gán trùng. **Gỡ bộ điều khiển** trước khi lắp sang drone khác.
 - **Camera trực tiếp** chỉ hiện khi drone đang phát luồng thật; không có luồng thì trang ghi lý do, không có hình giả.
-- **Nhật ký IoT** trong hồ sơ drone và trang **Nhật ký Drone & Tủ** cho biết thông điệp giữa drone, tủ và máy chủ trong mỗi lần thả hàng; lọc theo mã đơn để tìm chỗ lỗi.
+- **Nhật ký IoT** trong hồ sơ drone và trang **Nhật ký giao tiếp IoT** cho biết thông điệp giữa drone, tủ và máy chủ trong mỗi lần thả hàng; lọc theo mã đơn để tìm chỗ lỗi.
+
+## Trang Nhật ký giao tiếp IoT đọc thế nào
+
+- Menu **Nhật ký giao tiếp IoT**: thông điệp MQTT giữa hệ thống, drone và tủ, gom thành nhóm. Bốn tab:
+  - **Giao hàng theo đơn**: mỗi đơn drone một nhóm (Đơn / Người gửi), từ lúc drone hỏi ô đích tới lúc kiện sẵn sàng cho khách.
+  - **Thử nắp trượt**: các lượt thử nắp theo mã ArUco (chế độ thử nắp do admin bật / tắt ngay trên trang).
+  - **Thử servo**: các lượt **Xoay servo** thử trên drone. Servo quay thật — không để kiện hay tay gần chốt.
+  - **Khác**: thông điệp không thuộc đơn hay lượt thử nào.
+- Mỗi nhóm ghi số thông điệp, số lỗi và thông điệp mới nhất; **Mở rộng tất cả** / **Thu gọn tất cả** để xem chi tiết.
+- Lọc theo **Mã đơn**, drone, sự kiện và **Trạng thái xử lý** (lỗi, từ chối, bỏ qua). Các sự kiện hay gặp: Drone hỏi ô đích, Thấy mã ArUco, Mã ArUco hợp lệ / bị từ chối, Yêu cầu mở nắp, Nắp đã mở, Bắt đầu thả hàng, Thả hàng xong, Nhả kiện thất bại, Yêu cầu đóng nắp, Nắp đã đóng, Sẵn sàng nhận hàng, Huỷ vì an toàn.
+- KTV drone xem được phần tương tự trong app (**Nhật ký drone – tủ** ở chi tiết đơn của mình).
 
 ## Theo dõi một đơn giao bằng drone
 
@@ -70,6 +81,12 @@ Tài liệu nội bộ cho **Quản trị viên (ADMIN)**: đội drone, theo d�
 - Dừng trạm chỉ ảnh hưởng đơn drone; gửi hàng và thuê ô tại tủ đó vẫn bình thường.
 - **Mở lại trạm**: đơn đang bị chặn được soát lại ngay; thời tiết vẫn xấu thì đơn vẫn bị chặn theo thời tiết.
 - Lệnh dừng không tự gọi drone đang bay quay về; theo dõi chuyến đang bay tới khi hạ cánh.
+
+## KTV drone tự tạm dừng bay ở trạm thì admin làm gì
+
+- KTV drone **đang trong ca** được bấm **Tạm dừng bay ở trạm này** trên app cho trạm của drone mình phụ trách hoặc hai đầu chuyến mình đang chạy. Bắt buộc lý do và ghi chú; KTV không đặt giờ mở lại và không ghi đè lệnh dừng đang có.
+- Mọi admin nhận thông báo ngay; bấm thông báo mở trang **Thời tiết & bay** (`/admin/flight-control`). Thẻ trạm ghi **Người dừng:** tên KTV.
+- **Chỉ admin mở lại trạm** khi đã an toàn. Nhật ký dừng trạm ghi KTV là người dừng.
 
 ## Hệ thống tự dừng trạm theo thời tiết như thế nào
 

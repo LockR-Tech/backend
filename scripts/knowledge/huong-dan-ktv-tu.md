@@ -7,7 +7,7 @@ Tài liệu dành cho kỹ thuật viên tủ (KTV tủ) và quản trị viên.
 - **Kiểm tra tủ**: xem sơ đồ ô, cảm biến cửa, bãi đáp drone; báo hỏng, ngưng dùng, vệ sinh, mở khẩn cấp.
 - **Sự cố**: mọi phiếu sự cố Kiosk, cảnh báo cửa mở, ô đang lỗi; bấm **Nhận việc** để nhận phiếu.
 - **Việc của tôi**: phiếu bạn đang xử lý, mức SLA và đánh giá của khách.
-- **Định kỳ**: lịch kiểm tra và phiếu bảo trì 1 lần của trạm.
+- **Định kỳ**: lịch kiểm tra của các tủ bạn phụ trách, kỳ được giao kiểm tra thay và phiếu bảo trì 1 lần.
 - **Thiết bị IoT**: bộ điều khiển của các tủ bạn phụ trách.
 - **Thu hồi kiện**: nhiệm vụ tìm kiện khi drone rơi hàng.
 
@@ -171,12 +171,30 @@ Tài sản chỉ được khôi phục khi không còn phiếu mở nào khác g
 
 ## Kiểm tra định kỳ thực hiện thế nào?
 
-- Tab **Định kỳ**, lọc **Của tôi** hoặc **Tất cả**, **Đến hạn** hoặc **Sắp tới**. Bấm **Kiểm tra** trên thẻ lịch (hoặc **Kiểm tra ngay** trong hồ sơ).
-- **Chưa tới hạn thì chưa ghi được kết quả**; lịch đã qua ngày kết thúc cũng không ghi được.
-- Lịch đã giao cho KTV khác thì bạn chỉ xem; lịch chưa giao ai thì KTV tủ nào cũng làm được.
+- Tab **Định kỳ** hiện dòng **Lịch được phân công cho bạn (N)**: lịch kiểm tra của các tủ bạn phụ trách. Lọc theo tủ bằng ô **Tất cả tủ Kiosk (N)**, lọc theo trạng thái bằng các nút **Tất cả**, **Đang hiệu lực**, **Chưa bắt đầu**, **Đã kết thúc**, **Đã chuyển KTV**, **Kiểm tra thay**.
+- Bấm **Kiểm tra** trên thẻ lịch (hoặc **Kiểm tra ngay** trong hồ sơ lịch).
+- **Chưa tới hạn thì chưa ghi được kết quả**; lịch **Chưa bắt đầu** hoặc **Đã kết thúc** cũng không ghi được. Lịch đang chờ admin nghiệm thu hoặc còn phiếu sự cố mở thì chưa kiểm tra lượt mới.
 - Chấm **đủ mọi mục**: Đạt / Không đạt / Không áp dụng, kèm ghi chú và ảnh. Thiếu một mục thì chưa gửi được.
 - Một mục Không đạt là cả lần kiểm tra không đạt.
 - Đạt hết: lịch định kỳ dời sang chu kỳ sau; chu kỳ sau vượt ngày kết thúc thì lịch tự dừng.
+
+## Ai phụ trách lịch kiểm tra định kỳ của tủ?
+
+- Từ 04/12/2026, **KTV của lịch luôn là KTV phụ trách tủ**. Admin tạo lịch cho tủ nào thì lịch tự giao cho KTV phụ trách tủ đó.
+- Admin đổi KTV phụ trách tủ thì **mọi lịch của tủ chuyển theo** người mới. Lịch đó hiện ở nút **Đã chuyển KTV** trong app của người cũ (chỉ xem, ghi "Lịch đã được phân công cho KTV khác").
+- Sửa lịch không đổi được KTV khi tủ đã có KTV phụ trách; muốn đổi người thì đổi KTV phụ trách tủ.
+- Tủ chưa có KTV phụ trách thì lịch chưa giao ai, KTV tủ nào cũng làm được và mọi KTV tủ được nhắc.
+- Lịch của tủ KTV khác phụ trách thì bạn chỉ xem, không ghi kết quả.
+
+## "Kiểm tra thay" là gì? Vì sao tôi được giao lịch của tủ người khác?
+
+- Khi một kỳ kiểm tra đã **quá hạn** mà KTV phụ trách tủ chưa làm, admin có thể giao **riêng kỳ đó** cho KTV khác (KTV thay thế). Kỳ chưa quá hạn thì admin không đổi được.
+- KTV thay thế thấy kỳ đó ở phần **Kỳ được giao kiểm tra thay** trong tab **Định kỳ** (nút lọc **Kiểm tra thay (N)**), thẻ có nhãn **Kiểm tra thay 1 lần**. App ghi: "Admin giao bạn kiểm tra thay 1 lần vì kỳ đã quá hạn. Các kỳ sau vẫn do KTV phụ trách thiết bị làm."
+- Bạn chỉ làm **1 lần** đó. Làm xong thẻ đổi thành **Đã kiểm tra thay** và dòng "Bạn kiểm tra thay: …"; các kỳ sau quay về KTV phụ trách tủ.
+- Lịch sử: KTV thay thế chỉ thấy **lượt kiểm tra gần nhất trước khi được giao** và lượt của chính mình. KTV phụ trách tủ và admin thấy mọi lượt; lượt làm thay có nhãn **KTV thay thế**.
+- Trong kỳ đã giao thay, **chỉ KTV thay thế ghi kết quả được**. KTV phụ trách tủ thấy "Kỳ kiểm tra này đã quá hạn và được Admin phân công cho … Các kỳ sau bạn vẫn phụ trách kiểm tra."
+- Việc giao thay bị huỷ khi admin trả kỳ về KTV phụ trách tủ, dời hạn lịch hoặc xoá lịch.
+- Thông báo gửi cho KTV thay thế, KTV phụ trách tủ (kỳ này giao cho ai) và KTV bị thu hồi kỳ (nếu có).
 
 ## Kiểm tra định kỳ có mục không đạt thì xử lý thế nào?
 
@@ -188,7 +206,8 @@ Tài sản chỉ được khôi phục khi không còn phiếu mở nào khác g
 
 - Sau khi KTV ghi kết quả, admin có thể nghiệm thu lại biên bản trên web: chấm từng mục, ghi chú, thêm ảnh.
 - Admin chấm không đạt mà biên bản của KTV chưa mở phiếu thì hệ thống mở phiếu sự cố giao cho KTV phụ trách lịch.
-- Lịch đang chờ nghiệm thu hoặc còn phiếu sự cố mở thì không xoá và không đổi KTV được.
+- Lịch đang chờ nghiệm thu hoặc còn phiếu sự cố mở thì không xoá được.
+- Admin không đổi KTV của lịch trực tiếp: KTV của lịch theo KTV phụ trách tủ. Chỉ kỳ **quá hạn** mới được giao cho KTV khác làm thay 1 lần (card **Đến hạn hôm nay / Quá hạn**, nút **Đổi KTV**).
 
 ## Cập nhật trạng thái bãi đáp drone như thế nào?
 
@@ -223,6 +242,19 @@ Tài sản chỉ được khôi phục khi không còn phiếu mở nào khác g
 - **Đánh dấu mất kết nối** hoặc **Đánh dấu lỗi** chỉ là ghi chú tay tới khi thiết bị gửi tín hiệu lại. Không đặt tay được trạng thái trực tuyến.
 - Nhật ký hoạt động hiện 30 sự kiện gần nhất của tủ.
 
+## Điều khiển & nhật ký tủ dùng thế nào khi đang sửa tủ?
+
+- KTV **đang giữ một phiếu sự cố đang xử lý** của tủ thấy nút **Điều khiển & nhật ký tủ** trong hồ sơ phiếu ("Nắp về gốc, dừng nắp, mở thử ô; xem nhật ký điều khiển và IoT"). Phiếu drone không có nút này.
+- **Lệnh an toàn**:
+  - **Nắp về gốc**: đưa nắp trượt về vị trí gốc. Kiểm tra không có tay hay vật cản trên đường chạy của nắp trước khi bấm.
+  - **Dừng nắp**: dừng nắp đang chạy.
+  - **Mở thử ô**: chọn ô để mở thử. Ô đang giữ hàng của đơn **không mở thử được**, kể cả ô bị báo hỏng khi còn hàng. App báo "Ô đang giữ hàng của đơn nên không mở thử. Cần lấy hàng ra thì dùng Mở khẩn cấp."
+- Kết quả lệnh: **Tủ đã nhận lệnh**; **Tủ không phản hồi** (kiểm tra nguồn và mạng của tủ); hoặc tủ không thực hiện được lệnh kèm lý do.
+- Hai tab nhật ký: **Nhật ký điều khiển** (mở ô, mở thử, mở / đóng nắp, chạy nắp, chỉnh thông số nắp; nguồn **Tại tủ** hoặc **Từ app / web**) và **Nhật ký IoT** (các lần mở ô tại tủ, cảnh báo phần cứng). KTV không thấy mã của người mở.
+- Không dùng được thì app báo "Bạn không phụ trách tủ này và không giữ phiếu nào của tủ."
+- Việc **không** làm từ app: mở / đóng nắp, gán bộ điều khiển và cấu hình phần cứng chỉ KTV phụ trách tủ và admin; chạy nắp nhiều vòng và chỉnh thông số nắp chỉ admin làm trên web.
+- App KTV **không có** lịch sử sửa chữa của tủ và không có nút xin dời lịch kiểm tra định kỳ; cần thì liên hệ admin.
+
 ## Quy trình lắp đặt và nghiệm thu tủ mới gồm những bước nào?
 
 1. Admin lập hồ sơ lắp đặt, chọn KTV và lịch hẹn. Tủ chuyển sang chờ lắp đặt, khách chưa thấy; KTV lắp đặt thành KTV phụ trách tủ.
@@ -238,6 +270,8 @@ Tài sản chỉ được khôi phục khi không còn phiếu mở nào khác g
    - Mở ô bằng Bluetooth (KTV xác nhận, được chọn Không áp dụng)
 4. Thêm ít nhất **2 ảnh hiện trường chung**, đủ mục rồi bấm **Gửi duyệt nghiệm thu**.
 5. Admin duyệt thì tủ hoạt động; trả lại thì hồ sơ quay về đang lắp kèm lý do; huỷ thì tủ về trạng thái trước đó.
+
+Hồ sơ bị admin huỷ: thẻ hồ sơ và trang chi tiết ghi "Admin đã huỷ hồ sơ: <lý do>".
 
 Báo lỗi hoặc chọn Không áp dụng phải ghi lý do. Xoá hết ảnh của bước bắt buộc ảnh thì bước đó mất trạng thái đạt. Một hồ sơ tối đa 60 ảnh.
 
@@ -262,6 +296,7 @@ Khu vực nguy hiểm thì không mạo hiểm, chọn kết quả không an to�
 - Phiếu sự cố mới đang chờ nhận (chỉ khi bạn trong ca).
 - Admin giao thẳng phiếu, giao phụ trách tủ, hoặc giao lịch kiểm tra.
 - Nhắc lịch kiểm tra lúc **07:00** mỗi sáng cho lịch đã tới hạn hoặc còn trong 24 giờ (mặc định, admin chỉnh được); mỗi kỳ hạn nhắc một lần. Lịch chưa giao ai thì nhắc mọi KTV tủ.
+- Kỳ kiểm tra quá hạn được admin giao **kiểm tra thay**: người được giao, KTV phụ trách tủ và người bị thu hồi kỳ đều được báo.
 - Hồ sơ lắp đặt mới, được duyệt, bị trả lại hoặc bị huỷ.
 - Nhiệm vụ thu hồi kiện và trạm nhận kiện.
 

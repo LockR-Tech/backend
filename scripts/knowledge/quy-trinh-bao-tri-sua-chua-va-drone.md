@@ -14,7 +14,7 @@ Tài liệu nội bộ cho KTV tủ, KTV drone và admin.
 - **Bảo trì**: kiểm tra phòng ngừa theo checklist. Định kỳ (chu kỳ từ 1 ngày) hoặc 1 lần. Kết quả là biên bản kiểm tra.
 - **Sửa chữa / sự cố**: thiết bị lỗi thật. Phiếu `RPT-…` thuộc một loại: ô tủ, cả tủ, bãi đáp hoặc drone. Có SLA, nhật ký xử lý và ảnh nghiệm thu.
 - Hai loại nối với nhau: bảo trì có mục **Không đạt** thì tự mở phiếu sự cố; lịch chờ phiếu đó hoàn tất.
-- Xem lịch sử gộp cả hai ở tab **Sửa chữa & Bảo trì** trong chi tiết tủ hoặc chi tiết drone; trang **Bảo trì, sự cố thiết bị** tách riêng Kiosk và Drone.
+- Xem lịch sử gộp cả hai ở tab **Sửa chữa & Bảo trì** trong chi tiết tủ hoặc chi tiết drone; hai trang **Bảo trì & sự cố tủ** và **Bảo trì & sự cố Drone** tách riêng Kiosk và Drone.
 
 ## Tủ bảo trì 1 lần tự hoạt động lại khi nào?
 
@@ -30,7 +30,17 @@ Tài liệu nội bộ cho KTV tủ, KTV drone và admin.
 - Checklist không được có hai tiêu chí trùng hoặc chứa nhau (so cả khi bỏ dấu).
 - Có ngày bắt đầu và ngày kết thúc thì chu kỳ không được dài hơn khoảng đó; ngày kết thúc không trước ngày bắt đầu.
 - Lịch drone mới tạo đưa drone sang **Đang bảo trì** cho tới lần kiểm tra đầu tiên đạt; drone đang giữ cho nhiệm vụ hoặc đang bay thì chưa tạo lịch được.
-- KTV được giao nhận thông báo. Lịch đang chờ nghiệm thu hoặc còn phiếu sự cố mở thì không xoá, không đổi KTV được.
+- **KTV của lịch = KTV phụ trách thiết bị** (từ 04/12/2026): tạo lịch thì lịch tự giao cho KTV phụ trách tủ / drone; đổi KTV thiết bị (admin gán, hoặc KTV drone nhận / nhả phụ trách) thì mọi lịch của thiết bị chuyển theo. Sửa lịch không đổi được KTV khi thiết bị đã có KTV. Thiết bị chưa có KTV thì lịch chưa giao ai.
+- KTV được giao nhận thông báo. Lịch đang chờ nghiệm thu hoặc còn phiếu sự cố mở thì không xoá được.
+
+## Kỳ kiểm tra quá hạn mà KTV chưa làm thì xử lý thế nào?
+
+- Admin mở card **Đến hạn hôm nay / Quá hạn** ở trang lịch bảo trì. Chỉ lịch **đã quá hạn** trong card này có nút **Đổi KTV**, kèm cảnh báo "Quá hạn N ngày mà KTV phụ trách chưa thực hiện". Lịch mới **đến hạn hôm nay** thì ghi "Chỉ đổi được KTV khi kỳ này đã quá hạn."
+- **Đổi KTV** ở đây chỉ giao **riêng kỳ quá hạn đó** cho KTV khác (KTV thay thế), có thể ghi lý do. Các kỳ sau vẫn do KTV phụ trách thiết bị làm. Chọn lại KTV thiết bị trong danh sách ("trả lại KTV thiết bị") là huỷ giao thay.
+- Trong kỳ giao thay, chỉ KTV thay thế ghi kết quả được. Giao thay bị huỷ khi trả về KTV thiết bị, dời hạn lịch hoặc xoá lịch.
+- Thông báo gửi cho KTV thay thế, KTV phụ trách thiết bị và KTV bị thu hồi kỳ (nếu đổi từ người thay thế này sang người khác).
+- Lịch sử kiểm tra: KTV thay thế chỉ xem lượt gần nhất trước khi được giao và lượt của mình; KTV thiết bị và admin thấy mọi lượt, lượt làm thay có nhãn **KTV thay thế**.
+- Muốn đổi hẳn người làm các kỳ sau thì đổi **KTV phụ trách** của tủ / drone.
 
 ## Drone có những trạng thái nào và ai đổi được?
 

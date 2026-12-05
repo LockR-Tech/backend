@@ -6,6 +6,7 @@ import com.huynqb.laundrylocker.assistant.chat.ChatDtos.AskResponse;
 import com.huynqb.laundrylocker.assistant.chat.ChatDtos.SourceView;
 import com.huynqb.laundrylocker.assistant.chat.ConversationRepository.ConversationRow;
 import com.huynqb.laundrylocker.assistant.chat.ConversationRepository.MessageRow;
+import com.huynqb.laundrylocker.assistant.data.LiveDataService;
 import com.huynqb.laundrylocker.assistant.knowledge.ChunkRepository;
 import com.huynqb.laundrylocker.assistant.knowledge.RetrievedChunk;
 import com.huynqb.laundrylocker.assistant.orders.OrderContextService;
@@ -14,6 +15,10 @@ import com.huynqb.laundrylocker.assistant.provider.AnswerGenerator.ChatTurn;
 import com.huynqb.laundrylocker.assistant.provider.AnswerGenerator.Citation;
 import com.huynqb.laundrylocker.assistant.provider.AnswerGenerator.ContextDocument;
 import com.huynqb.laundrylocker.assistant.provider.AnswerGenerator.GeneratedAnswer;
+import com.huynqb.laundrylocker.assistant.provider.AnswerGenerator.LiveData;
+import com.huynqb.laundrylocker.assistant.provider.AnswerGenerator.ToolOutput;
+import com.huynqb.laundrylocker.assistant.provider.AnswerGenerator.ToolSpec;
+import com.huynqb.laundrylocker.assistant.provider.AnswerGenerator.Request;
 import com.huynqb.laundrylocker.assistant.provider.DiacriticsRestorer;
 import com.huynqb.laundrylocker.assistant.provider.EmbeddingProvider;
 import com.huynqb.laundrylocker.assistant.query.QuestionPreparer;
@@ -52,6 +57,7 @@ class AssistantServiceTest {
     private final AnswerGenerator generator = mock(AnswerGenerator.class);
     private final DiacriticsRestorer restorer = mock(DiacriticsRestorer.class);
     private final OrderContextService orderContext = mock(OrderContextService.class);
+    private final LiveDataService liveData = mock(LiveDataService.class);
     private final Map<String, Object> settings = new HashMap<>();
 
     @BeforeEach
@@ -71,7 +77,7 @@ class AssistantServiceTest {
     void orderQuestionWithoutMatchingDocumentsStillAsksTheModelWithTheOrderData() {
         when(chunks.search(any(), any(), anyInt())).thenReturn(List.of());
         when(orderContext.load(eq(USER), anyString())).thenReturn(Optional.of(ORDERS));
-        when(generator.generate(anyString(), anyList(), anyList(), any())).thenReturn(new GeneratedAnswer(
+        when(generator.generate(any(Request.class))).thenReturn(new GeneratedAnswer(
                 "Đơn ORD-20261012-AB12 đang nằm trong ô, chưa có người lấy.", false,
                 List.of(new Citation(0, "Trạng thái: Hàng đang nằm trong ô")), 500, 40));
 
@@ -80,8 +86,12 @@ class AssistantServiceTest {
 
         assertFalse(response.refused());
         assertEquals("Đơn ORD-20261012-AB12 đang nằm trong ô, chưa có người lấy.", response.answer());
-        verify(generator).generate(eq("Đơn gửi hàng hôm qua của tôi đã có người lấy chưa?"), eq(List.of()),
-                eq(List.of()), eq(ORDERS));
+        Request sent = sent();
+        assertEquals("Đơn gửi hàng hôm qua của tôi đã có người lấy chưa?", sent.question());
+        assertEquals(List.of(), sent.chunks());
+        assertEquals(List.of(), sent.history());
+        assertEquals(ORDERS, sent.extra());
+        assertEquals("CUSTOMER", sent.role());
         // Nguồn "Đơn hàng của bạn" không có id tài liệu và không kèm bản sao dữ liệu đơn.
         assertEquals(List.of(new SourceView(0, "Đơn hàng của bạn", 0, ORDERS.context(), "")), response.sources());
         ArgumentCaptor<String> citations = ArgumentCaptor.forClass(String.class);
@@ -99,33 +109,34 @@ class AssistantServiceTest {
 
         assertTrue(response.refused());
         assertEquals(AssistantService.NO_ANSWER_TEXT, response.answer());
-        verify(generator, never()).generate(anyString(), anyList(), anyList(), any());
+        verify(generator, never()).generate(any(Request.class));
     }
 
     @Test
     void orderServiceFailureWithDocumentsAnswersFromDocumentsOnly() {
         when(chunks.search(any(), any(), anyInt())).thenReturn(List.of(GUIDE));
         when(orderContext.load(anyLong(), anyString())).thenReturn(Optional.empty());
-        when(generator.generate(anyString(), anyList(), anyList(), any()))
+        when(generator.generate(any(Request.class)))
                 .thenReturn(new GeneratedAnswer("Mở ứng dụng.", false, List.of(new Citation(0, "Mở ứng dụng")), 1, 1));
 
         AskResponse response = service().ask(USER, List.of("CUSTOMER"), new AskRequest(null, "Đơn hàng của tôi đâu?"));
 
         assertFalse(response.refused());
-        verify(generator).generate(anyString(), eq(List.of(GUIDE)), anyList(), isNull());
+        assertEquals(List.of(GUIDE), sent().chunks());
+        assertNull(sent().extra());
         assertEquals(1L, response.sources().get(0).documentId());
     }
 
     @Test
     void generalQuestionNeverLoadsOrders() {
         when(chunks.search(any(), any(), anyInt())).thenReturn(List.of(GUIDE));
-        when(generator.generate(anyString(), anyList(), anyList(), any()))
+        when(generator.generate(any(Request.class)))
                 .thenReturn(new GeneratedAnswer("Mở ứng dụng.", false, List.of(), 1, 1));
 
         service().ask(USER, List.of("CUSTOMER"), new AskRequest(null, "Làm sao để gửi hàng?"));
 
         verifyNoInteractions(orderContext);
-        verify(generator).generate(anyString(), anyList(), anyList(), isNull());
+        assertNull(sent().extra());
     }
 
     @Test
@@ -151,7 +162,7 @@ class AssistantServiceTest {
                         LocalDateTime.now())));
         when(chunks.search(any(), any(), anyInt())).thenReturn(List.of());
         when(orderContext.load(eq(USER), anyString())).thenReturn(Optional.of(ORDERS));
-        when(generator.generate(anyString(), anyList(), anyList(), any()))
+        when(generator.generate(any(Request.class)))
                 .thenReturn(new GeneratedAnswer("Hạn lấy là 16:12 14/10.", false, List.of(), 1, 1));
 
         AskResponse response = service().ask(USER, List.of("CUSTOMER"), new AskRequest(9L, "Còn hạn lấy thì sao?"));
@@ -160,9 +171,11 @@ class AssistantServiceTest {
         ArgumentCaptor<String> codeSource = ArgumentCaptor.forClass(String.class);
         verify(orderContext).load(eq(USER), codeSource.capture());
         assertTrue(codeSource.getValue().contains("ORD-20261012-AB12"), "earlier order code is kept in focus");
-        verify(generator).generate(eq("Còn hạn lấy thì sao?"), eq(List.of()),
-                eq(List.of(new ChatTurn(true, "Đơn ORD-20261012-AB12 thanh toán chưa?"),
-                        new ChatTurn(false, "Đã thanh toán."))), eq(ORDERS));
+        Request sent = sent();
+        assertEquals("Còn hạn lấy thì sao?", sent.question());
+        assertEquals(List.of(new ChatTurn(true, "Đơn ORD-20261012-AB12 thanh toán chưa?"),
+                new ChatTurn(false, "Đã thanh toán.")), sent.history());
+        assertEquals(ORDERS, sent.extra());
     }
 
     @Test
@@ -171,13 +184,14 @@ class AssistantServiceTest {
         String restored = "Làm sao để gửi hàng cho người khác qua tủ?";
         when(restorer.restore(typed)).thenReturn(restored);
         when(chunks.search(any(), any(), anyInt())).thenReturn(List.of(GUIDE));
-        when(generator.generate(anyString(), anyList(), anyList(), any()))
+        when(generator.generate(any(Request.class)))
                 .thenReturn(new GeneratedAnswer("Mở ứng dụng.", false, List.of(), 1, 1));
 
         service().ask(USER, List.of("CUSTOMER"), new AskRequest(null, typed));
 
         verify(embeddings).embed(List.of(restored), EmbeddingProvider.InputType.QUERY);
-        verify(generator).generate(eq(restored), anyList(), anyList(), isNull());
+        assertEquals(restored, sent().question());
+        assertNull(sent().extra());
         verify(conversations).create(USER, typed);
         verify(conversations).addMessage(5L, ConversationRepository.USER, typed, null, false, null, null, null, null);
     }
@@ -188,13 +202,14 @@ class AssistantServiceTest {
         when(restorer.restore(typed)).thenReturn("Tủ tôi thuê còn bao lâu hết giờ");
         when(chunks.search(any(), any(), anyInt())).thenReturn(List.of());
         when(orderContext.load(eq(USER), anyString())).thenReturn(Optional.of(ORDERS));
-        when(generator.generate(anyString(), anyList(), anyList(), any()))
+        when(generator.generate(any(Request.class)))
                 .thenReturn(new GeneratedAnswer("Còn 2 giờ.", false, List.of(), 1, 1));
 
         AskResponse response = service().ask(USER, List.of("CUSTOMER"), new AskRequest(null, typed));
 
         assertFalse(response.refused());
-        verify(generator).generate(eq("Tủ tôi thuê còn bao lâu hết giờ"), anyList(), anyList(), eq(ORDERS));
+        assertEquals("Tủ tôi thuê còn bao lâu hết giờ", sent().question());
+        assertEquals(ORDERS, sent().extra());
     }
 
     @Test
@@ -202,13 +217,14 @@ class AssistantServiceTest {
         String typed = "lam sao de gui hang cho nguoi khac qua tu?";
         when(restorer.restore(typed)).thenThrow(new RuntimeException("timeout"));
         when(chunks.search(any(), any(), anyInt())).thenReturn(List.of(GUIDE));
-        when(generator.generate(anyString(), anyList(), anyList(), any()))
+        when(generator.generate(any(Request.class)))
                 .thenReturn(new GeneratedAnswer("Mở ứng dụng.", false, List.of(), 1, 1));
 
         service().ask(USER, List.of("CUSTOMER"), new AskRequest(null, typed));
 
         verify(embeddings).embed(List.of(typed), EmbeddingProvider.InputType.QUERY);
-        verify(generator).generate(eq(typed), anyList(), anyList(), isNull());
+        assertEquals(typed, sent().question());
+        assertNull(sent().extra());
     }
 
     @Test
@@ -226,6 +242,96 @@ class AssistantServiceTest {
         assertEquals(1, withoutOrders.size());
     }
 
+    // ── Vai trò đang dùng và dữ liệu hệ thống (F4-G12) ───────────────────────────────────────────
+
+    private static final LiveData KTV_TOOLS = new LiveData() {
+        @Override
+        public List<ToolSpec> tools() {
+            return List.of(new ToolSpec("ktv_reports", "Phiếu sự cố tủ", "Phiếu.", Map.of(), List.of()));
+        }
+
+        @Override
+        public ToolOutput call(String name, Map<String, Object> input) {
+            return ToolOutput.ok("[]");
+        }
+
+        @Override
+        public int maxRounds() {
+            return 3;
+        }
+    };
+
+    @Test
+    void chosenTechnicianRoleReadsTechnicianDocumentsAndNeverCustomerOrders() {
+        when(chunks.search(any(), any(), anyInt())).thenReturn(List.of());
+        when(liveData.forAsker(USER, 7L, "LOCKER_TECHNICIAN")).thenReturn(Optional.of(KTV_TOOLS));
+        when(generator.generate(any(Request.class))).thenReturn(new GeneratedAnswer(
+                "Bạn đang giữ 2 phiếu.", false, List.of(), 400, 35, List.of("Phiếu sự cố tủ")));
+
+        AskResponse response = service().ask(USER, 7L, List.of("CUSTOMER", "LOCKER_TECHNICIAN"),
+                new AskRequest(null, "Đơn của tôi hôm nay có mấy phiếu?", "LOCKER_TECHNICIAN"), false);
+
+        verify(chunks).search(any(), eq(List.of("ALL", "LOCKER_TECHNICIAN")), anyInt());
+        verifyNoInteractions(orderContext);
+        Request sent = sent();
+        assertEquals("LOCKER_TECHNICIAN", sent.role());
+        assertSame(KTV_TOOLS, sent.liveData());
+        assertFalse(response.refused(), "tools let the model answer even without matching documents");
+        assertEquals(List.of(new SourceView(0, "Phiếu sự cố tủ", 0,
+                "Dữ liệu hệ thống lúc 14:05 13/10/2026 (giờ Việt Nam)", "")), response.sources());
+    }
+
+    @Test
+    void roleTheAccountDoesNotHaveFallsBackToCustomer() {
+        when(chunks.search(any(), any(), anyInt())).thenReturn(List.of(GUIDE));
+        when(generator.generate(any(Request.class)))
+                .thenReturn(new GeneratedAnswer("Mở ứng dụng.", false, List.of(), 1, 1));
+
+        service().ask(USER, null, List.of("CUSTOMER"), new AskRequest(null, "Làm sao để gửi hàng?", "ADMIN"), false);
+
+        verify(chunks).search(any(), eq(List.of("ALL", "CUSTOMER")), anyInt());
+        verify(liveData).forAsker(USER, null, "CUSTOMER");
+        assertEquals("CUSTOMER", sent().role());
+    }
+
+    @Test
+    void chosenAdminRoleReadsEveryDocument() {
+        when(chunks.search(any(), any(), anyInt())).thenReturn(List.of(GUIDE));
+        when(generator.generate(any(Request.class)))
+                .thenReturn(new GeneratedAnswer("Mở ứng dụng.", false, List.of(), 1, 1));
+
+        service().ask(USER, null, List.of("ADMIN"), new AskRequest(null, "Hôm nay có bao nhiêu đơn?", "ADMIN"), false);
+
+        verify(chunks).search(any(), isNull(), anyInt());
+        assertEquals("ADMIN", sent().role());
+    }
+
+    @Test
+    void liveDataSettingOffNeverOffersTools() {
+        settings.put(AssistantSettingsCatalog.LIVE_DATA_ENABLED, false);
+        when(chunks.search(any(), any(), anyInt())).thenReturn(List.of());
+
+        AskResponse response = service().ask(USER, null, List.of("LOCKER_TECHNICIAN"),
+                new AskRequest(null, "Tôi đang giữ mấy phiếu?", "LOCKER_TECHNICIAN"), false);
+
+        assertTrue(response.refused());
+        verifyNoInteractions(liveData);
+        verify(generator, never()).generate(any(Request.class));
+    }
+
+    @Test
+    void dataSourcesDoNotDuplicateThePreloadedOrderSource() {
+        when(chunks.search(any(), any(), anyInt())).thenReturn(List.of());
+        when(orderContext.load(eq(USER), anyString())).thenReturn(Optional.of(ORDERS));
+        when(generator.generate(any(Request.class))).thenReturn(new GeneratedAnswer("Đơn đã xong.", false,
+                List.of(new Citation(0, "Trạng thái")), 1, 1, List.of("Đơn hàng của bạn", "Hoàn tiền của bạn")));
+
+        AskResponse response = service().ask(USER, List.of("CUSTOMER"), new AskRequest(null, "Đơn của tôi xong chưa?"));
+
+        assertEquals(List.of("Đơn hàng của bạn", "Hoàn tiền của bạn"),
+                response.sources().stream().map(SourceView::documentTitle).toList());
+    }
+
     @Test
     void recentConversationsExposeLastAssistantReply() {
         when(conversations.listRecent(eq(USER), eq(20), eq(0))).thenReturn(List.of(
@@ -241,11 +347,18 @@ class AssistantServiceTest {
         assertFalse(list.get(0).lastAnswerRefused());
     }
 
+    /// Câu hỏi đã gửi mô hình (đúng một lần).
+    private Request sent() {
+        ArgumentCaptor<Request> request = ArgumentCaptor.forClass(Request.class);
+        verify(generator).generate(request.capture());
+        return request.getValue();
+    }
+
     private AssistantService service() {
         AssistantRules rules = new AssistantRules(
                 BusinessSettings.inMemory("assistant", new AssistantSettingsCatalog(), settings));
         return new AssistantService(conversations, chunks, embeddings, generator, rules,
-                new QuestionPreparer(restorer, rules), orderContext, new ObjectMapper(),
+                new QuestionPreparer(restorer, rules), orderContext, liveData, new ObjectMapper(),
                 Clock.fixed(Instant.parse("2026-10-13T07:05:00Z"), ZoneOffset.UTC));
     }
 }

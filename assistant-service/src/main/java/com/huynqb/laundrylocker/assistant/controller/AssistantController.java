@@ -12,7 +12,7 @@ import org.springframework.web.bind.annotation.*;
 import java.util.List;
 
 /// Hỏi đáp cho mọi người dùng đã đăng nhập (gateway yêu cầu JWT và gắn X-User-Id / X-User-Roles).
-/// Vai trò quyết định tài liệu nào được dùng để trả lời.
+/// Vai trò đang dùng quyết định tài liệu nào được dùng và dữ liệu hệ thống nào được tra (F4-G12).
 @RestController
 @RequiredArgsConstructor
 @RequestMapping("/api/assistant")
@@ -29,10 +29,11 @@ public class AssistantController {
     public ApiResponse<AskResponse> ask(
             @Valid @RequestBody AskRequest request,
             @RequestHeader("X-User-Id") Long userId,
+            @RequestHeader(value = "X-Account-Id", required = false) String accountId,
             @RequestHeader(value = "X-User-Roles", required = false) String roles,
             @RequestHeader(value = ServerText.LANGUAGE_HEADER, required = false) String language) {
         return ApiResponse.ok("ASSISTANT_ANSWERED", "Answered", assistantService.ask(
-                userId, UserRoles.parse(roles), request, ServerText.wantsEnglish(language)));
+                userId, accountId(accountId), UserRoles.parse(roles), request, ServerText.wantsEnglish(language)));
     }
 
     @GetMapping("/conversations")
@@ -50,5 +51,17 @@ public class AssistantController {
     public ApiResponse<Void> deleteConversation(@PathVariable long id, @RequestHeader("X-User-Id") Long userId) {
         assistantService.deleteConversation(id, userId);
         return ApiResponse.ok("CONVERSATION_DELETED", "Conversation deleted");
+    }
+
+    /// Gateway gắn `String.valueOf(accountId)` ⇒ có thể là "null".
+    private static Long accountId(String header) {
+        if (header == null || header.isBlank()) {
+            return null;
+        }
+        try {
+            return Long.valueOf(header.trim());
+        } catch (NumberFormatException ex) {
+            return null;
+        }
     }
 }
