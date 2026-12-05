@@ -165,7 +165,8 @@ Cách hỏi khác: "trả ô", "không thuê nữa", "lấy đồ ra luôn".
 
 Cách hỏi khác: "trợ lý có biết đơn của tôi không", "hỏi trợ lý tình trạng đơn", "trợ lý tra giúp đơn".
 
-- Được. Lúc bạn hỏi, trợ lý tra được dữ liệu của chính bạn: đơn đã tạo và hàng người khác gửi cho bạn, hoàn tiền, báo cáo sự cố, sự cố giao drone, điểm thưởng; và danh sách tủ, ô còn trống. Ví dụ: "Đơn ORD-… của tôi xong chưa?", "Tiền hoàn của tôi tới đâu rồi?", "Tủ nào còn ô trống?".
+- Được. Lúc bạn hỏi, trợ lý tra được dữ liệu của chính bạn: đơn đã tạo và hàng người khác gửi cho bạn, lịch sử thanh toán và tổng chi tiêu, hoàn tiền, mã giảm giá đã lưu, điểm thưởng và lịch sử điểm, thông báo, đánh giá, khiếu nại, báo cáo sự cố, sự cố giao drone; và danh sách tủ, ô còn trống, khuyến mãi đang chạy. Ví dụ: "Đơn ORD-… của tôi xong chưa?", "Tháng này tôi đã trả bao nhiêu?", "Tôi còn mã giảm giá nào?", "Tiền hoàn của tôi tới đâu rồi?", "Tủ nào còn ô trống?".
+- Trợ lý chỉ thấy dữ liệu của tài khoản đang hỏi, không xem được đơn hay thông tin của người khác.
 - Trợ lý chỉ xem, không làm thay bạn được: không huỷ đơn, không gia hạn, không thanh toán hộ.
 - Trợ lý không đọc mã PIN, mã QR hay mã lấy hàng. Xem mã trong **Đơn hàng** › **Đơn của tôi** (hàng người khác gửi thì ở **Hàng chờ nhận**).
 - Tài khoản vừa là khách vừa là kỹ thuật viên: trợ lý trả lời theo vai trò bạn đang dùng trong app. Đổi ở trang hồ sơ › **Đổi vai trò** (chỉ hiện khi tài khoản có nhiều vai trò) rồi hỏi lại.
