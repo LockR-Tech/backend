@@ -697,8 +697,10 @@ class LockerServiceTicketRoutingTest {
 
         LockerReport created = savedReport();
         assertEquals(TECH, created.getRoutedToUserId());
-        // Ngoài ca ⇒ chưa gửi push, nhưng phiếu vẫn khóa riêng cho KTV phụ trách tủ.
-        assertTrue(published(DomainEventNames.LOCKER_REPORT_ROUTED).isEmpty());
+        // Ngoài ca vẫn gửi push cho KTV phụ trách tủ để mở app vào ca & nhận việc, và phiếu vẫn khóa riêng cho họ.
+        List<DomainEvent> routed = published(DomainEventNames.LOCKER_REPORT_ROUTED);
+        assertEquals(1, routed.size());
+        assertEquals(TECH, routed.get(0).payload().get("userId"));
 
         // KTV khác không thấy phiếu trong danh sách và bị chặn nhận.
         when(reportRepository.findAllByOrderByCreatedAtDesc()).thenReturn(List.of(created));
@@ -733,7 +735,9 @@ class LockerServiceTicketRoutingTest {
         service.assignLockerTechnician(LOCKER_ID, TECH);
 
         assertEquals(TECH, waiting.getRoutedToUserId());
-        assertTrue(published(DomainEventNames.LOCKER_REPORT_ROUTED).isEmpty());
+        List<DomainEvent> assigned = published(DomainEventNames.LOCKER_REPORT_ASSIGNED);
+        assertEquals(1, assigned.size());
+        assertEquals(TECH, assigned.get(0).payload().get("userId"));
     }
 
     @Test

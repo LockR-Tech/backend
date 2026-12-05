@@ -557,7 +557,7 @@ public class OrderService {
             }
             LockerOrder saved = orderRepository.save(order);
             addHistory(saved.getId(), saved.getStatus(), saved.getStatus(), saved.getUserId(),
-                    "Đã thanh toán gia hạn thuê thêm " + hours + " giờ tới " + saved.getPickupDeadline());
+                    "Đã thanh toán gia hạn thuê thêm " + hours + " giờ tới " + formatDeadline(saved.getPickupDeadline()));
             notifyQuietly(saved.getUserId(), "Đã gia hạn thuê ô",
                     "Đơn thuê " + saved.getOrderCode() + " được gia hạn thêm " + hours + " giờ, tới "
                             + formatDeadline(saved.getPickupDeadline()) + ".",
@@ -699,7 +699,7 @@ public class OrderService {
             }
             LockerOrder saved = orderRepository.save(order);
             addHistory(saved.getId(), saved.getStatus(), saved.getStatus(), userId,
-                    "Rental extended by " + hours + "h until " + saved.getPickupDeadline());
+                    "Rental extended by " + hours + "h until " + formatDeadline(saved.getPickupDeadline()));
             notifyQuietly(saved.getUserId(), "Đã gia hạn thuê ô",
                     "Đơn thuê " + saved.getOrderCode() + " được gia hạn thêm " + hours + " giờ, tới "
                             + formatDeadline(saved.getPickupDeadline()) + ".",

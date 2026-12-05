@@ -150,23 +150,43 @@ public class NotificationController {
     }
 
     @GetMapping("/api/notifications")
-    public ApiResponse<List<NotificationResponse>> getCurrentUser(@RequestHeader("X-User-Id") Long userId) {
-        return ApiResponse.ok(notificationService.getByUser(userId));
+    public ApiResponse<List<NotificationResponse>> getCurrentUser(
+            @RequestHeader("X-User-Id") Long userId,
+            @RequestParam(required = false) String role) {
+        return ApiResponse.ok(
+                role == null || role.isBlank()
+                        ? notificationService.getByUser(userId)
+                        : notificationService.getByUser(userId, role));
     }
 
     @GetMapping("/api/notifications/all")
-    public ApiResponse<List<NotificationResponse>> getAll(@RequestHeader("X-User-Id") Long userId) {
-        return ApiResponse.ok(notificationService.getByUser(userId));
+    public ApiResponse<List<NotificationResponse>> getAll(
+            @RequestHeader("X-User-Id") Long userId,
+            @RequestParam(required = false) String role) {
+        return ApiResponse.ok(
+                role == null || role.isBlank()
+                        ? notificationService.getByUser(userId)
+                        : notificationService.getByUser(userId, role));
     }
 
     @GetMapping("/api/notifications/unread")
-    public ApiResponse<List<NotificationResponse>> unread(@RequestHeader("X-User-Id") Long userId) {
-        return ApiResponse.ok(notificationService.getUnreadByUser(userId));
+    public ApiResponse<List<NotificationResponse>> unread(
+            @RequestHeader("X-User-Id") Long userId,
+            @RequestParam(required = false) String role) {
+        return ApiResponse.ok(
+                role == null || role.isBlank()
+                        ? notificationService.getUnreadByUser(userId)
+                        : notificationService.getUnreadByUser(userId, role));
     }
 
     @GetMapping("/api/notifications/unread/count")
-    public ApiResponse<Long> unreadCount(@RequestHeader("X-User-Id") Long userId) {
-        return ApiResponse.ok(notificationService.countUnread(userId));
+    public ApiResponse<Long> unreadCount(
+            @RequestHeader("X-User-Id") Long userId,
+            @RequestParam(required = false) String role) {
+        return ApiResponse.ok(
+                role == null || role.isBlank()
+                        ? notificationService.countUnread(userId)
+                        : notificationService.countUnread(userId, role));
     }
 
     /// Chỉ áp dụng cho notification của chính người gọi (X-User-Id); của người khác trả 404.
@@ -183,13 +203,20 @@ public class NotificationController {
     }
 
     @PatchMapping("/api/notifications/read-all")
-    public ApiResponse<Integer> markAllRead(@RequestHeader("X-User-Id") Long userId) {
-        return ApiResponse.ok(notificationService.markAllRead(userId));
+    public ApiResponse<Integer> markAllRead(
+            @RequestHeader("X-User-Id") Long userId,
+            @RequestParam(required = false) String role) {
+        return ApiResponse.ok(
+                role == null || role.isBlank()
+                        ? notificationService.markAllRead(userId)
+                        : notificationService.markAllRead(userId, role));
     }
 
     @PutMapping("/api/notifications/read-all")
-    public ApiResponse<Integer> markAllReadLegacy(@RequestHeader("X-User-Id") Long userId) {
-        return markAllRead(userId);
+    public ApiResponse<Integer> markAllReadLegacy(
+            @RequestHeader("X-User-Id") Long userId,
+            @RequestParam(required = false) String role) {
+        return markAllRead(userId, role);
     }
 
     /// Chỉ áp dụng cho notification của chính người gọi; có id của người khác ⇒ 404.
@@ -207,8 +234,14 @@ public class NotificationController {
     }
 
     @DeleteMapping("/api/notifications/all")
-    public ApiResponse<Void> deleteAll(@RequestHeader("X-User-Id") Long userId) {
-        notificationService.deleteAll(userId);
+    public ApiResponse<Void> deleteAll(
+            @RequestHeader("X-User-Id") Long userId,
+            @RequestParam(required = false) String role) {
+        if (role == null || role.isBlank()) {
+            notificationService.deleteAll(userId);
+        } else {
+            notificationService.deleteAll(userId, role);
+        }
         return ApiResponse.ok("NOTIFICATIONS_DELETED", "Notifications deleted");
     }
 
