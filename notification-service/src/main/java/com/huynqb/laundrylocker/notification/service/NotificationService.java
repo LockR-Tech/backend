@@ -161,6 +161,17 @@ public class NotificationService {
         return notificationRepository.findByUserIdOrderByCreatedAtDesc(userId).stream().map(this::toResponse).toList();
     }
 
+    @Transactional(readOnly = true)
+    public List<NotificationResponse> getByUser(Long userId, String role) {
+        if (!StringUtils.hasText(role)) {
+            return getByUser(userId);
+        }
+        return notificationRepository.findByUserIdOrderByCreatedAtDesc(userId).stream()
+                .filter(n -> NotificationRoleScope.matchesRole(n.getType(), n.getReferenceType(), role))
+                .map(this::toResponse)
+                .toList();
+    }
+
     /// Danh sách cho admin (`GET /api/admin/notifications`): mọi người dùng hoặc một người, mới nhất trước,
     /// bỏ thông báo ví cũ. Trang Thông báo dùng bản phân trang `/api/admin/notifications/search`.
     @Transactional(readOnly = true)
@@ -179,8 +190,29 @@ public class NotificationService {
     }
 
     @Transactional(readOnly = true)
+    public List<NotificationResponse> getUnreadByUser(Long userId, String role) {
+        if (!StringUtils.hasText(role)) {
+            return getUnreadByUser(userId);
+        }
+        return notificationRepository.findByUserIdAndIsReadFalseOrderByCreatedAtDesc(userId).stream()
+                .filter(n -> NotificationRoleScope.matchesRole(n.getType(), n.getReferenceType(), role))
+                .map(this::toResponse)
+                .toList();
+    }
+
+    @Transactional(readOnly = true)
     public long countUnread(Long userId) {
         return notificationRepository.countByUserIdAndIsReadFalse(userId);
+    }
+
+    @Transactional(readOnly = true)
+    public long countUnread(Long userId, String role) {
+        if (!StringUtils.hasText(role)) {
+            return countUnread(userId);
+        }
+        return notificationRepository.findByUserIdAndIsReadFalseOrderByCreatedAtDesc(userId).stream()
+                .filter(n -> NotificationRoleScope.matchesRole(n.getType(), n.getReferenceType(), role))
+                .count();
     }
 
     /// Đánh dấu đã đọc thay người dùng (trang admin) — không kiểm chủ sở hữu.
@@ -217,8 +249,45 @@ public class NotificationService {
     }
 
     @Transactional
+    public int markAllRead(Long userId, String role) {
+        if (!StringUtils.hasText(role)) {
+            return markAllRead(userId);
+        }
+        List<NotificationMessage> unread = notificationRepository.findByUserIdAndIsReadFalseOrderByCreatedAtDesc(userId)
+                .stream()
+                .filter(n -> NotificationRoleScope.matchesRole(n.getType(), n.getReferenceType(), role))
+                .toList();
+        if (unread.isEmpty()) {
+            return 0;
+        }
+        LocalDateTime now = LocalDateTime.now();
+        for (NotificationMessage item : unread) {
+            item.setIsRead(true);
+            item.setStatus("READ");
+            item.setReadAt(now);
+        }
+        notificationRepository.saveAll(unread);
+        return unread.size();
+    }
+
+    @Transactional
     public void deleteAll(Long userId) {
         notificationRepository.deleteByUserId(userId);
+    }
+
+    @Transactional
+    public void deleteAll(Long userId, String role) {
+        if (!StringUtils.hasText(role)) {
+            deleteAll(userId);
+            return;
+        }
+        List<NotificationMessage> matching = notificationRepository.findByUserIdOrderByCreatedAtDesc(userId)
+                .stream()
+                .filter(n -> NotificationRoleScope.matchesRole(n.getType(), n.getReferenceType(), role))
+                .toList();
+        if (!matching.isEmpty()) {
+            notificationRepository.deleteAllInBatch(matching);
+        }
     }
 
     /// Admin xoá: xoá mềm kèm lý do (@SQLRestriction ẩn khỏi mọi truy vấn, kể cả hộp thư của người nhận).

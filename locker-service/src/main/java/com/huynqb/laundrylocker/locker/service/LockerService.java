@@ -6055,7 +6055,8 @@ public class LockerService {
     }
 
     /// `excludeUserId`: người vừa trả phiếu về hàng chờ — không báo lại cho chính họ.
-    /// Không gửi thông báo định tuyến cho KTV đang ngoài ca (`onDuty=false`).
+    /// Luôn gửi thông báo (in-app + push điện thoại) kể cả khi KTV ngoài ca (`onDuty=false`) để
+    /// KTV biết có sự cố mới, mở app vào ca và nhận việc.
     private void notifyRouted(LockerReport report, LockerUnit locker, Long excludeUserId) {
         if (report.getAssignedToUserId() != null) {
             return;
@@ -6066,7 +6067,7 @@ public class LockerService {
                 ? List.of(report.getRoutedToUserId())
                 : lockerTechnicianIds();
         for (Long technicianId : recipients) {
-            if (Objects.equals(technicianId, excludeUserId) || !onDuty(technicianId)) {
+            if (Objects.equals(technicianId, excludeUserId)) {
                 continue;
             }
             publishStaffNotification(
@@ -6076,6 +6077,8 @@ public class LockerService {
 
     /// Phiếu drone mới (hoặc vừa trả về hàng chờ) đang chờ nhận: báo KTV drone được định tuyến, hoặc mọi
     /// KTV drone khi phiếu chưa định tuyến. Không báo người vừa tạo/trả phiếu (`excludeUserId`).
+    /// Nếu có KTV drone đang trực thì ưu tiên báo cho người đang trực; nếu toàn bộ ngoài ca thì vẫn
+    /// gửi push điện thoại để KTV vào ca nhận việc.
     private void notifyDroneRouted(LockerReport report, Long excludeUserId) {
         if (report.getAssignedToUserId() != null) {
             return;
@@ -6085,8 +6088,10 @@ public class LockerService {
         List<Long> recipients = report.getRoutedToUserId() != null
                 ? List.of(report.getRoutedToUserId())
                 : technicianIds(DRONE_TECHNICIAN);
+        boolean anyOnDuty = recipients.stream()
+                .anyMatch(id -> !Objects.equals(id, excludeUserId) && onDuty(id));
         for (Long technicianId : recipients) {
-            if (Objects.equals(technicianId, excludeUserId) || !onDuty(technicianId)) {
+            if (Objects.equals(technicianId, excludeUserId) || (anyOnDuty && !onDuty(technicianId))) {
                 continue;
             }
             publishStaffNotification(DRONE_REPORT_ROUTED, technicianId, report.getId(), DRONE_REPORT_REFERENCE, message);

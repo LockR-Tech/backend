@@ -81,6 +81,8 @@ public class FcmPushNotificationService {
             Message.Builder builder =
                     Message.builder()
                             .setToken(token)
+                            .setAndroidConfig(highPriorityAndroidConfig())
+                            .setApnsConfig(defaultSoundApnsConfig())
                             .setNotification(
                                     com.google.firebase.messaging.Notification.builder()
                                             .setTitle(title)
@@ -111,6 +113,8 @@ public class FcmPushNotificationService {
             MulticastMessage.Builder builder =
                     MulticastMessage.builder()
                             .addAllTokens(tokens)
+                            .setAndroidConfig(highPriorityAndroidConfig())
+                            .setApnsConfig(defaultSoundApnsConfig())
                             .setNotification(
                                     com.google.firebase.messaging.Notification.builder()
                                             .setTitle(title)
@@ -157,5 +161,22 @@ public class FcmPushNotificationService {
         } catch (Exception ex) {
             return false;
         }
+    }
+
+    private static AndroidConfig highPriorityAndroidConfig() {
+        return AndroidConfig.builder()
+                .setPriority(AndroidConfig.Priority.HIGH)
+                .setNotification(
+                        AndroidNotification.builder()
+                                .setChannelId("aisl_high_importance_channel")
+                                .setSound("default")
+                                .build())
+                .build();
+    }
+
+    private static ApnsConfig defaultSoundApnsConfig() {
+        return ApnsConfig.builder()
+                .setAps(Aps.builder().setSound("default").build())
+                .build();
     }
 }
