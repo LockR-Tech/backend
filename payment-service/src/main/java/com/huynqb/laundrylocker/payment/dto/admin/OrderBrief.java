@@ -20,5 +20,29 @@ public record OrderBrief(
         BigDecimal extraFee,
         LocalDateTime createdAt,
         LocalDateTime completedAt,
-        LocalDateTime paidAt) {
+        LocalDateTime paidAt,
+        BigDecimal paidAmount,
+        BigDecimal parcelDeclaredValue) {
+
+    public OrderBrief(
+            Long id,
+            String orderCode,
+            Long userId,
+            String type,
+            String serviceCategory,
+            String status,
+            String paymentStatus,
+            String deliveryStage,
+            Long lockerId,
+            Long destinationLockerId,
+            Long storeId,
+            BigDecimal totalPrice,
+            BigDecimal extraFee,
+            LocalDateTime createdAt,
+            LocalDateTime completedAt,
+            LocalDateTime paidAt) {
+        this(id, orderCode, userId, type, serviceCategory, status, paymentStatus, deliveryStage,
+                lockerId, destinationLockerId, storeId, totalPrice, extraFee, createdAt, completedAt, paidAt,
+                null, null);
+    }
 }

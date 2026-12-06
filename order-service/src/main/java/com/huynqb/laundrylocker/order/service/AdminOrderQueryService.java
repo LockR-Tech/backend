@@ -160,7 +160,7 @@ public class AdminOrderQueryService {
                         o.getId(), o.getOrderCode(), o.getUserId(), o.getType(), o.getServiceCategory(), o.getStatus(),
                         o.getPaymentStatus(), o.getDeliveryStage(), o.getLockerId(), o.getDestinationLockerId(),
                         o.getStoreId(), o.getTotalPrice(), o.getExtraFee(), o.getCreatedAt(), o.getCompletedAt(),
-                        o.getPaidAt()))
+                        o.getPaidAt(), o.getPaidAmount(), o.getParcelDeclaredValue()))
                 .toList();
     }
 

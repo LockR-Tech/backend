@@ -141,6 +141,38 @@ class AdminPaymentQueryServiceTest {
         assertEquals("CASH", refundRow.paymentMethod());
         assertEquals("Nguyễn An", refundRow.customer().fullName());
         assertNull(refundRow.order());
+        assertEquals(0, new BigDecimal("33.3").compareTo(refundRow.refundPercentage()));
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void refundListComputesPercentageFromOrderAndCompensationDeclaredValue() {
+        RefundRecord normal = refund(7L, 1L, 55L, 15000);
+        RefundRecord compensation = refund(8L, 0L, 56L, 300000);
+        compensation.setUserId(44L);
+        compensation.setTransactionId("RF-CMP-DPI-56-1");
+        compensation.setReason("[Bồi thường sự cố DPI-56] Bồi thường 300.000đ");
+
+        when(refundRepository.findAll(any(Specification.class), any(Pageable.class)))
+                .thenReturn(new PageImpl<>(List.of(normal, compensation), PageRequest.of(0, 20), 2));
+        when(paymentRepository.findAllById(List.of(1L))).thenReturn(List.of(payment(1L, 55L, "SEPAY", "COMPLETED")));
+        when(paymentRepository.findByOrderIdIn(List.of(55L, 56L)))
+                .thenReturn(List.of(payment(1L, 55L, "SEPAY", "COMPLETED")));
+        when(resolver.users(anyCollection())).thenReturn(Map.of(44L, user(44L)));
+        when(resolver.orders(List.of(55L, 56L))).thenReturn(Map.of(
+                55L, orderBrief(55L),
+                56L, new OrderBrief(56L, "ORD-56", 44L, "DRONE_DELIVERY", "PARCEL", "CANCELED", "PAID", "FAILED",
+                        7L, 8L, null, BigDecimal.valueOf(30000), BigDecimal.ZERO,
+                        LocalDateTime.of(2026, 9, 15, 0, 0), null, null,
+                        BigDecimal.valueOf(30000), BigDecimal.valueOf(500000))));
+
+        List<AdminRefundResponse> rows = service.searchRefunds(
+                new AdminPaymentQueryService.RefundCriteria(0, 20, null, null, null, null, null, null, null)).content();
+
+        assertEquals(0, BigDecimal.valueOf(100).compareTo(rows.get(0).refundPercentage()));
+        assertEquals(0, BigDecimal.valueOf(60).compareTo(rows.get(1).refundPercentage()));
+        assertEquals("Nguyễn An", rows.get(1).customer().fullName());
+        assertEquals(0, BigDecimal.valueOf(500000).compareTo(rows.get(1).order().parcelDeclaredValue()));
     }
 
     private AdminPaymentQueryService.PaymentCriteria criteria(String sort) {

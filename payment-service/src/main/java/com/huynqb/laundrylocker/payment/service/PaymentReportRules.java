@@ -4,6 +4,7 @@ import com.huynqb.laundrylocker.payment.model.PaymentRecord;
 import com.huynqb.laundrylocker.payment.model.RefundRecord;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.LocalDateTime;
 import java.util.Locale;
 import java.util.Set;
@@ -73,5 +74,84 @@ public final class PaymentReportRules {
 
     public static BigDecimal amount(BigDecimal value) {
         return value == null ? BigDecimal.ZERO : value;
+    }
+
+    public static boolean isCompensationRefund(RefundRecord refund) {
+        if (refund == null) {
+            return false;
+        }
+        String txn = refund.getTransactionId();
+        if (txn != null && txn.startsWith("RF-CMP-")) {
+            return true;
+        }
+        String reason = refund.getReason();
+        return reason != null && reason.contains("[Bồi thường sự cố");
+    }
+
+    /**
+     * Giá trị gốc của đơn để tính tỷ lệ hoàn (%):
+     * - Bồi thường sự cố rơi kiện: ưu tiên giá trị khai báo kiện hàng, sau đó tổng tiền đơn / số đã thu.
+     * - Hoàn tiền đơn hàng thông thường: ưu tiên tổng tiền đã thu của đơn, sau đó giao dịch thanh toán gốc, cuối cùng tổng giá đơn.
+     */
+    public static BigDecimal refundBaseAmount(
+            RefundRecord refund,
+            BigDecimal paymentAmount,
+            BigDecimal orderCompletedAmount,
+            BigDecimal orderPaidAmount,
+            BigDecimal orderTotalPrice,
+            BigDecimal parcelDeclaredValue) {
+        if (isCompensationRefund(refund)) {
+            if (parcelDeclaredValue != null && parcelDeclaredValue.signum() > 0) {
+                return parcelDeclaredValue;
+            }
+            if (orderTotalPrice != null && orderTotalPrice.signum() > 0) {
+                return orderTotalPrice;
+            }
+            if (orderPaidAmount != null && orderPaidAmount.signum() > 0) {
+                return orderPaidAmount;
+            }
+            if (orderCompletedAmount != null && orderCompletedAmount.signum() > 0) {
+                return orderCompletedAmount;
+            }
+            return null;
+        }
+        BigDecimal collected = null;
+        if (orderCompletedAmount != null && orderCompletedAmount.signum() > 0) {
+            collected = orderCompletedAmount;
+        } else if (orderPaidAmount != null && orderPaidAmount.signum() > 0) {
+            collected = orderPaidAmount;
+        }
+        if (collected != null && collected.signum() > 0) {
+            return collected;
+        }
+        if (paymentAmount != null && paymentAmount.signum() > 0) {
+            return paymentAmount;
+        }
+        if (orderTotalPrice != null && orderTotalPrice.signum() > 0) {
+            return orderTotalPrice;
+        }
+        return null;
+    }
+
+    public static BigDecimal refundPercentage(
+            RefundRecord refund,
+            BigDecimal paymentAmount,
+            BigDecimal orderCompletedAmount,
+            BigDecimal orderPaidAmount,
+            BigDecimal orderTotalPrice,
+            BigDecimal parcelDeclaredValue) {
+        if (refund == null || refund.getAmount() == null || refund.getAmount().signum() <= 0) {
+            return null;
+        }
+        BigDecimal base = refundBaseAmount(
+                refund, paymentAmount, orderCompletedAmount, orderPaidAmount, orderTotalPrice, parcelDeclaredValue);
+        if (base == null || base.signum() <= 0) {
+            return null;
+        }
+        BigDecimal pct = refund.getAmount()
+                .multiply(BigDecimal.valueOf(100))
+                .divide(base, 1, RoundingMode.HALF_UP)
+                .stripTrailingZeros();
+        return pct.scale() < 0 ? pct.setScale(0) : pct;
     }
 }

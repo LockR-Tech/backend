@@ -13,5 +13,20 @@ public record OrderRef(
         String paymentStatus,
         BigDecimal totalPrice,
         Long lockerId,
-        LocalDateTime createdAt) {
+        LocalDateTime createdAt,
+        BigDecimal paidAmount,
+        BigDecimal parcelDeclaredValue) {
+
+    public OrderRef(
+            Long id,
+            String orderCode,
+            String type,
+            String serviceCategory,
+            String status,
+            String paymentStatus,
+            BigDecimal totalPrice,
+            Long lockerId,
+            LocalDateTime createdAt) {
+        this(id, orderCode, type, serviceCategory, status, paymentStatus, totalPrice, lockerId, createdAt, null, null);
+    }
 }

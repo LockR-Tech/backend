@@ -55,6 +55,9 @@ public class PaymentService {
     /// Báo kết quả chi bồi thường sự cố về order-service; null trong unit test không cần nó.
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private com.huynqb.laundrylocker.payment.client.DroneIncidentClient droneIncidentClient;
+    /// Ghép thông tin đơn (mã đơn, tổng đơn, giá trị khai báo) cho phiếu hoàn tiền của khách; null trong unit test không cần nó.
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private PaymentReferenceResolver referenceResolver;
 
     /// Tiền tố mã phiếu bồi thường sự cố rơi kiện: `RF-CMP-<mã sự cố>-<millis>`.
     static final String COMPENSATION_PREFIX = "RF-CMP-";
@@ -705,8 +708,12 @@ public class PaymentService {
         publishRefunded(refund.getOrderId());
         notifyIncidentCompensation(saved, "PAID", note);
 
-        PaymentRecord payment = repository.findById(refund.getPaymentId()).orElse(null);
-        Long targetUserId = payment != null ? payment.getUserId() : null;
+        PaymentRecord payment = refund.getPaymentId() != null && refund.getPaymentId() > 0
+                ? repository.findById(refund.getPaymentId()).orElse(null)
+                : null;
+        Long targetUserId = refund.getUserId() != null
+                ? refund.getUserId()
+                : (payment != null ? payment.getUserId() : null);
         if (targetUserId != null) {
             try {
                 notificationClient.requestNotification(new NotificationRequest(
@@ -746,8 +753,12 @@ public class PaymentService {
         syncOrderRefundStatus(refund.getOrderId(), "Từ chối hoàn tiền: " + reason, adminUserId);
         notifyIncidentCompensation(saved, "PAYMENT_FAILED", "Từ chối chi bồi thường: " + reason);
 
-        PaymentRecord payment = repository.findById(refund.getPaymentId()).orElse(null);
-        Long targetUserId = payment != null ? payment.getUserId() : null;
+        PaymentRecord payment = refund.getPaymentId() != null && refund.getPaymentId() > 0
+                ? repository.findById(refund.getPaymentId()).orElse(null)
+                : null;
+        Long targetUserId = refund.getUserId() != null
+                ? refund.getUserId()
+                : (payment != null ? payment.getUserId() : null);
         if (targetUserId != null) {
             try {
                 notificationClient.requestNotification(new NotificationRequest(
@@ -1027,7 +1038,7 @@ public class PaymentService {
 
     @Transactional(readOnly = true)
     public List<RefundResponse> refundsByOrder(Long orderId) {
-        return refundRepository.findByOrderId(orderId).stream().map(this::toRefund).toList();
+        return toRefunds(refundRepository.findByOrderId(orderId));
     }
 
     @Transactional(readOnly = true)
@@ -1085,12 +1096,77 @@ public class PaymentService {
         if (userId == null) {
             return List.of();
         }
-        return refundRepository.findByUserIdOrderByRequestedAtDesc(userId).stream()
-                .map(this::toRefund)
+        return toRefunds(refundRepository.findByUserIdOrderByRequestedAtDesc(userId));
+    }
+
+    private List<RefundResponse> toRefunds(List<RefundRecord> refunds) {
+        if (refunds == null || refunds.isEmpty()) {
+            return List.of();
+        }
+        List<Long> paymentIds = refunds.stream()
+                .map(RefundRecord::getPaymentId)
+                .filter(id -> id != null && id > 0)
+                .distinct()
+                .toList();
+        Map<Long, PaymentRecord> paymentsById = paymentIds.isEmpty()
+                ? Map.of()
+                : repository.findAllById(paymentIds).stream()
+                        .collect(java.util.stream.Collectors.toMap(PaymentRecord::getId, p -> p));
+
+        List<Long> orderIds = refunds.stream()
+                .map(RefundRecord::getOrderId)
+                .filter(id -> id != null && id > 0)
+                .distinct()
+                .toList();
+        Map<Long, BigDecimal> completedByOrder = orderIds.isEmpty()
+                ? Map.of()
+                : repository.findByOrderIdIn(orderIds).stream()
+                        .filter(PaymentReportRules::isCompleted)
+                        .filter(p -> p.getOrderId() != null && p.getAmount() != null)
+                        .collect(java.util.stream.Collectors.groupingBy(
+                                PaymentRecord::getOrderId,
+                                java.util.stream.Collectors.reducing(BigDecimal.ZERO, PaymentRecord::getAmount, BigDecimal::add)));
+        Map<Long, com.huynqb.laundrylocker.payment.dto.admin.OrderBrief> orders =
+                referenceResolver == null || orderIds.isEmpty() ? Map.of() : referenceResolver.orders(orderIds);
+
+        return refunds.stream()
+                .map(r -> {
+                    PaymentRecord payment = r.getPaymentId() == null ? null : paymentsById.get(r.getPaymentId());
+                    com.huynqb.laundrylocker.payment.dto.admin.OrderBrief order =
+                            r.getOrderId() == null ? null : orders.get(r.getOrderId());
+                    BigDecimal orderCompleted = r.getOrderId() == null ? null : completedByOrder.get(r.getOrderId());
+                    return toRefund(r, payment, order, orderCompleted);
+                })
                 .toList();
     }
 
     private RefundResponse toRefund(RefundRecord refund) {
+        PaymentRecord payment = refund.getPaymentId() != null && refund.getPaymentId() > 0
+                ? repository.findById(refund.getPaymentId()).orElse(null)
+                : null;
+        com.huynqb.laundrylocker.payment.dto.admin.OrderBrief order = null;
+        if (referenceResolver != null && refund.getOrderId() != null && refund.getOrderId() > 0) {
+            order = referenceResolver.orders(List.of(refund.getOrderId())).get(refund.getOrderId());
+        }
+        BigDecimal orderCompleted = refund.getOrderId() != null && refund.getOrderId() > 0
+                ? completedAmount(refund.getOrderId())
+                : null;
+        return toRefund(refund, payment, order, orderCompleted);
+    }
+
+    private RefundResponse toRefund(
+            RefundRecord refund,
+            PaymentRecord payment,
+            com.huynqb.laundrylocker.payment.dto.admin.OrderBrief order,
+            BigDecimal orderCompletedAmount) {
+        BigDecimal paymentAmount = payment == null ? null : payment.getAmount();
+        BigDecimal orderTotalPrice = order == null ? null : order.totalPrice();
+        BigDecimal orderPaidAmount = order != null && order.paidAmount() != null && order.paidAmount().signum() > 0
+                ? order.paidAmount()
+                : (orderCompletedAmount != null && orderCompletedAmount.signum() > 0 ? orderCompletedAmount : null);
+        BigDecimal declaredValue = order == null ? null : order.parcelDeclaredValue();
+        BigDecimal refundPercentage = PaymentReportRules.refundPercentage(
+                refund, paymentAmount, orderCompletedAmount, orderPaidAmount, orderTotalPrice, declaredValue);
         return new RefundResponse(
                 refund.getId(),
                 refund.getPaymentId(),
@@ -1110,7 +1186,13 @@ public class PaymentService {
                 refund.getCustomerAttachmentUrl(),
                 refund.getProcessedByUserId(),
                 refund.getRequestedAt(),
-                refund.getProcessedAt());
+                refund.getProcessedAt(),
+                order == null ? null : order.orderCode(),
+                orderTotalPrice,
+                orderPaidAmount,
+                paymentAmount,
+                declaredValue,
+                refundPercentage);
     }
 
     private String generateReference(Long orderId) {

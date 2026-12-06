@@ -8,6 +8,7 @@ import com.huynqb.laundrylocker.order.dto.UpdateOrderStatusRequest;
 import com.huynqb.laundrylocker.order.dto.admin.AdminOrderResponse;
 import com.huynqb.laundrylocker.order.dto.admin.OrderBriefResponse;
 import com.huynqb.laundrylocker.order.service.AdminOrderQueryService;
+import com.huynqb.laundrylocker.order.service.DroneRefundService;
 import com.huynqb.laundrylocker.order.service.OrderService;
 import com.huynqb.laundrylocker.order.service.StorageHandoverService;
 import jakarta.validation.Valid;
@@ -32,6 +33,7 @@ public class AdminOrderController {
     private final AdminOrderQueryService queryService;
     private final OrderService orderService;
     private final StorageHandoverService storageHandoverService;
+    private final DroneRefundService droneRefundService;
 
     /// status/type/paymentStatus nhận nhiều giá trị: `status=STORING,EXPIRED` hoặc lặp tham số.
     @GetMapping("/api/admin/orders/search")
@@ -65,8 +67,13 @@ public class AdminOrderController {
             @PathVariable Long id,
             @Valid @RequestBody UpdateOrderStatusRequest request,
             @RequestHeader("X-User-Id") Long adminId) {
-        return ApiResponse.ok(
-                "ORDER_STATUS_UPDATED", "Order status updated", orderService.updateStatus(id, request.status(), adminId));
+        OrderResponse updated = orderService.updateStatus(id, request.status(), adminId);
+        if ("CANCELED".equalsIgnoreCase(updated.status())) {
+            if (droneRefundService.refundCanceledOrder(id, adminId)) {
+                updated = orderService.get(id);
+            }
+        }
+        return ApiResponse.ok("ORDER_STATUS_UPDATED", "Order status updated", updated);
     }
 
     /// Trao đồ lưu kho (EXPIRED) tại quầy và chốt đơn: đối chiếu SĐT người nhận, ảnh xác minh,
