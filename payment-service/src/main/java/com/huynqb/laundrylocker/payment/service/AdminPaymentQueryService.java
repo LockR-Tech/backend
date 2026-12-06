@@ -93,10 +93,15 @@ public class AdminPaymentQueryService {
 
         List<RefundRecord> refunds = refundRepository.findByPaymentIdIn(List.of(payment.getId()));
         Map<Long, UserSummary> users = resolver.users(refunds.stream().map(RefundRecord::getProcessedByUserId).toList());
+        BigDecimal orderCompletedAmount = all.stream()
+                .filter(PaymentReportRules::isCompleted)
+                .map(PaymentRecord::getAmount)
+                .filter(java.util.Objects::nonNull)
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
         return new AdminPaymentDetailResponse(
                 responses.get(0),
                 refunds.stream()
-                        .map(r -> toRefund(r, payment, responses.get(0).order(), responses.get(0).customer(), users))
+                        .map(r -> toRefund(r, payment, responses.get(0).order(), responses.get(0).customer(), users, orderCompletedAmount))
                         .toList(),
                 responses.subList(1, responses.size()));
     }
@@ -111,20 +116,42 @@ public class AdminPaymentQueryService {
                         refundUser(c.userId())),
                 pageable(c.page(), c.size(), c.sort(), Set.of("requestedAt", "processedAt", "amount", "id"), "requestedAt"));
         List<RefundRecord> refunds = page.getContent();
-        Map<Long, PaymentRecord> payments = refunds.isEmpty()
+        List<Long> paymentIds = refunds.stream()
+                .map(RefundRecord::getPaymentId)
+                .filter(id -> id != null && id > 0)
+                .distinct()
+                .toList();
+        Map<Long, PaymentRecord> payments = paymentIds.isEmpty()
                 ? Map.of()
-                : paymentRepository.findAllById(refunds.stream().map(RefundRecord::getPaymentId).distinct().toList())
+                : paymentRepository.findAllById(paymentIds)
                         .stream().collect(Collectors.toMap(PaymentRecord::getId, Function.identity()));
+        List<Long> orderIds = refunds.stream()
+                .map(RefundRecord::getOrderId)
+                .filter(id -> id != null && id > 0)
+                .distinct()
+                .toList();
+        Map<Long, BigDecimal> orderCompletedAmounts = orderIds.isEmpty()
+                ? Map.of()
+                : paymentRepository.findByOrderIdIn(orderIds).stream()
+                        .filter(PaymentReportRules::isCompleted)
+                        .filter(p -> p.getOrderId() != null && p.getAmount() != null)
+                        .collect(Collectors.groupingBy(PaymentRecord::getOrderId,
+                                Collectors.reducing(BigDecimal.ZERO, PaymentRecord::getAmount, BigDecimal::add)));
         Set<Long> userIds = new HashSet<>();
         payments.values().forEach(p -> userIds.add(p.getUserId()));
-        refunds.forEach(r -> userIds.add(r.getProcessedByUserId()));
+        refunds.forEach(r -> {
+            userIds.add(r.getUserId());
+            userIds.add(r.getProcessedByUserId());
+        });
         Map<Long, UserSummary> users = resolver.users(userIds);
-        Map<Long, OrderBrief> orders = resolver.orders(refunds.stream().map(RefundRecord::getOrderId).toList());
+        Map<Long, OrderBrief> orders = resolver.orders(orderIds);
         return page(page, refunds.stream()
                 .map(r -> {
-                    PaymentRecord payment = payments.get(r.getPaymentId());
-                    return toRefund(r, payment, orderRef(lookup(orders, r.getOrderId())),
-                            person(lookup(users, payment == null ? null : payment.getUserId())), users);
+                    PaymentRecord payment = r.getPaymentId() == null ? null : payments.get(r.getPaymentId());
+                    Long customerId = payment != null && payment.getUserId() != null ? payment.getUserId() : r.getUserId();
+                    OrderRef order = orderRef(lookup(orders, r.getOrderId()));
+                    BigDecimal orderCompleted = lookup(orderCompletedAmounts, r.getOrderId());
+                    return toRefund(r, payment, order, person(lookup(users, customerId)), users, orderCompleted);
                 })
                 .toList());
     }
@@ -151,19 +178,29 @@ public class AdminPaymentQueryService {
     }
 
     private AdminRefundResponse toRefund(
-            RefundRecord r, PaymentRecord payment, OrderRef order, PersonRef customer, Map<Long, UserSummary> users) {
+            RefundRecord r, PaymentRecord payment, OrderRef order, PersonRef customer, Map<Long, UserSummary> users,
+            BigDecimal orderCompletedAmount) {
+        BigDecimal paymentAmount = payment == null ? null : payment.getAmount();
+        BigDecimal refundPercentage = PaymentReportRules.refundPercentage(
+                r,
+                paymentAmount,
+                orderCompletedAmount,
+                order == null ? null : order.paidAmount(),
+                order == null ? null : order.totalPrice(),
+                order == null ? null : order.parcelDeclaredValue());
         return new AdminRefundResponse(
                 r.getId(), r.getPaymentId(), r.getOrderId(), r.getAmount(), r.getStatus(), r.getReason(),
                 r.getTransactionId(), r.getBankName(), r.getBankCode(), r.getAccountNumber(), r.getAccountHolderName(),
                 r.getRejectionReason(), r.getBankTransferRef(), r.getProofImageUrl(), r.getCustomerAttachmentUrl(),
                 r.getProcessedByUserId(), r.getRequestedAt(), r.getProcessedAt(),
-                payment == null ? null : payment.getUserId(),
+                payment != null && payment.getUserId() != null ? payment.getUserId() : r.getUserId(),
                 payment == null ? null : payment.getMethod(),
-                payment == null ? null : payment.getAmount(),
+                paymentAmount,
                 payment == null ? null : payment.getReferenceId(),
                 order,
                 customer,
-                person(lookup(users, r.getProcessedByUserId())));
+                person(lookup(users, r.getProcessedByUserId())),
+                refundPercentage);
     }
 
     static Pageable pageable(int page, int size, String sort, Set<String> sortable, String defaultField) {
@@ -198,7 +235,7 @@ public class AdminPaymentQueryService {
 
     private static OrderRef orderRef(OrderBrief o) {
         return o == null ? null : new OrderRef(o.id(), o.orderCode(), o.type(), o.serviceCategory(), o.status(),
-                o.paymentStatus(), o.totalPrice(), o.lockerId(), o.createdAt());
+                o.paymentStatus(), o.totalPrice(), o.lockerId(), o.createdAt(), o.paidAmount(), o.parcelDeclaredValue());
     }
 
     private static PersonRef person(UserSummary u) {

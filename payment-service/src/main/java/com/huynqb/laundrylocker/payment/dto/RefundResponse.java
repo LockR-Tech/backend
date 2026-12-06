@@ -22,7 +22,41 @@ public record RefundResponse(
         String customerAttachmentUrl,
         Long processedByUserId,
         LocalDateTime requestedAt,
-        LocalDateTime processedAt) {
+        LocalDateTime processedAt,
+        String orderCode,
+        BigDecimal orderTotalPrice,
+        BigDecimal orderPaidAmount,
+        BigDecimal paymentAmount,
+        BigDecimal parcelDeclaredValue,
+        BigDecimal refundPercentage) {
+
+    public RefundResponse(
+            Long id,
+            Long paymentId,
+            Long orderId,
+            Long userId,
+            BigDecimal amount,
+            String status,
+            String reason,
+            String transactionId,
+            String bankName,
+            String bankCode,
+            String accountNumber,
+            String accountHolderName,
+            String rejectionReason,
+            String bankTransferRef,
+            String proofImageUrl,
+            String customerAttachmentUrl,
+            Long processedByUserId,
+            LocalDateTime requestedAt,
+            LocalDateTime processedAt) {
+        this(
+                id, paymentId, orderId, userId, amount, status, reason, transactionId,
+                bankName, bankCode, accountNumber, accountHolderName, rejectionReason,
+                bankTransferRef, proofImageUrl, customerAttachmentUrl, processedByUserId,
+                requestedAt, processedAt,
+                null, null, null, null, null, null);
+    }
 
     public RefundResponse(
             Long id,
@@ -54,6 +88,12 @@ public record RefundResponse(
                 null,
                 processedByUserId,
                 requestedAt,
-                processedAt);
+                processedAt,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null);
     }
 }

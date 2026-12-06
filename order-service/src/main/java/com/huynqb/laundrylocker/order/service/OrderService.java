@@ -176,7 +176,7 @@ public class OrderService {
                             : "Từ " + current + " chỉ được chuyển sang " + String.join(", ", new TreeSet<>(allowed)));
         }
         return switch (target) {
-            case "CANCELED" -> cancelOrder(order, actorId, null, "Order canceled by admin");
+            case "CANCELED" -> cancelOrder(order, actorId, null, "Quản trị viên huỷ đơn");
             case "COMPLETED" -> checkout(order.getId(), actorId, "Order closed by admin");
             case "EXPIRED" -> moveToStorage(order, actorId, "Admin chuyển đồ vào kho lưu trữ, ô đã giải phóng");
             default -> throw new IllegalStateException("Unhandled transition " + current + " -> " + target);
@@ -1161,7 +1161,10 @@ public class OrderService {
         if (!CANCELABLE.contains(order.getStatus())) {
             throw new BusinessException("ORDER_STATUS_INVALID", "Order cannot be canceled at this status");
         }
-        return cancelOrder(order, userId, reason, "Order canceled");
+        String cancelNote = reason != null
+                ? "Khách hàng chủ động huỷ đơn: " + DroneFailureReasons.cancelLabel(reason)
+                : "Khách hàng chủ động huỷ đơn";
+        return cancelOrder(order, userId, reason, cancelNote);
     }
 
     /// Đường huỷ chung cho khách và admin: chặn đơn drone kiện đã rời tay khách, xoá PIN,
@@ -1445,13 +1448,18 @@ public class OrderService {
         } catch (Exception ex) {
             throw unwrapDownstreamError(ex, "BOX_FAULT_REPORT_FAILED", "Could not report fault for box " + boxId);
         }
+        String trimmedReason = StringUtils.hasText(reason) ? reason.trim() : null;
         if (shouldAutoCancelAfterFault(order)) {
             order.setCancelReason(null);
             order.setPinCode(null);
             releaseBoxes(order);
-            return transition(order, "CANCELED", userId, null, "Order auto-canceled after reporting reserved box fault");
+            String cancelNote = "Hệ thống tự huỷ do lỗi ô tủ kiosk"
+                    + (trimmedReason != null ? ": " + trimmedReason : "");
+            return transition(order, "CANCELED", userId, null, cancelNote);
         }
-        addHistory(order.getId(), order.getStatus(), order.getStatus(), userId, "Khách báo sự cố ô của đơn");
+        String faultNote = "Khách báo sự cố ô tủ kiosk"
+                + (trimmedReason != null ? ": " + trimmedReason : "");
+        addHistory(order.getId(), order.getStatus(), order.getStatus(), userId, faultNote);
         openBoxIncident(order, LocalDateTime.now(), confirmedFault);
         return toResponse(order);
     }
@@ -1472,6 +1480,14 @@ public class OrderService {
             return toResponse(order);
         }
         openBoxIncident(order, notice == null ? null : notice.reportedAt(), confirmed);
+        if (confirmed && "INITIALIZED".equalsIgnoreCase(order.getStatus())) {
+            boolean alreadyLogged = historyRepository.findByOrderIdOrderByCreatedAtAscIdAsc(orderId).stream()
+                    .anyMatch(h -> h.getNote() != null && h.getNote().toLowerCase().contains("sự cố ô"));
+            if (!alreadyLogged) {
+                addHistory(order.getId(), order.getStatus(), order.getStatus(), reporter,
+                        "Hệ thống/Kiosk ghi nhận sự cố ô tủ khi mở ô");
+            }
+        }
         return toResponse(order);
     }
 
