@@ -19,6 +19,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
@@ -254,6 +255,36 @@ class GatewayProvisioningServiceTest {
 
         assertEquals(0, service.logDisconnectedGateways());
         verify(boxAccessLogRepository, never()).save(any());
+    }
+
+    /// Giờ máy chủ (LocalDateTime theo múi JVM, UTC trên production) phải in ra theo giờ Việt Nam,
+    /// đúng với cột thời gian của bản ghi mà app / web hiển thị — trước đây chữ chậm 7 tiếng.
+    @Test
+    void logTextShowsVietnamTimeWhateverTheServerZone() {
+        assertEquals("15:59:06 06/12/2026", GatewayProvisioningService.displayTime(serverTime("2026-12-06T08:59:06Z")));
+        assertEquals("06:30:00 07/12/2026", GatewayProvisioningService.displayTime(serverTime("2026-12-06T23:30:00Z")));
+    }
+
+    @Test
+    void offlineLogTextUsesVietnamTime() {
+        GatewayDevice stale = device(7);
+        stale.setLockerId(5L);
+        stale.setLastSeenAt(serverTime("2026-12-06T08:59:06Z"));
+        when(repository.findAll()).thenReturn(List.of(stale));
+        when(boxAccessLogRepository.findFirstByLockerIdAndCredentialTypeInOrderByCreatedAtDescIdDesc(
+                eq(5L), any())).thenReturn(Optional.of(connectionLog("ONLINE")));
+
+        assertEquals(1, service.logDisconnectedGateways());
+
+        ArgumentCaptor<com.huynqb.laundrylocker.iot.model.BoxAccessLog> logs =
+                ArgumentCaptor.forClass(com.huynqb.laundrylocker.iot.model.BoxAccessLog.class);
+        verify(boxAccessLogRepository).save(logs.capture());
+        String message = logs.getValue().getMessage();
+        assertTrue(message.endsWith("thấy lần cuối lúc 15:59:06 06/12/2026"), message);
+    }
+
+    private static java.time.LocalDateTime serverTime(String instant) {
+        return java.time.LocalDateTime.ofInstant(java.time.Instant.parse(instant), java.time.ZoneId.systemDefault());
     }
 
     private static com.huynqb.laundrylocker.iot.model.BoxAccessLog connectionLog(String result) {
