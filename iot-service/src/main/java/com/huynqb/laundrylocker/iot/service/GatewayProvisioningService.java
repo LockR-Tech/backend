@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.huynqb.laundrylocker.common.exception.BusinessException;
+import com.huynqb.laundrylocker.common.util.BusinessTime;
 import com.huynqb.laundrylocker.common.exception.NotFoundException;
 import com.huynqb.laundrylocker.iot.dto.AssignGatewayRequest;
 import com.huynqb.laundrylocker.iot.dto.GatewayDeviceResponse;
@@ -23,6 +24,7 @@ import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.Comparator;
 import java.util.HashSet;
@@ -45,6 +47,15 @@ public class GatewayProvisioningService {
 
     private static final Pattern MAC = Pattern.compile("^([0-9A-F]{2}:){5}[0-9A-F]{2}$");
     private static final DateTimeFormatter TIME_FMT = DateTimeFormatter.ofPattern("HH:mm:ss dd/MM/yyyy");
+
+    /// Giờ in vào nội dung nhật ký luôn theo giờ Việt Nam. {@code LocalDateTime.now()} và {@code lastSeenAt} là giờ
+    /// của JVM (UTC trên production); cột thời gian của bản ghi được app / web đổi sang giờ VN, còn chữ trong nội
+    /// dung trước đây in thẳng giờ máy chủ nên chậm 7 tiếng.
+    static String displayTime(LocalDateTime serverTime) {
+        return serverTime.atZone(ZoneId.systemDefault())
+                .withZoneSameInstant(BusinessTime.DEFAULT_BUSINESS_ZONE)
+                .format(TIME_FMT);
+    }
     /// Pi gửi heartbeat mỗi 60 s; quá 150 s không thấy thì coi là mất kết nối.
     static final long ONLINE_WINDOW_SECONDS = 150;
     static final int SETUP_TEST_TIMEOUT_SECONDS = 10;
@@ -105,7 +116,7 @@ public class GatewayProvisioningService {
             String hwStr = device.getHardware() != null ? device.getHardware().toUpperCase() : "GPIO";
             int slots = device.getAvailableSlots() != null ? device.getAvailableSlots() : 7;
             String fw = device.getFirmwareVersion() != null ? device.getFirmwareVersion() : "v1.0.0";
-            String seenTime = LocalDateTime.now().format(TIME_FMT);
+            String seenTime = displayTime(LocalDateTime.now());
 
             BoxAccessLog logEntry = new BoxAccessLog();
             logEntry.setLockerId(targetLockerId);
@@ -139,7 +150,7 @@ public class GatewayProvisioningService {
                     String hwStr = device.getHardware() != null ? device.getHardware().toUpperCase() : "GPIO";
                     int slots = device.getAvailableSlots() != null ? device.getAvailableSlots() : 7;
                     String fw = device.getFirmwareVersion() != null ? device.getFirmwareVersion() : "v1.0.0";
-                    String seenTime = LocalDateTime.now().format(TIME_FMT);
+                    String seenTime = displayTime(LocalDateTime.now());
 
                     BoxAccessLog logEntry = new BoxAccessLog();
                     logEntry.setLockerId(targetLockerId);
@@ -188,7 +199,7 @@ public class GatewayProvisioningService {
             entry.setCredentialType("DISCOVERY");
             entry.setResult("OFFLINE");
             entry.setMessage(String.format("Bộ điều khiển mất kết nối (Rút nguồn điện / Ngoại tuyến) · %s · thấy lần cuối lúc %s",
-                    hwStr, lastSeen.format(TIME_FMT)));
+                    hwStr, displayTime(lastSeen)));
             boxAccessLogRepository.save(entry);
             logged++;
         }
