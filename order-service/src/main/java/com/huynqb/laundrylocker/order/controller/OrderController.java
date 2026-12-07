@@ -55,6 +55,9 @@ public class OrderController {
     private final StoreRatingQueryService storeRatingQueryService;
     private final VoucherExchangeService voucherExchangeService;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.huynqb.laundrylocker.order.service.DroneDispatchSweeper dispatchSweeper;
+
     // Đã gỡ (SEC-03/05): `POST /api/orders` (userId lấy từ body, đơn 0đ tự PAID),
     // `PATCH /api/orders/{id}/status`, `POST /api/orders/{id}/checkout`, `GET /api/orders`,
     // `GET /api/orders/code|pin|access/...`. Admin đổi trạng thái qua /api/admin/orders/{id}/status;
@@ -238,6 +241,12 @@ public class OrderController {
             @RequestParam(required = false) Long actorUserId) {
         orderService.updatePaymentStatus(id, status, note, actorUserId);
         return ApiResponse.ok(null);
+    }
+
+    @PostMapping("/internal/orders/drone-blocks/review")
+    public ApiResponse<Integer> reviewDroneBlocks() {
+        int failed = dispatchSweeper == null ? 0 : dispatchSweeper.reviewBlocksAt(java.time.LocalDateTime.now());
+        return ApiResponse.ok("DRONE_BLOCKS_REVIEWED", "Drone delivery blocks reviewed", failed);
     }
 
     @PutMapping("/api/orders/{orderId}/confirm")

@@ -23,6 +23,8 @@ import com.huynqb.laundrylocker.locker.model.DroneUnit;
 import com.huynqb.laundrylocker.locker.model.LockerReport;
 import com.huynqb.laundrylocker.locker.model.LockerUnit;
 import com.huynqb.laundrylocker.locker.model.MaintenanceSchedule;
+import com.huynqb.laundrylocker.locker.model.RepairLog;
+import com.huynqb.laundrylocker.locker.model.AttachmentStage;
 import com.huynqb.laundrylocker.locker.model.ReportCategory;
 import com.huynqb.laundrylocker.locker.model.TechnicianPresence;
 import com.huynqb.laundrylocker.locker.repository.*;
@@ -918,6 +920,93 @@ class LockerServiceDroneFleetTest {
 
         assertTrue(result.isEmpty());
         verify(inspectionLogRepository).findByDroneUnitIdOrderByCreatedAtDesc(1L);
+    }
+
+    @Test
+    void technicianCanCreateDroneIncidentReportWithPhotosEvenWhenAlreadyFaultAndUnclaimed() {
+        stubReportSave();
+        when(droneUnitRepository.findById(1L)).thenReturn(Optional.of(droneUnit(1L, null, DroneStatus.FAULT, 65)));
+        TechnicianPresence onDuty = new TechnicianPresence();
+        onDuty.setUserId(42L);
+        onDuty.setOnDuty(true);
+        when(presenceRepository.findByUserId(42L)).thenReturn(Optional.of(onDuty));
+        var photos = List.of(new com.huynqb.laundrylocker.locker.dto.ReportAttachmentRequest(
+                "pub-1", 1L, "sig-1", "jpg", 1024L, 800, 600, "Cánh nứt", null, null, null));
+
+        LockerReportResponse response = service.createDroneIncidentReportByTechnician(
+                1L,
+                new CreateDroneIncidentReportRequest("Cánh quạt nứt", "Phát hiện vết nứt ở cánh trước trái", photos),
+                42L);
+
+        assertEquals("Cánh quạt nứt", response.title());
+        assertEquals("Phát hiện vết nứt ở cánh trước trái", response.description());
+        assertEquals("IN_PROGRESS", response.status());
+        assertEquals(42L, response.assignedToUserId());
+        assertEquals(42L, response.userId());
+        verify(attachmentService).attach(
+                any(LockerReport.class), eq(AttachmentStage.REPORT), eq(photos), eq(42L), isNull(), anyInt());
+    }
+
+    @Test
+    void technicianCannotCreateDroneIncidentReportWhileInFlight() {
+        when(droneUnitRepository.findById(1L))
+                .thenReturn(Optional.of(droneUnit(1L, 42L, DroneStatus.IN_FLIGHT, 80)));
+
+        BusinessException ex = assertThrows(
+                BusinessException.class,
+                () -> service.createDroneIncidentReportByTechnician(
+                        1L,
+                        new CreateDroneIncidentReportRequest("Mất GPS", "Mất tín hiệu vệ tinh", List.of()),
+                        42L));
+
+        assertEquals("DRONE_IN_FLIGHT_USE_FAIL", ex.getCode());
+        assertEquals(org.springframework.http.HttpStatus.CONFLICT, ex.getStatus());
+        verify(reportRepository, never()).save(any());
+    }
+
+    @Test
+    void reportingFaultAgainOnFaultDroneAppendsRepairLogToOpenFaultTicket() {
+        when(droneUnitRepository.findById(1L)).thenReturn(Optional.of(droneUnit(1L, 42L, DroneStatus.FAULT, 80)));
+        LockerReport open = droneReport(24L, 42L);
+        open.setDroneUnitId(1L);
+        when(reportRepository.findFirstByDroneUnitIdAndStatusInOrderByCreatedAtDesc(eq(1L), any()))
+                .thenReturn(Optional.of(open));
+
+        service.updateDroneStatus(1L, DroneStatus.FAULT, "Thêm lỗi cảm biến độ cao", 42L);
+
+        ArgumentCaptor<RepairLog> logCaptor = ArgumentCaptor.forClass(RepairLog.class);
+        verify(repairLogRepository).save(logCaptor.capture());
+        assertEquals(24L, logCaptor.getValue().getReportId());
+        assertTrue(logCaptor.getValue().getNote().contains("Thêm lỗi cảm biến độ cao"));
+    }
+
+    @Test
+    void unroutedReleasedDroneReportRemainsVisibleToOtherDroneTechnicians() {
+        LockerReport released = droneReport(30L, null);
+        released.setStatus("OPEN");
+        released.setRoutedToUserId(null);
+        released.setDroneUnitId(7L);
+        when(reportRepository.findAllByOrderByCreatedAtDesc()).thenReturn(List.of(released));
+        when(attachmentService.byReportIds(any())).thenReturn(Map.of());
+        when(droneUnitRepository.findById(7L))
+                .thenReturn(Optional.of(droneUnit(7L, 42L, DroneStatus.FAULT, 40)));
+
+        List<LockerReportResponse> visibleToOther = service.visibleDroneReportsForTechnician(84L);
+
+        assertEquals(1, visibleToOther.size());
+        assertEquals(30L, visibleToOther.getFirst().id());
+        assertNull(visibleToOther.getFirst().routedToUserId());
+    }
+
+    @Test
+    void reservedDroneMarkedFaultTriggersOrderBlockReview() {
+        stubReportSave();
+        when(droneUnitRepository.findById(1L))
+                .thenReturn(Optional.of(droneUnit(1L, 42L, DroneStatus.RESERVED, 80)));
+
+        service.updateDroneStatus(1L, DroneStatus.FAULT, "Hỏng pin trước khi cất cánh", 42L);
+
+        verify(orderClient).reviewDroneBlocks();
     }
 
     private DroneUnit droneUnit(Long id, Long assignedTechnicianId, String status, int batteryPercent) {

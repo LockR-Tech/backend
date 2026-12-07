@@ -120,7 +120,7 @@ public class DroneDeliveryFailureService {
         String label = DroneFailureReasons.label(reason);
         Long ticket = ticketId != null ? ticketId : order.getDeliveryBlockTicketId();
 
-        releaseDroneQuietly(mission, order, label);
+        releaseDroneQuietly(mission, order, label, actorUserId);
         releaseBoxQuietly(order.getReservedBoxId());
         closePickup(pickup, DronePickup.CANCELED);
 
@@ -224,7 +224,7 @@ public class DroneDeliveryFailureService {
     /// Chưa phóng: trả drone đang giữ riêng về rảnh. Đã phóng: drone phải được kiểm tra (và lấy
     /// kiện ra) trước khi bay lại nên chuyển FAULT. Trạng thái đội bay có thể đã bị đổi hoặc
     /// locker-service lỗi — không được chặn việc đóng đơn và hoàn tiền cho khách.
-    private void releaseDroneQuietly(DroneMission mission, LockerOrder order, String label) {
+    private void releaseDroneQuietly(DroneMission mission, LockerOrder order, String label, Long actorUserId) {
         if (mission == null || mission.getDroneUnitId() == null || mission.getEndedAt() != null) {
             return;
         }
@@ -236,7 +236,11 @@ public class DroneDeliveryFailureService {
                 lockerDroneClient.transitionDroneStatus(
                         mission.getDroneUnitId(),
                         new DroneStatusTransitionRequest(
-                                "IN_FLIGHT", "FAULT", "Đơn " + order.getOrderCode() + " giao không hoàn tất: " + label));
+                                "IN_FLIGHT",
+                                "FAULT",
+                                "Đơn " + order.getOrderCode() + " giao không hoàn tất: " + label,
+                                true,
+                                actorUserId));
             }
         } catch (RuntimeException ex) {
             log.info("Drone {} not released after failed delivery of order {}: {}",

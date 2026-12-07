@@ -438,7 +438,8 @@ public class DroneOrderMaintenanceService {
             // phiếu lỗi drone kèm lý do.
             faultReservedDrone(mission.getDroneUnitId(),
                     "Huỷ đơn " + order.getOrderCode() + " trước khi bay: drone lỗi"
-                            + (note == null ? "" : " · " + note));
+                            + (note == null ? "" : " · " + note),
+                    userId);
         } else {
             releaseReservationIfHeld(mission.getDroneUnitId());
         }
@@ -904,10 +905,12 @@ public class DroneOrderMaintenanceService {
     /// Mã lý do "Drone lỗi" của hộp huỷ trước khi bay (`DroneFailureReasons.cancelLabel`).
     static final int DRONE_FAULT_CANCEL_REASON = 2;
 
-    private void faultReservedDrone(Long droneUnitId, String reason) {
+    private void faultReservedDrone(Long droneUnitId, String reason, Long actorUserId) {
         DroneUnitDto drone = fetchDrone(droneUnitId);
         if ("RESERVED".equals(drone.status())) {
-            transitionDroneStatus(droneUnitId, "RESERVED", "FAULT", reason);
+            lockerDroneClient.transitionDroneStatus(
+                    droneUnitId,
+                    new DroneStatusTransitionRequest("RESERVED", "FAULT", reason, true, actorUserId));
         } else if ("IN_FLIGHT".equals(drone.status())) {
             throw new BusinessException(
                     "DRONE_ALREADY_IN_FLIGHT", "An in-flight drone cannot be released by pre-launch cancellation");

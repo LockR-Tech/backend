@@ -51,4 +51,7 @@ public interface OrderClient {
 
     @GetMapping("/drone-technicians/busy-ids")
     ApiResponse<java.util.Set<Long>> getBusyDroneTechnicianIds();
+
+    @PostMapping("/drone-blocks/review")
+    ApiResponse<Integer> reviewDroneBlocks();
 }
