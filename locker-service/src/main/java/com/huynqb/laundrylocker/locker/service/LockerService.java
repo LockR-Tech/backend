@@ -1465,9 +1465,16 @@ public class LockerService {
         }
 
         // Biên bản kiểm tra và lịch không còn trỏ vào phiếu đã ẩn (lịch được sinh phiếu mới ở lần kiểm tra sau).
-        List<MaintenanceInspectionLog> inspectionLogs = inspectionLogRepository.findByCreatedReportId(reportId);
-        for (MaintenanceInspectionLog log : inspectionLogs) {
+        for (MaintenanceInspectionLog log : inspectionLogRepository.findByCreatedReportId(reportId)) {
             log.setCreatedReportId(null);
+            inspectionLogRepository.save(log);
+        }
+        for (MaintenanceInspectionLog log : inspectionLogRepository.findByAdminCreatedReportId(reportId)) {
+            log.setAdminCreatedReportId(null);
+            inspectionLogRepository.save(log);
+        }
+        for (MaintenanceInspectionLog log : inspectionLogRepository.findByEscalatedReportId(reportId)) {
+            log.setEscalatedReportId(null);
             inspectionLogRepository.save(log);
         }
         for (MaintenanceSchedule schedule : scheduleRepository.findByPendingReportId(reportId)) {
@@ -2191,11 +2198,22 @@ public class LockerService {
                 : "Đã xử lý xong phiếu sự cố RPT-" + report.getId() + " — kết quả kiểm tra được chuyển về Đạt.";
 
         if (resolved) {
-            List<MaintenanceInspectionLog> linkedLogs = inspectionLogRepository.findByCreatedReportId(report.getId());
-            for (MaintenanceInspectionLog inspLog : linkedLogs) {
+            Map<Long, MaintenanceInspectionLog> linkedLogsById = new java.util.LinkedHashMap<>();
+            for (MaintenanceInspectionLog inspLog : inspectionLogRepository.findByCreatedReportId(report.getId())) {
+                linkedLogsById.put(inspLog.getId(), inspLog);
+            }
+            for (MaintenanceInspectionLog inspLog : inspectionLogRepository.findByAdminCreatedReportId(report.getId())) {
+                linkedLogsById.put(inspLog.getId(), inspLog);
+            }
+            for (MaintenanceInspectionLog inspLog : linkedLogsById.values()) {
                 inspLog.setStatus("PASSED");
                 inspLog.setRemediationReason(remediationReason);
                 inspLog.setRemediatedAt(now);
+                // Phiếu do QTV mở khi từ chối nghiệm thu vòng 1 đã xử lý xong ⇒ mở lại hàng chờ để QTV nghiệm thu lại (vòng 2).
+                if (Objects.equals(inspLog.getAdminCreatedReportId(), report.getId())
+                        && !Boolean.TRUE.equals(inspLog.getEscalated())) {
+                    inspLog.setAdminReviewedAt(null);
+                }
                 inspectionLogRepository.save(inspLog);
             }
         }
@@ -3321,6 +3339,33 @@ public class LockerService {
         // Trường hợp 1: Admin nghiệm thu/ghi nhận lại biên bản mà KTV vừa hoàn thành
         if (pendingAdminReviewLog != null) {
             InspectionOutcome outcome = evaluateInspection(schedule, req);
+            int currentRejects = pendingAdminReviewLog.getAdminRejectionCount() == null
+                    ? 0
+                    : pendingAdminReviewLog.getAdminRejectionCount();
+
+            boolean opensReport = outcome.failed()
+                    && (schedule.getLockerId() != null || schedule.getDroneUnitId() != null);
+            boolean shouldEscalate = false;
+            LockerReport linkedReport = null;
+            Long reassignedTechId = null;
+
+            if (outcome.failed()) {
+                if (Boolean.TRUE.equals(pendingAdminReviewLog.getEscalated())
+                        || currentRejects >= MAX_ADMIN_REJECTIONS) {
+                    throw new BusinessException(
+                            "SCHEDULE_REVIEW_REJECTION_LIMIT",
+                            "Lượt kiểm tra này đã đạt giới hạn " + MAX_ADMIN_REJECTIONS
+                                    + " lần từ chối nghiệm thu và đã được leo thang sự cố khẩn cấp.",
+                            HttpStatus.CONFLICT);
+                }
+                if (!hasAdminRejectionReason(req)) {
+                    throw new BusinessException(
+                            "ADMIN_REJECT_REASON_REQUIRED",
+                            "Vui lòng nhập lý do cụ thể khi đánh giá không đạt.",
+                            HttpStatus.BAD_REQUEST);
+                }
+            }
+
             pendingAdminReviewLog.setAdminReviewerId(actorUserId);
             pendingAdminReviewLog.setAdminReviewerName(resolveUserName(actorUserId));
             pendingAdminReviewLog.setAdminStatus(outcome.status());
@@ -3333,23 +3378,70 @@ public class LockerService {
             pendingAdminReviewLog.setAdminReviewedAt(now);
 
             List<String> allAdminPhotos = collectAllInspectionPhotos(req);
-            LockerReport linkedReport = null;
-            boolean opensReport = outcome.failed()
-                    && (schedule.getLockerId() != null || schedule.getDroneUnitId() != null);
             if (opensReport) {
-                if (pendingAdminReviewLog.getCreatedReportId() == null) {
-                    // Biên bản của KTV thay thế ⇒ phiếu sự cố của kỳ đó giao cho chính người kiểm tra.
-                    Long assigneeId = pendingAdminReviewLog.getSubstitutionId() != null
-                                    && pendingAdminReviewLog.getTechnicianId() != null
-                            ? pendingAdminReviewLog.getTechnicianId()
-                            : schedule.getAssignedTechnicianId();
-                    Long techId = assigneeId != null ? assigneeId : actorUserId;
+                int nextRejectCount = currentRejects + 1;
+                shouldEscalate = nextRejectCount >= MAX_ADMIN_REJECTIONS;
+
+                Long defaultAssigneeId = pendingAdminReviewLog.getSubstitutionId() != null
+                                && pendingAdminReviewLog.getTechnicianId() != null
+                        ? pendingAdminReviewLog.getTechnicianId()
+                        : schedule.getAssignedTechnicianId();
+                Long requestedReassignId = req != null ? req.reassignTechnicianId() : null;
+                Long assigneeId = requestedReassignId != null ? requestedReassignId : defaultAssigneeId;
+                if (requestedReassignId != null && !Objects.equals(requestedReassignId, defaultAssigneeId)) {
+                    reassignedTechId = requestedReassignId;
+                }
+                Long reporterId = actorUserId != null ? actorUserId : assigneeId;
+
+                Long priorReportId = pendingAdminReviewLog.getAdminCreatedReportId() != null
+                        ? pendingAdminReviewLog.getAdminCreatedReportId()
+                        : pendingAdminReviewLog.getCreatedReportId();
+                CompleteScheduleRequest reportReq = buildAdminRejectionReportRequest(
+                        req, outcome, nextRejectCount, shouldEscalate, priorReportId);
+
+                if (shouldEscalate) {
+                    // Vòng 2 (chạm trần 2/2): Leo thang thành sự cố khẩn cấp độc lập, khoá thiết bị bảo trì chuyên sâu
+                    // và tách khỏi vòng lặp lịch định kỳ để tránh lặp vô hạn.
                     if (schedule.getLockerId() != null) {
-                        linkedReport = openInspectionReport(schedule, req, outcome, techId, assigneeId);
+                        linkedReport = openEscalatedLockerReport(
+                                schedule, reportReq, outcome, reporterId, assigneeId, priorReportId);
                     } else if (schedule.getDroneUnitId() != null) {
                         linkedReport = markDroneMaintenanceFailure(
-                                schedule.getDroneUnitId(), schedule.getId(), req, outcome, techId, assigneeId, schedule.getTitle());
+                                schedule.getDroneUnitId(),
+                                null,
+                                reportReq,
+                                outcome,
+                                reporterId,
+                                assigneeId,
+                                "[KHẨN CẤP - LEO THANG] " + schedule.getTitle());
                     }
+                    pendingAdminReviewLog.setAdminRejectionCount(nextRejectCount);
+                    pendingAdminReviewLog.setEscalated(true);
+                    if (linkedReport != null) {
+                        pendingAdminReviewLog.setEscalatedReportId(linkedReport.getId());
+                        if (!allAdminPhotos.isEmpty()) {
+                            attachmentService.attachFromInspectionUrls(linkedReport, allAdminPhotos, actorUserId);
+                        }
+                    }
+                    // Tách khỏi hàng chờ pendingReportId của chu kỳ kiểm tra định kỳ
+                    schedule.setPendingReportId(null);
+                    schedule.setLastResult("FAILED");
+                } else {
+                    // Vòng 1: Mở phiếu sự cố MỚI (không ghép đè vào phiếu KTV cũ đã đóng như RPT-87),
+                    // gắn pendingReportId và giữ nguyên hạn cho tới khi KTV khắc phục xong.
+                    if (schedule.getLockerId() != null) {
+                        linkedReport = openInspectionReport(schedule, reportReq, outcome, reporterId, assigneeId);
+                    } else if (schedule.getDroneUnitId() != null) {
+                        linkedReport = markDroneMaintenanceFailure(
+                                schedule.getDroneUnitId(),
+                                schedule.getId(),
+                                reportReq,
+                                outcome,
+                                reporterId,
+                                assigneeId,
+                                schedule.getTitle());
+                    }
+                    pendingAdminReviewLog.setAdminRejectionCount(nextRejectCount);
                     if (linkedReport != null) {
                         schedule.setPendingReportId(linkedReport.getId());
                         schedule.setLastResult("FAILED");
@@ -3357,33 +3449,59 @@ public class LockerService {
                         if (schedule.getNextDueAt() != null && schedule.getNextDueAt().isAfter(now)) {
                             schedule.setNextDueAt(now);
                         }
-                        pendingAdminReviewLog.setCreatedReportId(linkedReport.getId());
+                        pendingAdminReviewLog.setAdminCreatedReportId(linkedReport.getId());
                         if (!allAdminPhotos.isEmpty()) {
                             attachmentService.attachFromInspectionUrls(linkedReport, allAdminPhotos, actorUserId);
                         }
                     }
-                } else if (!allAdminPhotos.isEmpty()) {
-                    reportRepository.findById(pendingAdminReviewLog.getCreatedReportId())
-                            .ifPresent(r -> attachmentService.attachFromInspectionUrls(r, allAdminPhotos, actorUserId));
                 }
+
+                pendingAdminReviewLog.setAdminRejectionHistory(appendAdminRejectionHistory(
+                        pendingAdminReviewLog.getAdminRejectionHistory(),
+                        nextRejectCount,
+                        actorUserId,
+                        pendingAdminReviewLog.getAdminReviewerName(),
+                        now,
+                        extractAdminRejectionReason(req, outcome),
+                        outcome.failedItems(),
+                        linkedReport != null ? linkedReport.getId() : null,
+                        reassignedTechId,
+                        reassignedTechId != null ? resolveUserName(reassignedTechId) : null,
+                        shouldEscalate));
             }
+
             MaintenanceSchedule saved = scheduleRepository.save(schedule);
             inspectionLogRepository.save(pendingAdminReviewLog);
-            String reviewNote = linkedReport != null ? "Mở phiếu RPT-" + linkedReport.getId() : null;
+            Long reportedId = linkedReport != null
+                    ? linkedReport.getId()
+                    : (pendingAdminReviewLog.getAdminCreatedReportId() != null
+                            ? pendingAdminReviewLog.getAdminCreatedReportId()
+                            : pendingAdminReviewLog.getCreatedReportId());
+            String reviewNote = linkedReport != null
+                    ? (shouldEscalate
+                            ? "Leo thang sự cố khẩn cấp RPT-" + linkedReport.getId()
+                            : "Mở phiếu RPT-" + linkedReport.getId())
+                    : null;
             if (req != null && StringUtils.hasText(req.note())) {
                 reviewNote = reviewNote == null ? req.note().trim() : reviewNote + " · " + req.note().trim();
             }
-            audit(ActionLog.Entry.of("SCHEDULE_REVIEWED", "SCHEDULE", saved.getId(), saved.getTitle())
+            audit(ActionLog.Entry.of(
+                            shouldEscalate ? "SCHEDULE_ESCALATED" : "SCHEDULE_REVIEWED",
+                            "SCHEDULE",
+                            saved.getId(),
+                            saved.getTitle())
                     .locker(saved.getLockerId())
-                    .change(pendingAdminReviewLog.getStatus(), outcome.status())
+                    .change(pendingAdminReviewLog.getStatus(), shouldEscalate ? "ESCALATED" : outcome.status())
                     .note(reviewNote), actorUserId, "ADMIN");
             notifyTechnicianScheduleReviewed(
                     saved,
                     pendingAdminReviewLog,
                     pendingAdminReviewLog.getAdminReviewerName(),
                     outcome.failed(),
-                    pendingAdminReviewLog.getCreatedReportId(),
-                    req != null ? req.note() : null,
+                    reportedId,
+                    shouldEscalate
+                            ? "[LEO THANG KHẨN CẤP] " + (req != null && StringUtils.hasText(req.note()) ? req.note().trim() : "Đã vượt giới hạn 2 lần từ chối nghiệm thu")
+                            : (req != null ? req.note() : null),
                     actorUserId);
             return toSchedule(saved);
         }
@@ -3809,6 +3927,160 @@ public class LockerService {
         return report;
     }
 
+    private static final int MAX_ADMIN_REJECTIONS = 2;
+
+    private static boolean hasAdminRejectionReason(CompleteScheduleRequest req) {
+        if (req == null) return false;
+        if (StringUtils.hasText(req.note()) || StringUtils.hasText(req.faultReason())) {
+            return true;
+        }
+        if (req.items() != null) {
+            for (InspectionItemResult item : req.items()) {
+                if (item != null
+                        && "FAIL".equalsIgnoreCase(item.result())
+                        && StringUtils.hasText(item.note())) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private static String extractAdminRejectionReason(CompleteScheduleRequest req, InspectionOutcome outcome) {
+        List<String> parts = new ArrayList<>();
+        if (req != null && req.items() != null) {
+            for (InspectionItemResult item : req.items()) {
+                if (item != null
+                        && "FAIL".equalsIgnoreCase(item.result())
+                        && StringUtils.hasText(item.note())) {
+                    parts.add(item.label() + ": " + item.note().trim());
+                }
+            }
+        }
+        if (req != null && StringUtils.hasText(req.note())) {
+            parts.add(req.note().trim());
+        } else if (req != null && StringUtils.hasText(req.faultReason())) {
+            parts.add(req.faultReason().trim());
+        }
+        if (parts.isEmpty() && outcome != null && !outcome.failedItems().isEmpty()) {
+            return "Mục không đạt: " + String.join("; ", outcome.failedItems());
+        }
+        return String.join(" | ", parts);
+    }
+
+    private static CompleteScheduleRequest buildAdminRejectionReportRequest(
+            CompleteScheduleRequest req,
+            InspectionOutcome outcome,
+            int round,
+            boolean escalated,
+            Long priorReportId) {
+        String coreReason = extractAdminRejectionReason(req, outcome);
+        String prefix = escalated
+                ? "[KHẨN CẤP - LEO THANG sau " + round + " lần QTV từ chối nghiệm thu"
+                        + (priorReportId != null ? ", sau RPT-" + priorReportId : "") + "] "
+                : "[QTV nghiệm thu không đạt lần " + round
+                        + (priorReportId != null ? " — sau phiếu RPT-" + priorReportId : "") + "] ";
+        String combinedReason = prefix + (StringUtils.hasText(coreReason) ? coreReason : "Cần kiểm tra khắc phục lại.");
+        return new CompleteScheduleRequest(
+                req != null ? req.technicianId() : null,
+                req != null ? req.technicianName() : null,
+                "FAILED",
+                req != null ? req.note() : null,
+                req != null ? req.photoUrls() : null,
+                req != null ? req.checklistResults() : null,
+                true,
+                req != null ? req.faultBoxId() : null,
+                combinedReason,
+                req != null ? req.items() : null,
+                req != null ? req.reassignTechnicianId() : null);
+    }
+
+    /// Vòng 2 (chạm trần từ chối): mở phiếu sự cố độc lập khẩn cấp, khoá tủ vào MAINTENANCE (source = TICKET)
+    /// để tách khỏi vòng lặp kiểm tra định kỳ và yêu cầu xử lý dứt điểm trước khi mở lại tủ.
+    private LockerReport openEscalatedLockerReport(
+            MaintenanceSchedule schedule,
+            CompleteScheduleRequest req,
+            InspectionOutcome outcome,
+            Long reporterId,
+            Long assigneeId,
+            Long priorReportId) {
+        LockerUnit locker = lockerRepository.findById(schedule.getLockerId()).orElse(null);
+        String targetLabel = locker != null
+                ? (StringUtils.hasText(locker.getCode()) ? locker.getCode() : locker.getName())
+                : "Kiosk #" + schedule.getLockerId();
+        String baseTitle = buildFailureReportTitle(
+                outcome.failedItems(), targetLabel, "Leo thang bảo trì: " + schedule.getTitle());
+        String title = "[KHẨN CẤP - LEO THANG] " + baseTitle;
+        String description = req != null && StringUtils.hasText(req.faultReason())
+                ? req.faultReason().trim()
+                : "Leo thang sự cố sau 2 lần QTV từ chối nghiệm thu"
+                        + (priorReportId != null ? " (sau phiếu RPT-" + priorReportId + ")" : "");
+
+        LockerReport created = new LockerReport();
+        created.setLockerId(schedule.getLockerId());
+        created.setCategory(ReportCategory.LOCKER);
+        created.setUserId(reporterId == null ? 0L : reporterId);
+        created.setTitle(title);
+        created.setDescription(description);
+        created.setBlocksLocker(true);
+        // Không gắn scheduleId vào vòng chờ định kỳ để tránh khoá lịch vĩnh viễn
+        applyRouting(created, locker, assigneeId);
+        LockerReport saved = reportRepository.save(created);
+        if (locker != null && "ACTIVE".equalsIgnoreCase(locker.getStatus())) {
+            locker.setStatus("MAINTENANCE");
+            locker.setMaintenanceSource(MAINTENANCE_SOURCE_TICKET);
+            lockerRepository.save(locker);
+            publishLockerAvailabilityChanged(locker.getId());
+            publishLockerCatalogChanged(locker.getId());
+        }
+        notifyRouted(saved, locker);
+        return saved;
+    }
+
+    private static String appendAdminRejectionHistory(
+            String existingJson,
+            int round,
+            Long reviewerId,
+            String reviewerName,
+            LocalDateTime rejectedAt,
+            String reason,
+            List<String> failedItems,
+            Long reportId,
+            Long reassignedTechId,
+            String reassignedTechName,
+            boolean escalated) {
+        List<Map<String, Object>> history = new ArrayList<>();
+        if (StringUtils.hasText(existingJson)) {
+            try {
+                List<Map<String, Object>> parsed = JSON.readValue(
+                        existingJson,
+                        new com.fasterxml.jackson.core.type.TypeReference<List<Map<String, Object>>>() {});
+                if (parsed != null) {
+                    history.addAll(parsed);
+                }
+            } catch (Exception ignored) {
+                // Nếu dữ liệu cũ hỏng định dạng thì khởi tạo mảng mới sạch
+            }
+        }
+        Map<String, Object> entry = new java.util.LinkedHashMap<>();
+        entry.put("round", round);
+        entry.put("reviewerId", reviewerId);
+        entry.put("reviewerName", reviewerName);
+        entry.put("rejectedAt", rejectedAt != null ? rejectedAt.toString() : null);
+        entry.put("reason", reason);
+        entry.put("failedItems", failedItems != null ? failedItems : List.of());
+        entry.put("reportId", reportId);
+        entry.put("reassignedTechnicianId", reassignedTechId);
+        entry.put("reassignedTechnicianName", reassignedTechName);
+        entry.put("escalated", escalated);
+        history.add(entry);
+        try {
+            return JSON.writeValueAsString(history);
+        } catch (Exception ex) {
+            return existingJson;
+        }
+    }
+
     /// Nhắc lịch kiểm tra định kỳ hằng ngày (theo giờ VN):
     /// - KTV: nhắc 1 ngày trước hạn, trong ngày đến hạn, và mỗi ngày sau khi quá hạn (kèm số ngày quá hạn).
     /// - Admin: khi lịch quá hạn từ `scheduleOverdueAdminAlertDays` ngày trở lên mà KTV chưa làm, gửi cảnh báo
@@ -4039,6 +4311,16 @@ public class LockerService {
                 : reportRepository.findById(log.getCreatedReportId())
                         .map(LockerReport::getStatus)
                         .orElse(null);
+        String adminCreatedReportStatus = log.getAdminCreatedReportId() == null
+                ? null
+                : reportRepository.findById(log.getAdminCreatedReportId())
+                        .map(LockerReport::getStatus)
+                        .orElse(null);
+        String escalatedReportStatus = log.getEscalatedReportId() == null
+                ? null
+                : reportRepository.findById(log.getEscalatedReportId())
+                        .map(LockerReport::getStatus)
+                        .orElse(null);
         return new MaintenanceInspectionLogResponse(
                 log.getId(),
                 log.getScheduleId(),
@@ -4066,7 +4348,14 @@ public class LockerService {
                 log.getRemediationReason(),
                 log.getRemediatedAt(),
                 log.getSubstitutionId(),
-                log.getSubstitutionId() != null);
+                log.getSubstitutionId() != null,
+                log.getAdminRejectionCount() == null ? 0 : log.getAdminRejectionCount(),
+                log.getAdminCreatedReportId(),
+                adminCreatedReportStatus,
+                Boolean.TRUE.equals(log.getEscalated()),
+                log.getEscalatedReportId(),
+                escalatedReportStatus,
+                log.getAdminRejectionHistory());
     }
 
     private static List<String> splitPhotoUrls(String raw) {

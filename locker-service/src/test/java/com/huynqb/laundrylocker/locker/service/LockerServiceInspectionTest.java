@@ -1273,6 +1273,128 @@ class LockerServiceInspectionTest {
         assertNotNull(ktvLog.getAdminReviewedAt());
     }
 
+    @Test
+    void adminRejectionOpensNewTicketOnRound1AndEscalatesOnRound2() {
+        LockerUnit locker = lockerRepository.findById(LOCKER_ID).orElseThrow();
+        locker.setStatus("ACTIVE");
+        locker.setAssignedTechnicianId(TECH);
+
+        // KTV đã kiểm tra không đạt → mở RPT-200 và đã xử lý xong RPT-200
+        MaintenanceInspectionLog ktvLog = new MaintenanceInspectionLog();
+        ktvLog.setId(900L);
+        ktvLog.setScheduleId(SCHEDULE_ID);
+        ktvLog.setLockerId(LOCKER_ID);
+        ktvLog.setTechnicianId(TECH);
+        ktvLog.setTechnicianName("User " + TECH);
+        ktvLog.setStatus("PASSED");
+        ktvLog.setCreatedReportId(200L);
+        ktvLog.setRemediationReason("Đã xử lý xong phiếu sự cố RPT-200: Đã dán decal");
+        ktvLog.setRemediatedAt(LocalDateTime.now().minusMinutes(5));
+        ktvLog.setCreatedAt(LocalDateTime.now().minusMinutes(10));
+
+        LockerReport closedKtvReport = new LockerReport();
+        closedKtvReport.setId(200L);
+        closedKtvReport.setLockerId(LOCKER_ID);
+        closedKtvReport.setStatus("RESOLVED");
+        closedKtvReport.setScheduleId(SCHEDULE_ID);
+
+        schedule.setPendingReportId(null);
+        schedule.setLastResult("PASSED");
+        schedule.setNextDueAt(LocalDateTime.now().plusDays(30));
+
+        when(inspectionLogRepository.findFirstByScheduleIdOrderByCreatedAtDesc(SCHEDULE_ID))
+                .thenReturn(Optional.of(ktvLog));
+        when(reportRepository.findById(200L)).thenReturn(Optional.of(closedKtvReport));
+        when(userClient.getUser(1L)).thenReturn(ApiResponse.ok(user(1L, "ADMIN")));
+        when(userClient.getUser(88L)).thenReturn(ApiResponse.ok(user(88L, "LOCKER_TECHNICIAN")));
+
+        // 1. Admin đánh giá KHÔNG ĐẠT mà không nhập lý do ⇒ bị chặn
+        CompleteScheduleRequest noReasonFail = new CompleteScheduleRequest(
+                null, null, null, null, null, null, null, null, null,
+                List.of(
+                        new InspectionItemResult("Khoá điện", "PASS", null),
+                        new InspectionItemResult("Cảm biến cửa", "FAIL", null),
+                        new InspectionItemResult("Màn hình", "PASS", null)),
+                null);
+        BusinessException reasonErr = assertThrows(
+                BusinessException.class,
+                () -> service.completeSchedule(SCHEDULE_ID, noReasonFail, 1L, true));
+        assertEquals("ADMIN_REJECT_REASON_REQUIRED", reasonErr.getCode());
+
+        // 2. Admin từ chối VÒNG 1 kèm lý do & đổi sang KTV #88 ⇒ mở phiếu MỚI RPT-201 (không ghi đè RPT-200)
+        java.util.concurrent.atomic.AtomicLong reportSeq = new java.util.concurrent.atomic.AtomicLong(201L);
+        java.util.Map<Long, LockerReport> reportStore = new java.util.HashMap<>();
+        reportStore.put(200L, closedKtvReport);
+        when(reportRepository.save(any(LockerReport.class))).thenAnswer(inv -> {
+            LockerReport r = inv.getArgument(0);
+            if (r.getId() == null) {
+                r.setId(reportSeq.getAndIncrement());
+            }
+            reportStore.put(r.getId(), r);
+            return r;
+        });
+        when(reportRepository.findById(anyLong())).thenAnswer(inv -> Optional.ofNullable(reportStore.get(inv.getArgument(0))));
+
+        CompleteScheduleRequest round1Fail = new CompleteScheduleRequest(
+                null, null, null, "Decal dán vẫn bị bong góc", null, null, null, null, null,
+                List.of(
+                        new InspectionItemResult("Khoá điện", "PASS", null),
+                        new InspectionItemResult("Cảm biến cửa", "FAIL", "Vẫn còn bong tróc"),
+                        new InspectionItemResult("Màn hình", "PASS", null)),
+                88L);
+        service.completeSchedule(SCHEDULE_ID, round1Fail, 1L, true);
+
+        assertEquals(1, ktvLog.getAdminRejectionCount());
+        assertEquals(200L, ktvLog.getCreatedReportId(), "Giữ nguyên phiếu KTV cũ RPT-200");
+        assertEquals(201L, ktvLog.getAdminCreatedReportId(), "Mở phiếu mới RPT-201 cho vòng 1 QTV từ chối");
+        assertFalse(Boolean.TRUE.equals(ktvLog.getEscalated()));
+        assertEquals(201L, schedule.getPendingReportId());
+        assertEquals("FAILED", schedule.getLastResult());
+        assertEquals(88L, reportStore.get(201L).getAssignedToUserId());
+        assertNotNull(ktvLog.getAdminRejectionHistory());
+        assertTrue(ktvLog.getAdminRejectionHistory().contains("\"round\":1"));
+
+        // 3. KTV #88 xử lý xong RPT-201 ⇒ adminReviewedAt mở lại (null) để Admin nghiệm thu vòng 2
+        when(inspectionLogRepository.findByCreatedReportId(201L)).thenReturn(List.of());
+        when(inspectionLogRepository.findByAdminCreatedReportId(201L)).thenReturn(List.of(ktvLog));
+        when(scheduleRepository.findByPendingReportId(201L)).thenReturn(List.of(schedule));
+        when(repairLogRepository.save(any(RepairLog.class))).thenAnswer(inv -> {
+            RepairLog rl = inv.getArgument(0);
+            rl.setId(501L);
+            return rl;
+        });
+        service.resolveReportAndClearFault(
+                201L,
+                88L,
+                new com.huynqb.laundrylocker.locker.dto.ResolveReportRequest("Đã dán lại toàn bộ bề mặt", null),
+                false);
+
+        assertNull(ktvLog.getAdminReviewedAt(), "Mở lại hàng chờ nghiệm thu vòng 2 cho QTV");
+        assertEquals(1, ktvLog.getAdminRejectionCount(), "Giữ nguyên bộ đếm vòng từ chối = 1");
+        assertNull(schedule.getPendingReportId());
+
+        // 4. Admin từ chối VÒNG 2 (chạm trần 2/2) ⇒ Leo thang sự cố khẩn cấp RPT-202, khoá tủ MAINTENANCE, tách khỏi pendingReportId
+        CompleteScheduleRequest round2Fail = new CompleteScheduleRequest(
+                null, null, null, "Cửa tủ hư nặng, cần thay mới hoàn toàn", null, null, null, null, null,
+                List.of(
+                        new InspectionItemResult("Khoá điện", "PASS", null),
+                        new InspectionItemResult("Cảm biến cửa", "FAIL", "Hư nặng không khắc phục tại chỗ được"),
+                        new InspectionItemResult("Màn hình", "PASS", null)),
+                88L);
+        service.completeSchedule(SCHEDULE_ID, round2Fail, 1L, true);
+
+        assertEquals(2, ktvLog.getAdminRejectionCount());
+        assertTrue(Boolean.TRUE.equals(ktvLog.getEscalated()));
+        assertEquals(202L, ktvLog.getEscalatedReportId());
+        assertNotNull(ktvLog.getAdminReviewedAt(), "Đóng vòng lặp nghiệm thu định kỳ sau khi leo thang");
+        assertNull(schedule.getPendingReportId(), "Tách phiếu leo thang khỏi pendingReportId của lịch định kỳ");
+        assertTrue(Boolean.TRUE.equals(reportStore.get(202L).getBlocksLocker()));
+        assertTrue(reportStore.get(202L).getTitle().contains("LEO THANG"));
+        assertEquals("MAINTENANCE", locker.getStatus());
+        assertTrue(ktvLog.getAdminRejectionHistory().contains("\"round\":2"));
+        assertTrue(ktvLog.getAdminRejectionHistory().contains("\"escalated\":true"));
+    }
+
     private MaintenanceInspectionLog savedLog() {
         ArgumentCaptor<MaintenanceInspectionLog> log = ArgumentCaptor.forClass(MaintenanceInspectionLog.class);
         verify(inspectionLogRepository, atLeastOnce()).save(log.capture());

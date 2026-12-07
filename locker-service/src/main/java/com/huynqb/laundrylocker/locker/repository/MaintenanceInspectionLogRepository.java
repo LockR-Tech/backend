@@ -22,5 +22,9 @@ public interface MaintenanceInspectionLogRepository extends JpaRepository<Mainte
 
     List<MaintenanceInspectionLog> findByCreatedReportId(Long createdReportId);
 
+    List<MaintenanceInspectionLog> findByAdminCreatedReportId(Long adminCreatedReportId);
+
+    List<MaintenanceInspectionLog> findByEscalatedReportId(Long escalatedReportId);
+
     List<MaintenanceInspectionLog> findAllByOrderByCreatedAtDesc();
 }

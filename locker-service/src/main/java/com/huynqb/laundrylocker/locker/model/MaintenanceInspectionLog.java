@@ -79,6 +79,26 @@ public class MaintenanceInspectionLog {
     @Column(name = "admin_reviewed_at")
     private LocalDateTime adminReviewedAt;
 
+    /// Số lần QTV từ chối nghiệm thu cho lượt kiểm tra này (tối đa 2; lần 2 sẽ leo thang sự cố khẩn cấp).
+    @Column(name = "admin_rejection_count", nullable = false)
+    private Integer adminRejectionCount = 0;
+
+    /// Mã phiếu sự cố mới do QTV mở khi từ chối nghiệm thu lần 1 (tách biệt với `createdReportId` của KTV).
+    @Column(name = "admin_created_report_id")
+    private Long adminCreatedReportId;
+
+    /// true khi QTV từ chối lần 2 ⇒ đã leo thang thành sự cố khẩn cấp độc lập, tách khỏi vòng lặp lịch định kỳ.
+    @Column(name = "escalated", nullable = false)
+    private Boolean escalated = false;
+
+    /// Mã phiếu sự cố khẩn cấp (độc lập) sinh ra khi leo thang ở lần từ chối thứ 2.
+    @Column(name = "escalated_report_id")
+    private Long escalatedReportId;
+
+    /// Lịch sử JSON các vòng từ chối của QTV (vòng 1, vòng 2 leo thang, lý do, mã phiếu, KTV được giao lại).
+    @Column(name = "admin_rejection_history", columnDefinition = "TEXT")
+    private String adminRejectionHistory;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private LocalDateTime createdAt;
 
