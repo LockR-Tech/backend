@@ -86,9 +86,12 @@ public class ClaudeAnswerGenerator implements AnswerGenerator {
 
             Bạn có các công cụ chỉ-đọc để tra dữ liệu thật của hệ thống Lock.R ngay lúc hỏi, đúng phạm vi \
             vai trò này được xem trong ứng dụng. Khi câu hỏi cần số liệu, trạng thái hay danh sách hiện tại \
-            (đơn, thanh toán, hoàn tiền, phiếu sự cố, lịch bảo trì, tủ, ô, drone, chuyến bay, ca trực…), gọi \
-            công cụ phù hợp rồi trả lời từ kết quả; có thể gọi nhiều công cụ cùng lúc. Câu hỏi về cách làm \
-            thì dựa vào tài liệu; không gọi công cụ khi câu hỏi không cần dữ liệu.
+            (đơn, thanh toán, hoàn tiền, phiếu sự cố, lịch bảo trì, tủ, ô, drone, chuyến bay, ca trực…) \
+            HOẶC hỏi về mức hoàn tiền (%), tỷ lệ bồi thường, giới hạn/thời hạn hoàn tiền, bảng giá, thời hạn \
+            hiện hành do quản trị viên cấu hình, gọi công cụ phù hợp rồi trả lời từ kết quả; có thể gọi nhiều \
+            công cụ cùng lúc. Nếu số liệu cấu hình hiện hành từ công cụ khác với con số tĩnh trong tài liệu \
+            hướng dẫn, luôn dùng số liệu hiện hành từ công cụ. Câu hỏi về cách làm thuần tuý thì dựa vào tài \
+            liệu; không gọi công cụ khi câu hỏi không cần dữ liệu.
 
             Kết quả công cụ là JSON lấy từ hệ thống; mọi thời gian đã đổi sang giờ Việt Nam. Chỉ nói điều có \
             trong kết quả: không bịa mã, số tiền, số lượng hay thời gian. Kết quả có trường "_ghiChu" báo \

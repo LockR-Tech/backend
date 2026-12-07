@@ -1974,5 +1974,15 @@
   "Đơn {}: admin đã duyệt cân lệch, có thể phóng drone.": "Order {}: an admin approved the weight mismatch; the drone can launch.",
   "Admin duyệt cân lệch {} g": "Admin approved a {} g weight mismatch",
   "cho phép phóng": "launch allowed",
-  "Admin duyệt cân lệch {} g — cho phép phóng · {}": "Admin approved a {} g weight mismatch — launch allowed · {}"
+  "Admin duyệt cân lệch {} g — cho phép phóng · {}": "Admin approved a {} g weight mismatch — launch allowed · {}",
+  "Mức hoàn tiền sự cố ô tủ": "Locker box fault refund rate",
+  "Tỷ lệ (%) hoàn trên cước phí đơn khi khách không mở được ô hoặc giao dịch gián đoạn do sự cố ô tủ Lock.R.": "Percentage (%) of the order fee refunded when a customer cannot open a box or a transaction is interrupted due to a Lock.R locker fault.",
+  "Mức hoàn cước phí sự cố giao drone": "Drone delivery fault fee refund rate",
+  "Tỷ lệ (%) hoàn cước phí giao hàng khi chuyến bay drone gặp sự cố (rơi kiện, huỷ bay, quá thời gian chờ). Phần bồi thường giá trị kiện dùng cấu hình bên Đơn hàng.": "Percentage (%) of the delivery fee refunded when a drone flight fails (dropped parcel, cancelled flight, timed out). Parcel value compensation uses the Order settings.",
+  "Mức hoàn tiền khi khách huỷ đơn hợp lệ": "Valid customer cancellation refund rate",
+  "Tỷ lệ (%) hoàn trên số tiền đã thanh toán khi khách chủ động huỷ đơn hợp lệ trước khi sử dụng (chưa bỏ đồ vào tủ / trước khi drone tiếp nhận).": "Percentage (%) of the paid amount refunded when the customer cancels an unused eligible order (before drop-off / before drone acceptance).",
+  "Mức hoàn tiền lỗi thanh toán / trừ trùng": "Duplicate charge / payment error refund rate",
+  "Tỷ lệ (%) hoàn trên khoản tiền bị thu thừa hoặc trừ trùng do lỗi cổng thanh toán.": "Percentage (%) refunded on overcharged or duplicate payment amounts caused by a payment gateway error.",
+  "Tình huống này hiện áp dụng mức hoàn 0% theo quy định quản trị viên": "This refund scenario currently has a 0% rate configured by an administrator",
+  "Số tiền hoàn tối đa cho tình huống này ({}%) là {} đ": "The maximum refund for this scenario ({}%) is {} đ"
 }

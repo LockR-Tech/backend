@@ -392,6 +392,34 @@ class PaymentServiceMoneyRulesTest {
         assertEquals("PENDING", pending.getStatus());
     }
 
+    @Test
+    void refundOrderAndCustomerRequestApplyConfiguredScenarioRates() {
+        payments.add(completed(100_000));
+        when(refundRepository.findByOrderId(55L)).thenReturn(List.of());
+        when(refundRepository.findByPaymentIdIn(any())).thenReturn(List.of());
+        when(refundRepository.save(any(RefundRecord.class))).thenAnswer(invocation -> invocation.getArgument(0));
+        PaymentService rateService = new PaymentService(
+                repository, refundRepository, userBankAccountRepository, rabbitTemplate,
+                orderClient, notificationClient, new SepayService(),
+                TestPaymentRules.of(Map.of(
+                        PaymentSettingsCatalog.REFUND_RATE_USER_CANCEL, 80,
+                        PaymentSettingsCatalog.REFUND_RATE_LOCKER_FAULT, 90)));
+
+        var autoCancel = rateService.refundOrder(55L, "Đơn ORD-55 do khách hàng chủ động huỷ đơn", 44L);
+        assertEquals(0, BigDecimal.valueOf(80_000).compareTo(autoCancel.refundedAmount()));
+
+        BusinessException tooHigh = assertThrows(BusinessException.class,
+                () -> rateService.requestRefund(44L, new CreateRefundRequest(
+                        55L, BigDecimal.valueOf(95_000), "Tủ lỗi không mở được",
+                        "VCB", "VCB", "0123456789", "NGUYEN VAN A", null, false)));
+        assertEquals("REFUND_AMOUNT_EXCEEDS_PAID", tooHigh.getCode());
+
+        var validRequest = rateService.requestRefund(44L, new CreateRefundRequest(
+                55L, null, "Tủ lỗi không mở được",
+                "VCB", "VCB", "0123456789", "NGUYEN VAN A", null, false));
+        assertEquals(0, BigDecimal.valueOf(90_000).compareTo(validRequest.amount()));
+    }
+
     private PaymentService withSimulation(String allowedUserIds) {
         return new PaymentService(
                 repository, refundRepository, userBankAccountRepository, rabbitTemplate,

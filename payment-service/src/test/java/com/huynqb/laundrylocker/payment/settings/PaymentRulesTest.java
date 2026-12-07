@@ -86,4 +86,22 @@ class PaymentRulesTest {
         assertFalse(PaymentRules.isRetiredMethod("SEPAY_TOPUP"));
         assertFalse(PaymentRules.isRetiredMethod(null));
     }
+
+    @Test
+    void resolvesConfiguredScenarioRefundRatesByReason() {
+        BusinessSettings settings = TestPaymentRules.settings(Map.of(
+                PaymentSettingsCatalog.REFUND_RATE_LOCKER_FAULT, 95,
+                PaymentSettingsCatalog.REFUND_RATE_DRONE_FAULT, 90,
+                PaymentSettingsCatalog.REFUND_RATE_USER_CANCEL, 80,
+                PaymentSettingsCatalog.REFUND_RATE_DOUBLE_PAY, 100));
+        PaymentRules rules = new PaymentRules(settings);
+
+        assertEquals(95, rules.resolveRefundRateForReason("Tủ lỗi không mở được"));
+        assertEquals(90, rules.resolveRefundRateForReason("Đơn drone ORD-1 giao không hoàn tất: Thời tiết xấu"));
+        assertEquals(80, rules.resolveRefundRateForReason("Đơn ORD-2 do khách hàng chủ động huỷ đơn"));
+        assertEquals(100, rules.resolveRefundRateForReason("Thanh toán trùng đơn"));
+        assertEquals(100, rules.resolveRefundRateForReason("Lý do khác"));
+        assertEquals(95L, settings.publicValues().get(PaymentSettingsCatalog.REFUND_RATE_LOCKER_FAULT));
+        assertEquals(80L, settings.publicValues().get(PaymentSettingsCatalog.REFUND_RATE_USER_CANCEL));
+    }
 }
