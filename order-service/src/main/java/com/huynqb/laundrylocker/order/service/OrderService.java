@@ -3063,7 +3063,8 @@ public class OrderService {
     }
 
     private OrderRatingResponse toRating(OrderRating rating) {
-        return new OrderRatingResponse(rating.getId(), rating.getOrderId(), rating.getUserId(), rating.getRating(), rating.getComment(), rating.getCreatedAt());
+        return new OrderRatingResponse(rating.getId(), rating.getOrderId(), rating.getUserId(), rating.getRating(), rating.getComment(), rating.getCreatedAt(),
+                rating.getAdminReply(), rating.getRepliedAt());
     }
 
     private OrderComplaintResponse toComplaint(OrderComplaint complaint) {
