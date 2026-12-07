@@ -30,6 +30,10 @@ public class PaymentSettingsCatalog implements SettingsCatalog {
     public static final String REFUND_MAX_DAYS = "app.payment.refund-max-days";
     public static final String REFUND_ALLOWED_REASONS = "app.payment.refund-allowed-reasons";
     public static final String REFUND_REQUIRE_TRANSFER_REF = "app.payment.refund-require-transfer-ref";
+    public static final String REFUND_RATE_LOCKER_FAULT = "app.payment.refund-rate-locker-fault";
+    public static final String REFUND_RATE_DRONE_FAULT = "app.payment.refund-rate-drone-fault";
+    public static final String REFUND_RATE_USER_CANCEL = "app.payment.refund-rate-user-cancel";
+    public static final String REFUND_RATE_DOUBLE_PAY = "app.payment.refund-rate-double-pay";
 
     // Giả lập thanh toán để test (không có tiền thật)
     public static final String SIMULATION_ENABLED = "app.payment.simulation-enabled";
@@ -65,6 +69,18 @@ public class PaymentSettingsCatalog implements SettingsCatalog {
                 bool(REFUND_REQUIRE_TRANSFER_REF, REFUND, "Bắt buộc nhập mã GD ngân hàng khi duyệt",
                         "Bật: Quản trị viên bắt buộc phải điền mã giao dịch / UNC ngân hàng trước khi xác nhận đã chuyển tiền.",
                         false),
+                integer(REFUND_RATE_LOCKER_FAULT, REFUND, "Mức hoàn tiền sự cố ô tủ",
+                        "Tỷ lệ (%) hoàn trên cước phí đơn khi khách không mở được ô hoặc giao dịch gián đoạn do sự cố ô tủ Lock.R.",
+                        100, 0, 100, "%").asPublic(),
+                integer(REFUND_RATE_DRONE_FAULT, REFUND, "Mức hoàn cước phí sự cố giao drone",
+                        "Tỷ lệ (%) hoàn cước phí giao hàng khi chuyến bay drone gặp sự cố (rơi kiện, huỷ bay, quá thời gian chờ). Phần bồi thường giá trị kiện dùng cấu hình bên Đơn hàng.",
+                        100, 0, 100, "%").asPublic(),
+                integer(REFUND_RATE_USER_CANCEL, REFUND, "Mức hoàn tiền khi khách huỷ đơn hợp lệ",
+                        "Tỷ lệ (%) hoàn trên số tiền đã thanh toán khi khách chủ động huỷ đơn hợp lệ trước khi sử dụng (chưa bỏ đồ vào tủ / trước khi drone tiếp nhận).",
+                        100, 0, 100, "%").asPublic(),
+                integer(REFUND_RATE_DOUBLE_PAY, REFUND, "Mức hoàn tiền lỗi thanh toán / trừ trùng",
+                        "Tỷ lệ (%) hoàn trên khoản tiền bị thu thừa hoặc trừ trùng do lỗi cổng thanh toán.",
+                        100, 0, 100, "%").asPublic(),
 
                 bool(SIMULATION_ENABLED, SIMULATION, "Hiện nút giả lập thanh toán",
                         "Bật: màn thanh toán VietQR trên app và kiosk có nút \"Giả lập thanh toán\" — bấm là coi như "

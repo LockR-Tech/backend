@@ -614,14 +614,23 @@ public class PaymentService {
                     "Đã quá thời hạn " + rules.refundMaxDays() + " ngày kể từ khi thanh toán đơn hàng để yêu cầu hoàn tiền");
         }
 
-        // Hoàn tối đa phần tiền đơn đã thu mà chưa hoàn / chưa chờ hoàn; không gửi số tiền ⇒ hoàn hết phần đó.
+        // Hoàn tối đa phần tiền đơn đã thu nhân tỷ lệ hoàn theo tình huống (mặc định 100%);
+        // không gửi số tiền ⇒ hoàn hết phần tối đa hợp lệ đó.
         BigDecimal refundable = refundableAmount(request.orderId());
+        int ratePercent = rules.resolveRefundRateForReason(request.reason());
+        if (ratePercent <= 0) {
+            throw new BusinessException("REFUND_NOT_ALLOWED_BY_POLICY",
+                    "Tình huống này hiện áp dụng mức hoàn 0% theo quy định quản trị viên");
+        }
+        BigDecimal policyMax = applyRefundRate(refundable, ratePercent);
         BigDecimal refundAmount = (request.amount() != null && request.amount().compareTo(BigDecimal.ZERO) > 0)
                 ? request.amount()
-                : refundable;
-        if (refundAmount.compareTo(refundable) > 0) {
-            throw new BusinessException("REFUND_AMOUNT_EXCEEDS_PAID",
-                    "Số tiền hoàn tối đa của đơn này là " + refundable.toBigInteger() + " đ");
+                : policyMax;
+        if (refundAmount.compareTo(policyMax) > 0) {
+            String message = ratePercent < 100
+                    ? "Số tiền hoàn tối đa cho tình huống này (" + ratePercent + "%) là " + policyMax.toBigInteger() + " đ"
+                    : "Số tiền hoàn tối đa của đơn này là " + refundable.toBigInteger() + " đ";
+            throw new BusinessException("REFUND_AMOUNT_EXCEEDS_PAID", message);
         }
         // Kiểm tra hạn mức hoàn tiền tối thiểu theo cấu hình admin
         if (refundAmount.compareTo(rules.refundMinAmount()) < 0) {
@@ -802,6 +811,10 @@ public class PaymentService {
     @Transactional
     public com.huynqb.laundrylocker.payment.dto.internal.OrderRefundResult refundOrder(
             Long orderId, String reason, Long processedByUserId) {
+        int ratePercent = rules.resolveRefundRateForReason(reason);
+        if (ratePercent <= 0) {
+            return new com.huynqb.laundrylocker.payment.dto.internal.OrderRefundResult(orderId, BigDecimal.ZERO, 0);
+        }
         BigDecimal total = BigDecimal.ZERO;
         int count = 0;
         for (PaymentRecord payment : repository.findByOrderId(orderId)) {
@@ -817,13 +830,19 @@ public class PaymentService {
             if (alreadyRefunded) {
                 continue;
             }
+            BigDecimal refundAmount = applyRefundRate(payment.getAmount(), ratePercent);
+            if (refundAmount.signum() <= 0) {
+                continue;
+            }
             String transactionId = "RF-" + payment.getReferenceId();
             RefundRecord refund = new RefundRecord();
             refund.setPaymentId(payment.getId());
             refund.setOrderId(payment.getOrderId());
             refund.setUserId(payment.getUserId());
-            refund.setAmount(payment.getAmount());
-            refund.setReason(reason);
+            refund.setAmount(refundAmount);
+            refund.setReason(ratePercent < 100 && StringUtils.hasText(reason)
+                    ? reason + " (mức hoàn " + ratePercent + "%)"
+                    : reason);
             refund.setProcessedByUserId(processedByUserId);
             refund.setStatus("PENDING");
             refund.setTransactionId(transactionId);
@@ -839,10 +858,21 @@ public class PaymentService {
             }
 
             refundRepository.save(refund);
-            total = total.add(payment.getAmount());
+            total = total.add(refundAmount);
             count++;
         }
         return new com.huynqb.laundrylocker.payment.dto.internal.OrderRefundResult(orderId, total, count);
+    }
+
+    private static BigDecimal applyRefundRate(BigDecimal amount, int ratePercent) {
+        if (amount == null || amount.signum() <= 0 || ratePercent <= 0) {
+            return BigDecimal.ZERO;
+        }
+        if (ratePercent >= 100) {
+            return amount;
+        }
+        return amount.multiply(BigDecimal.valueOf(ratePercent))
+                .divide(BigDecimal.valueOf(100), 0, java.math.RoundingMode.HALF_UP);
     }
 
     /// Phiếu chi bồi thường sự cố rơi kiện (order-service gọi khi khách đồng ý phương án có bồi thường).

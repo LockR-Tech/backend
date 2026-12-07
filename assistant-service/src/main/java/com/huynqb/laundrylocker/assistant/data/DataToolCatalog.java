@@ -135,6 +135,26 @@ final class DataToolCatalog {
             tool("my_profile", CUSTOMER, "Hồ sơ của bạn",
                     "Hồ sơ tài khoản của người hỏi: tên, ngôn ngữ, ngày tạo, vai trò (SĐT/email đã che).",
                     USER, "/api/user/profile", Map.of()),
+            tool("payment_refund_rules", CUSTOMER, "Chính sách hoàn tiền hiện hành",
+                    "Các quy tắc thanh toán và hoàn tiền đang áp dụng do quản trị viên cấu hình: bật/tắt hoàn tiền "
+                            + "(app.payment.refund-enabled), số tiền hoàn tối thiểu VND (app.payment.refund-min-amount), "
+                            + "thời hạn tối đa yêu cầu hoàn tiền theo ngày (app.payment.refund-max-days), danh sách lý do "
+                            + "gợi ý (app.payment.refund-allowed-reasons), và mức hoàn (%) theo từng tình huống: sự cố ô "
+                            + "tủ Lock.R (app.payment.refund-rate-locker-fault), sự cố giao drone "
+                            + "(app.payment.refund-rate-drone-fault), khách huỷ đơn hợp lệ trước khi sử dụng "
+                            + "(app.payment.refund-rate-user-cancel), lỗi thanh toán / trừ tiền trùng "
+                            + "(app.payment.refund-rate-double-pay).",
+                    PAYMENT, "/api/settings/payment/public", Map.of()),
+            tool("order_policy_rules", CUSTOMER, "Chính sách giá, thời hạn và bồi thường hiện hành",
+                    "Các quy tắc đơn hàng, giá dịch vụ, thời hạn và chính sách sự cố rơi kiện đang áp dụng do quản "
+                            + "trị viên cấu hình: bật chính sách sự cố (app.order.incident-policy-enabled), tỷ lệ bồi "
+                            + "thường đề xuất % giá trị khai báo (app.order.incident-compensation-rate), trần bồi "
+                            + "thường VND với 0 = không đặt trần (app.order.incident-compensation-cap), hoàn phí giao "
+                            + "hàng khi bồi thường (app.order.incident-refund-shipping-fee), cho phép giao lại miễn phí "
+                            + "(app.order.incident-free-redelivery), SLA thu hồi kiện theo giờ "
+                            + "(app.order.incident-recovery-sla-hours), cùng các mức giá/phí/thời hạn gửi hàng, thuê "
+                            + "ô và giao drone.",
+                    ORDER, "/api/settings/order/public", Map.of()),
 
             // ── Kỹ thuật viên tủ ──────────────────────────────────────────────────────────────────
             tool("ktv_reports", LOCKER_TECHNICIAN, "Phiếu sự cố tủ",

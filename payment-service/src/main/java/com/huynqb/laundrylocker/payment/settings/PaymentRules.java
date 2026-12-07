@@ -91,6 +91,60 @@ public class PaymentRules {
         return settings.getBoolean(REFUND_REQUIRE_TRANSFER_REF);
     }
 
+    public int refundRateLockerFault() {
+        return clampPercent(settings.getInt(REFUND_RATE_LOCKER_FAULT));
+    }
+
+    public int refundRateDroneFault() {
+        return clampPercent(settings.getInt(REFUND_RATE_DRONE_FAULT));
+    }
+
+    public int refundRateUserCancel() {
+        return clampPercent(settings.getInt(REFUND_RATE_USER_CANCEL));
+    }
+
+    public int refundRateDoublePay() {
+        return clampPercent(settings.getInt(REFUND_RATE_DOUBLE_PAY));
+    }
+
+    /// Xác định tỷ lệ hoàn (%) theo tình huống từ lý do yêu cầu/huỷ đơn. Lý do không khớp tình huống
+    /// chuyên biệt nào mặc định 100% (chặn theo số tiền đã thu).
+    public int resolveRefundRateForReason(String reason) {
+        if (reason == null || reason.isBlank()) {
+            return 100;
+        }
+        String lower = reason.trim().toLowerCase(Locale.ROOT);
+        if (lower.contains("trùng") || lower.contains("2 lần") || lower.contains("double")) {
+            return refundRateDoublePay();
+        }
+        if (lower.contains("drone") || lower.contains("rơi kiện") || lower.contains("giao không hoàn tất")) {
+            return refundRateDroneFault();
+        }
+        if (lower.contains("tủ lỗi")
+                || lower.contains("ô tủ")
+                || lower.contains("kẹt cửa")
+                || lower.contains("hỏng chốt")
+                || lower.contains("kiosk")
+                || lower.contains("locker")) {
+            return refundRateLockerFault();
+        }
+        if (lower.contains("khách hàng chủ động huỷ")
+                || lower.contains("khách huỷ")
+                || lower.contains("khách hủy")
+                || lower.contains("huỷ sau khi đã thanh toán")
+                || lower.contains("hủy sau khi đã thanh toán")
+                || lower.contains("bị huỷ")
+                || lower.contains("bị hủy")
+                || lower.contains("cancel")) {
+            return refundRateUserCancel();
+        }
+        return 100;
+    }
+
+    private static int clampPercent(int value) {
+        return Math.max(0, Math.min(100, value));
+    }
+
     /// Admin bật nút giả lập thanh toán và `userId` nằm trong danh sách được phép (trống = mọi người).
     public boolean simulationEnabled() {
         return settings.getBoolean(SIMULATION_ENABLED);

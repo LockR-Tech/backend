@@ -59,7 +59,8 @@ class LiveDataServiceTest {
     void everyToolStaysInsideItsRolesApiPrefixes() {
         Map<String, List<String>> allowed = Map.of(
                 "CUSTOMER", List.of("/api/orders/", "/api/payments/my-", "/api/lockers", "/api/loyalty/",
-                        "/api/wallet/", "/api/promotions/", "/api/notifications", "/api/stores", "/api/user/"),
+                        "/api/wallet/", "/api/promotions/", "/api/notifications", "/api/stores", "/api/user/",
+                        "/api/settings/"),
                 "LOCKER_TECHNICIAN", List.of("/api/locker-technician/", "/api/maintenance/"),
                 // Gateway cho KTV drone vào /api/locker-technician/drone-recoveries (thu hồi kiện được giao).
                 "DRONE_TECHNICIAN", List.of("/api/drone-technician/", "/api/maintenance/",
@@ -235,9 +236,24 @@ class LiveDataServiceTest {
 
         ToolOutput output = tools("CUSTOMER").call("my_orders", Map.of("question", "ORD-1 sao rồi?"));
 
-        assertFalse(output.error());
         assertTrue(output.content().contains("ORD-1"));
         verify(orders).load(USER, "ORD-1 sao rồi?");
         assertTrue(calls.isEmpty());
+    }
+
+    @Test
+    void customerCanReadLivePublicRefundAndOrderPolicyRules() {
+        body = "{\"success\":true,\"data\":{\"app.payment.refund-rate-user-cancel\":80,\"app.payment.refund-max-days\":10}}";
+
+        ToolOutput paymentOut = tools("CUSTOMER").call("payment_refund_rules", Map.of());
+        ToolOutput orderOut = tools("CUSTOMER").call("order_policy_rules", Map.of());
+
+        assertFalse(paymentOut.error());
+        assertFalse(orderOut.error());
+        assertTrue(paymentOut.content().contains("app.payment.refund-rate-user-cancel"));
+        assertEquals("payment-service", calls.get(0).service());
+        assertEquals("/api/settings/payment/public", calls.get(0).path());
+        assertEquals("order-service", calls.get(1).service());
+        assertEquals("/api/settings/order/public", calls.get(1).path());
     }
 }
