@@ -863,7 +863,12 @@ public class LockerController {
     public ApiResponse<DroneUnitResponse> internalDroneStatusTransition(
             @PathVariable Long id, @Valid @RequestBody DroneStatusTransitionRequest request) {
         return ApiResponse.ok(lockerService.transitionDroneStatusInternal(
-                id, request.expectedStatus(), request.status(), request.reason(), request.shouldCreateFaultReport()));
+                id,
+                request.expectedStatus(),
+                request.status(),
+                request.reason(),
+                request.shouldCreateFaultReport(),
+                request.actorUserId()));
     }
 
     @PostMapping("/internal/drone-incidents/tickets")
@@ -955,6 +960,17 @@ public class LockerController {
         return ApiResponse.ok(
                 "DRONE_STATUS_UPDATED", "Drone status updated",
                 lockerService.updateDroneStatus(id, request.status(), request.reason(), userId));
+    }
+
+    @PostMapping("/api/drone-technician/drones/{id}/reports")
+    public ApiResponse<LockerReportResponse> technicianCreateDroneIncidentReport(
+            @PathVariable Long id,
+            @Valid @RequestBody CreateDroneIncidentReportRequest request,
+            @RequestHeader("X-User-Id") Long userId) {
+        return ApiResponse.ok(
+                "DRONE_INCIDENT_CREATED",
+                "Drone incident report created",
+                lockerService.createDroneIncidentReportByTechnician(id, request, userId));
     }
 
     @PostMapping("/api/drone-technician/drones/{id}/battery")

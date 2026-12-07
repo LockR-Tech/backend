@@ -540,6 +540,7 @@ class DroneOrderMaintenanceServiceTest {
         verify(lockerDroneClient).transitionDroneStatus(eq(9L), transition.capture());
         assertEquals("RESERVED", transition.getValue().expectedStatus());
         assertEquals("FAULT", transition.getValue().status());
+        assertEquals(99L, transition.getValue().actorUserId());
         assertTrue(transition.getValue().reason().contains("drone lỗi"));
         assertEquals("CANCELED", order.getStatus());
     }

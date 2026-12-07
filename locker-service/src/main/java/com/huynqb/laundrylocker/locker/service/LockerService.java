@@ -4970,6 +4970,66 @@ public class LockerService {
                 null,
                 rules.reportPhotosPerRequestReporter());
         notifyDroneRouted(savedReport, actorUserId);
+        if (DroneStatus.RESERVED.equals(previousStatus) && DroneStatus.FAULT.equals(targetStatus)) {
+            reviewDroneBlocksAfterCommit();
+        }
+        return toReport(savedReport);
+    }
+
+    /// KTV Drone chủ động mở phiếu sự cố mới cho drone (kèm tiêu đề, mô tả, ảnh hiện trường).
+    /// Cho phép mở ngay cả khi drone chưa có KTV phụ trách hoặc đã ở trạng thái FAULT.
+    @Transactional
+    public LockerReportResponse createDroneIncidentReportByTechnician(
+            Long droneId, CreateDroneIncidentReportRequest request, Long actorUserId) {
+        DroneUnit unit = findDroneUnit(droneId);
+        if (DroneStatus.IN_FLIGHT.equals(unit.getStatus())) {
+            throw new BusinessException(
+                    "DRONE_IN_FLIGHT_USE_FAIL",
+                    "Drone đang bay — báo sự cố qua thao tác FAIL của đơn giao bằng drone thay vì đổi trạng thái",
+                    HttpStatus.CONFLICT);
+        }
+        String title = normalizeText(request.title());
+        String description = normalizeText(request.description());
+        String previousStatus = unit.getStatus();
+        unit.setStatus(DroneStatus.FAULT);
+        unit.setFaultReason(description);
+        DroneUnit savedUnit = droneUnitRepository.save(unit);
+        appendDroneLog(
+                savedUnit.getId(),
+                "KTV báo sự cố drone: " + title + (StringUtils.hasText(description) ? " — " + description : ""),
+                actorUserId);
+
+        LockerReport report = new LockerReport();
+        report.setLockerId(savedUnit.getLockerId());
+        report.setDroneUnitId(savedUnit.getId());
+        report.setCategory(ReportCategory.DRONE);
+        report.setUserId(actorUserId == null ? 0L : actorUserId);
+        report.setTitle(title);
+        report.setDescription(description);
+        Long unitTechId = savedUnit.getAssignedTechnicianId();
+        boolean canSelfAssign = actorUserId != null
+                && onDuty(actorUserId)
+                && (unitTechId == null || Objects.equals(unitTechId, actorUserId));
+        if (canSelfAssign) {
+            report.setAssignedToUserId(actorUserId);
+            report.setAssignedAt(LocalDateTime.now());
+            report.setStatus("IN_PROGRESS");
+        } else {
+            Long routedTechId = unitTechId != null && onDuty(unitTechId) ? unitTechId : null;
+            report.setRoutedToUserId(routedTechId);
+        }
+        LockerReport savedReport = reportRepository.save(report);
+        attachmentService.attach(
+                savedReport,
+                AttachmentStage.REPORT,
+                request.attachments(),
+                actorUserId,
+                null,
+                rules.reportPhotosPerRequestReporter());
+        notifyDroneRouted(savedReport, actorUserId);
+        if (DroneStatus.RESERVED.equals(previousStatus)) {
+            reviewDroneBlocksAfterCommit();
+        }
         return toReport(savedReport);
     }
 
@@ -5013,7 +5073,7 @@ public class LockerService {
         if (inspectionTechnician != null && !onDuty(inspectionTechnician)) {
             inspectionTechnician = null;
         }
-        report.setRoutedToUserId(drone.getAssignedTechnicianId());
+        report.setRoutedToUserId(inspectionTechnician);
         if (inspectionTechnician != null) {
             report.setAssignedToUserId(inspectionTechnician);
             report.setAssignedAt(LocalDateTime.now());
@@ -5230,6 +5290,17 @@ public class LockerService {
     @Transactional
     public DroneUnitResponse transitionDroneStatusInternal(
             Long id, String expectedStatus, String status, String reason, boolean createFaultReport) {
+        return transitionDroneStatusInternal(id, expectedStatus, status, reason, createFaultReport, null);
+    }
+
+    @Transactional
+    public DroneUnitResponse transitionDroneStatusInternal(
+            Long id,
+            String expectedStatus,
+            String status,
+            String reason,
+            boolean createFaultReport,
+            Long actorUserId) {
         DroneUnit unit = droneUnitRepository
                 .findByIdForUpdate(id)
                 .orElseThrow(() -> new NotFoundException("DroneUnit", id));
@@ -5238,7 +5309,7 @@ public class LockerService {
                     "DRONE_STATUS_CONFLICT",
                     "Drone status changed; expected " + expectedStatus + " but was " + unit.getStatus());
         }
-        return updateDroneStatusInternal(unit, status, reason, null, false, createFaultReport);
+        return updateDroneStatusInternal(unit, status, reason, actorUserId, false, createFaultReport);
     }
 
     private DroneUnitResponse updateDroneStatusInternal(
@@ -5303,8 +5374,11 @@ public class LockerService {
                         (fault || maintenance) && StringUtils.hasText(normalizedReason) ? ": " + normalizedReason : "");
         appendDroneLog(saved.getId(), note, actorUserId);
         // #2 FAULT thu cong mo phieu su co cho doi drone; con bao tri dung MaintenanceSchedule rieng.
-        if (fault && !DroneStatus.FAULT.equals(previousStatus) && createFaultReport) {
+        if (fault && createFaultReport) {
             openDroneReport(saved, DroneStatus.FAULT, normalizedReason, actorUserId, selfAssignReport);
+        }
+        if (DroneStatus.RESERVED.equals(previousStatus) && DroneStatus.FAULT.equals(status)) {
+            reviewDroneBlocksAfterCommit();
         }
         return toDroneUnit(saved);
     }
@@ -5401,17 +5475,47 @@ public class LockerService {
     private LockerReport openDroneReport(
             DroneUnit unit, String targetStatus, String reason, Long actorUserId,
             boolean selfAssign, Long assigneeId, Long scheduleId, String customTitle) {
+        boolean maintenance = DroneStatus.MAINTENANCE.equals(targetStatus);
+        Long effectiveAssignee = selfAssign ? (assigneeId != null ? assigneeId : actorUserId) : null;
         Optional<LockerReport> existing =
                 reportRepository.findFirstByDroneUnitIdAndStatusInOrderByCreatedAtDesc(unit.getId(), OPEN_REPORT_STATUSES);
         if (existing.isPresent()) {
             LockerReport existingReport = existing.get();
-            if (scheduleId != null && existingReport.getScheduleId() == null) {
-                existingReport.setScheduleId(scheduleId);
-                existingReport = reportRepository.save(existingReport);
+            boolean reuseExisting = maintenance
+                    || scheduleId != null
+                    || !TICKET_TYPE_DRONE_MAINTENANCE.equalsIgnoreCase(existingReport.getTicketType());
+            if (reuseExisting) {
+                boolean changed = false;
+                if (scheduleId != null && existingReport.getScheduleId() == null) {
+                    existingReport.setScheduleId(scheduleId);
+                    changed = true;
+                }
+                if (!maintenance
+                        && scheduleId == null
+                        && effectiveAssignee != null
+                        && "OPEN".equalsIgnoreCase(existingReport.getStatus())
+                        && existingReport.getAssignedToUserId() == null) {
+                    existingReport.setAssignedToUserId(effectiveAssignee);
+                    existingReport.setAssignedAt(LocalDateTime.now());
+                    existingReport.setStatus("IN_PROGRESS");
+                    changed = true;
+                }
+                if (changed) {
+                    existingReport = reportRepository.save(existingReport);
+                }
+                if (!maintenance
+                        && scheduleId == null
+                        && StringUtils.hasText(reason)
+                        && !Objects.equals(reason.trim(), existingReport.getDescription())) {
+                    RepairLog extra = new RepairLog();
+                    extra.setReportId(existingReport.getId());
+                    extra.setActorUserId(actorUserId);
+                    extra.setNote("[BÁO LỖI BỔ SUNG] " + reason.trim());
+                    repairLogRepository.save(extra);
+                }
+                return existingReport;
             }
-            return existingReport;
         }
-        boolean maintenance = DroneStatus.MAINTENANCE.equals(targetStatus);
         LockerReport report = new LockerReport();
         report.setLockerId(unit.getLockerId());
         report.setDroneUnitId(unit.getId());
@@ -5429,7 +5533,6 @@ public class LockerService {
         report.setDescription(StringUtils.hasText(reason)
                 ? reason
                 : (maintenance ? "Đưa drone vào bảo trì" : "Drone reported faulty"));
-        Long effectiveAssignee = selfAssign ? (assigneeId != null ? assigneeId : actorUserId) : null;
         if (effectiveAssignee != null) {
             report.setAssignedToUserId(effectiveAssignee);
             report.setAssignedAt(LocalDateTime.now());
@@ -5444,6 +5547,30 @@ public class LockerService {
         LockerReport saved = reportRepository.save(report);
         notifyDroneRouted(saved, actorUserId);
         return saved;
+    }
+
+    private void reviewDroneBlocksAfterCommit() {
+        if (orderClient == null) {
+            return;
+        }
+        Runnable trigger = () -> {
+            try {
+                orderClient.reviewDroneBlocks();
+            } catch (Exception ex) {
+                log.warn("Could not trigger order-service drone block review: {}", ex.getMessage());
+            }
+        };
+        if (org.springframework.transaction.support.TransactionSynchronizationManager.isSynchronizationActive()) {
+            org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(
+                    new org.springframework.transaction.support.TransactionSynchronization() {
+                        @Override
+                        public void afterCommit() {
+                            trigger.run();
+                        }
+                    });
+        } else {
+            trigger.run();
+        }
     }
 
     private static String technicianLabel(Long technicianId) {
@@ -6302,11 +6429,7 @@ public class LockerService {
                 attachments,
                 report.getCategory(),
                 Boolean.TRUE.equals(report.getBlocksLocker()),
-                report.getRoutedToUserId() != null
-                        ? report.getRoutedToUserId()
-                        : (report.getDroneUnitId() == null
-                                ? null
-                                : droneUnitRepository.findById(report.getDroneUnitId()).map(DroneUnit::getAssignedTechnicianId).orElse(null)),
+                report.getRoutedToUserId(),
                 report.getScheduleId(),
                 report.getOrderId(),
                 report.getOrderCode(),
