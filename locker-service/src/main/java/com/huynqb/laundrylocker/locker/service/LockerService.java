@@ -779,6 +779,21 @@ public class LockerService {
 
     /// Báo từ KTV tủ / admin / hệ thống (tủ báo kẹt khoá, kiểm tra định kỳ — không có người báo) là xác nhận
     /// hỏng ngay; khách báo thì ô chỉ chờ KTV kiểm tra.
+    /// Ô đang ngưng dùng / vệ sinh là ô KTV hoặc admin đã chủ động đưa ra khỏi phục vụ: không được cấp cho đơn nào
+    /// nên không chứa đồ của khách ⇒ khách không cần báo. Trước đây phiếu vẫn mở, ô chuyển "Chờ kiểm tra" rồi khi
+    /// KTV không xác nhận lại quay về ngưng dùng (F3-G25). KTV tủ / admin vẫn báo được (mở phiếu sửa ô).
+    private void assertBoxReportableByCustomer(Long boxId) {
+        boxRepository.findById(boxId).ifPresent(box -> {
+            String status = displayStatus(box);
+            if ("OUT_OF_SERVICE".equalsIgnoreCase(status) || "CLEANING".equalsIgnoreCase(status)) {
+                throw new BusinessException(
+                        "BOX_UNDER_MAINTENANCE",
+                        "Ô #" + box.getBoxNumber() + " đang bảo trì, kỹ thuật viên đã nắm — không cần báo sự cố",
+                        HttpStatus.CONFLICT);
+            }
+        });
+    }
+
     private static boolean isConfirmedReporter(Long userId, List<String> roles) {
         return userId == null || userId == 0L || roles.contains(LOCKER_TECHNICIAN) || roles.contains("ADMIN");
     }
@@ -1331,6 +1346,9 @@ public class LockerService {
                     HttpStatus.FORBIDDEN);
         }
         boolean confirmed = isConfirmedReporter(userId, roles);
+        if (request.boxId() != null && !confirmed) {
+            assertBoxReportableByCustomer(request.boxId());
+        }
         if (request.boxId() != null) {
             // Ô đã có phiếu mở (khách báo qua đơn, báo ở màn tủ, KTV tự báo) ⇒ gộp vào phiếu đó như
             // reportBoxFault, không mở phiếu thứ hai cho cùng một ô.

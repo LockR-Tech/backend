@@ -341,6 +341,44 @@ class LockerServiceTicketRoutingTest {
         assertEquals(CUSTOMER, notice.getValue().reporterUserId());
     }
 
+    /// F3-G25: ô KTV/admin đã ngưng dùng hoặc đang vệ sinh không chứa đồ của khách ⇒ khách không báo được (trước
+    /// đây ô chuyển "Chờ kiểm tra" rồi khi KTV không xác nhận lại quay về ngưng dùng).
+    @Test
+    void customerCannotReportABoxThatIsAlreadyOutOfService() {
+        for (String status : List.of("OUT_OF_SERVICE", "CLEANING")) {
+            box.setStatus(status);
+
+            BusinessException blocked = assertThrows(BusinessException.class, () -> service.report(LOCKER_ID,
+                    new LockerReportRequest(null, "Ô #3 lỗi", "Ô bẩn / có mùi lạ", List.of(), false, BOX_ID, null, null),
+                    CUSTOMER, "CUSTOMER"));
+
+            assertEquals("BOX_UNDER_MAINTENANCE", blocked.getCode());
+            assertEquals(HttpStatus.CONFLICT, blocked.getStatus());
+            assertEquals(status, box.getStatus());
+            assertNull(box.getPreFaultStatus());
+        }
+        // Ô trống nhưng đã tắt cờ hoạt động cũng hiện "ngưng dùng" ⇒ chặn như nhau.
+        box.setStatus("AVAILABLE");
+        box.setActive(false);
+        assertThrows(BusinessException.class, () -> service.report(LOCKER_ID,
+                new LockerReportRequest(null, "Ô #3 lỗi", "Cửa ô không mở", List.of(), false, BOX_ID, null, null),
+                CUSTOMER, "CUSTOMER"));
+        verify(reportRepository, never()).save(any(LockerReport.class));
+    }
+
+    /// KTV vẫn mở phiếu được cho ô đang ngưng dùng (để sửa ô).
+    @Test
+    void technicianCanStillReportABoxThatIsOutOfService() {
+        box.setStatus("OUT_OF_SERVICE");
+
+        service.report(LOCKER_ID,
+                new LockerReportRequest(null, "Ô #3 lỗi", "Hỏng khoá", List.of(), false, BOX_ID, null, null),
+                TECH, "LOCKER_TECHNICIAN");
+
+        assertEquals("FAULT", box.getStatus());
+        assertEquals("OUT_OF_SERVICE", box.getPreFaultStatus());
+    }
+
     /// KTV báo ô (hoặc kiểm tra định kỳ) ⇒ xác nhận hỏng ngay.
     @Test
     void technicianReportFaultsTheBoxStraightAway() {

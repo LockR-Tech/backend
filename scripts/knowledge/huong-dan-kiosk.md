@@ -106,6 +106,18 @@ Chỉ mở ô thì đơn **vẫn đang thuê và vẫn tính giờ**. Kết thú
 
 Đã trả tiền nhưng chưa bấm **Đã bỏ hàng xong** (ô hiện **Đã đặt**) mà muốn trả ô luôn: vẫn bấm **Kết thúc thuê & trả ô** được; kiosk tự chốt bước cất đồ rồi kết thúc thuê.
 
+## Báo ô tủ hư tại kiosk thế nào?
+
+1. Ở màn chính chạm **Báo sự cố**, đăng nhập bằng số điện thoại hoặc email để kỹ thuật viên liên hệ lại.
+2. Màn **Báo ô tủ hư**: chạm vào ô bị hư trên sơ đồ, hoặc **Sự cố cả tủ** khi lỗi chung (màn hình, bàn phím, cả tủ).
+3. Chọn vấn đề gặp phải, thêm mô tả nếu cần rồi bấm **Gửi báo cáo**. Kiosk hiện mã phiếu RPT-…; theo dõi phiếu trong mục **Báo sự cố** của ứng dụng Lock.R.
+
+Mỗi ô trên sơ đồ ghi trạng thái hiện tại:
+
+- **Đã có báo lỗi**: đang chờ kỹ thuật viên kiểm tra; báo thêm sẽ gộp vào phiếu cũ.
+- **Đang bảo trì**: kỹ thuật viên đã ngưng dùng ô này nên không cần báo, kiosk không cho chọn.
+- **Đang dùng**: vẫn báo được, ví dụ đồ của bạn ở trong mà cửa không mở.
+
 ## Gia hạn thuê trên kiosk được không?
 
 Chưa gia hạn trực tiếp trên kiosk được. Nút **Gia hạn thuê** ở kiosk chỉ nhắc bạn làm trên ứng dụng: mở ứng dụng Lock.R › **Đơn hàng** › **Đơn của tôi** › chọn đơn › **Gia hạn thuê**, rồi thanh toán phần gia hạn. Đăng nhập ứng dụng bằng đúng số điện thoại hoặc email đã dùng ở kiosk để thấy đơn.
