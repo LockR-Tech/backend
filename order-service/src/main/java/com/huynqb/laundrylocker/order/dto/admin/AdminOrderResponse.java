@@ -168,7 +168,16 @@ public record AdminOrderResponse(
     }
 
     /// storedAt: mốc chuyển sang EXPIRED gần nhất. movedByUserId/movedByName null ⇒ job quá hạn tự chuyển.
-    public record Storage(LocalDateTime storedAt, Long movedByUserId, String movedByName, String note) {
+    /// stage: AWAITING_RETRIEVAL (KTV chưa lấy đồ ra khỏi ô) → IN_TRANSIT (đang mang về kho) → DELIVERED (KTV báo đã
+    /// cho vào kho) → IN_STORAGE (admin xác nhận đã lưu kho, trao trả được); null = đơn của luồng cũ (đã ở kho).
+    /// retrieval*: phiếu và ô KTV lấy đồ; delivered*: KTV cho vào kho; received*: admin xác nhận (ảnh, ghi chú).
+    public record Storage(
+            LocalDateTime storedAt, Long movedByUserId, String movedByName, String note,
+            String stage, Long retrievalTicketId, Long retrievalBoxId,
+            LocalDateTime retrievedAt, Long retrievedByUserId, String retrievedByName,
+            LocalDateTime receivedAt, Long receivedByUserId, String receivedByName,
+            LocalDateTime deliveredAt, Long deliveredByUserId, String deliveredByName,
+            String receivedPhotoUrl, String receivedNote) {
     }
 
     public record Person(Long id, String fullName, String phoneNumber, String email, String status) {

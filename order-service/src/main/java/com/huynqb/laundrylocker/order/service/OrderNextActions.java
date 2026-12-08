@@ -42,7 +42,7 @@ public final class OrderNextActions {
                 }
                 case "COMPLETED" -> "DONE";
                 case "CANCELED" -> "CANCELED";
-                case "EXPIRED" -> "CONTACT_STAFF";
+                case "EXPIRED" -> storageAction(order);
                 default -> "UNKNOWN";
             };
         }
@@ -54,7 +54,7 @@ public final class OrderNextActions {
             case "STORING" -> "PICKUP";
             case "COMPLETED" -> "DONE";
             case "CANCELED" -> "CANCELED";
-            case "EXPIRED" -> "CONTACT_STAFF";
+            case "EXPIRED" -> storageAction(order);
             default -> "UNKNOWN";
         };
     }
@@ -73,7 +73,9 @@ public final class OrderNextActions {
             case "WAIT_FOR_BOX_INCIDENT" ->
                     "The box is being handled by a technician; overtime fees are paused until it is fixed.";
             case "PICKUP" -> "Pick up items from locker.";
-            case "CONTACT_STAFF" -> "Items moved to storage; contact staff to retrieve them.";
+            case "WAIT_FOR_COUNTER" ->
+                    "Pickup expired; staff are bringing the items to the store counter. Wait for the ready notice.";
+            case "PICKUP_AT_COUNTER" -> "Items are at the store counter; pay what is owed and collect them there.";
             default -> order.getStatus();
         };
     }
@@ -108,5 +110,12 @@ public final class OrderNextActions {
         }
         BigDecimal paid = order.getPaidAmount();
         return paid != null && paid.compareTo(total) >= 0;
+    }
+
+    /// Đơn EXPIRED: đồ chưa tới quầy (KTV chưa lấy / đang mang về) ⇒ chờ; đã ở quầy (hoặc đơn luồng cũ) ⇒ tới nhận.
+    private static String storageAction(LockerOrder order) {
+        String stage = order.getStorageStage();
+        return "AWAITING_RETRIEVAL".equals(stage) || "IN_TRANSIT".equals(stage) || "DELIVERED".equals(stage)
+                ? "WAIT_FOR_COUNTER" : "PICKUP_AT_COUNTER";
     }
 }

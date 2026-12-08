@@ -8,6 +8,7 @@ import com.huynqb.laundrylocker.common.media.MediaPurpose;
 import com.huynqb.laundrylocker.common.media.VerifiedMedia;
 import com.huynqb.laundrylocker.order.dto.OrderResponse;
 import com.huynqb.laundrylocker.order.dto.StorageHandoverRequest;
+import com.huynqb.laundrylocker.order.dto.StorageReceivedRequest;
 import com.huynqb.laundrylocker.order.dto.admin.OrderPaymentSummary;
 import com.huynqb.laundrylocker.order.model.LockerOrder;
 import com.huynqb.laundrylocker.order.model.StorageHandover;
@@ -43,12 +44,28 @@ public class StorageHandoverService {
     private final CloudinaryMediaStorage mediaStorage;
     private final OrderService orderService;
 
+    /// Admin xác nhận đã lưu kho: ảnh (nếu có) được kiểm qua Cloudinary rồi lưu cùng đơn.
+    @Transactional
+    public OrderResponse receive(Long orderId, StorageReceivedRequest request, Long adminId) {
+        String photoUrl = null;
+        if (request != null && request.photo() != null) {
+            photoUrl = mediaStorage.verify(request.photo(), MediaPurpose.STORAGE_HANDOVER, adminId).secureUrl();
+        }
+        return orderService.markStorageReceived(orderId, adminId, photoUrl, request == null ? null : request.note());
+    }
+
     @Transactional
     public OrderResponse handOver(Long orderId, StorageHandoverRequest request, Long adminId) {
         LockerOrder order = orderRepository.findByIdForUpdate(orderId)
                 .orElseThrow(() -> new NotFoundException("Order", orderId));
         if (!AdminOrderQueryService.STORED_STATUS.equalsIgnoreCase(order.getStatus())) {
             throw new BusinessException("HANDOVER_ORDER_NOT_IN_STORAGE", "Đơn không còn nằm trong kho");
+        }
+        // Đồ phải đã tới quầy (quầy bấm "Đã nhận vào kho"); null = đơn của luồng cũ, đã ở kho.
+        if (order.getStorageStage() != null && !"IN_STORAGE".equals(order.getStorageStage())) {
+            throw new BusinessException(
+                    "HANDOVER_ITEMS_NOT_AT_COUNTER",
+                    "Đồ chưa tới quầy — chờ KTV mang về và bấm \"Đã nhận vào kho\" trước khi trao trả");
         }
         String type = request.recipientType() == null ? "" : request.recipientType().trim().toUpperCase(Locale.ROOT);
         if (!RECIPIENT_TYPES.contains(type)) {

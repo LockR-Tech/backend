@@ -286,7 +286,7 @@ public final class OrderDocumentFormatter {
                 default -> "Hoàn tất";
             };
             case "CANCELED", "CANCELLED" -> "Đã huỷ";
-            case "EXPIRED" -> "Quá hạn — hàng đã được chuyển khỏi ô, cần liên hệ nhân viên Lock.R để nhận lại";
+            case "EXPIRED" -> "Quá hạn — không lấy tại tủ được nữa, đồ được chuyển về quầy cửa hàng để nhận lại";
             case "RETURNED" -> "Chờ lấy";
             default -> value.isEmpty() ? "Không rõ" : value;
         };
@@ -370,6 +370,8 @@ public final class OrderDocumentFormatter {
             case "INCIDENT_IN_PROGRESS" -> "Lock.R đang xử lý sự cố giao hàng, theo dõi ở mục sự cố của đơn";
             case "WAIT_FOR_BOX_INCIDENT" -> "Chờ KTV xử lý sự cố ô; đồ vẫn trong ô, chưa cần thanh toán";
             case "CONTACT_STAFF" -> "Liên hệ nhân viên Lock.R để nhận lại hàng";
+            case "WAIT_FOR_COUNTER" -> "Chờ nhân viên mang đồ về quầy cửa hàng; sẽ có thông báo khi đồ tới quầy";
+            case "PICKUP_AT_COUNTER" -> "Tới quầy cửa hàng nhận đồ, thanh toán số tiền còn thiếu nếu có";
             default -> null;
         };
     }

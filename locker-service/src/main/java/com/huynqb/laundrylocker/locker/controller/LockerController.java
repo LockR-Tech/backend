@@ -236,6 +236,64 @@ public class LockerController {
                 lockerService.resolveKioskReport(id, userId, body, UserRoles.isAdmin(roles)));
     }
 
+    /// Phiếu "mang đồ quá hạn về kho" — bước 1: KTV đã lấy hàng ra khỏi ô (kèm ảnh) ⇒ nhả ô, đơn sang "Đang
+    /// mang về kho". Admin gọi được thay KTV.
+    @PostMapping("/api/locker-technician/reports/{id}/storage-retrieved")
+    public ApiResponse<LockerReportResponse> maintenanceStorageRetrieved(
+            @PathVariable Long id,
+            @Valid @RequestBody(required = false) StorageRetrievedRequest body,
+            @RequestHeader("X-User-Id") Long userId,
+            @RequestHeader(value = "X-User-Roles", required = false) String roles) {
+        return ApiResponse.ok(
+                "STORAGE_RETRIEVED", "Parcel taken out of the box",
+                lockerService.completeStorageRetrieval(id, userId, body, UserRoles.isAdmin(roles)));
+    }
+
+    /// Bước 2: KTV đã cho đồ vào kho tại quầy (kèm ảnh) ⇒ đóng phiếu, đơn chờ admin xác nhận đã lưu kho.
+    @PostMapping("/api/locker-technician/reports/{id}/storage-delivered")
+    public ApiResponse<LockerReportResponse> maintenanceStorageDelivered(
+            @PathVariable Long id,
+            @Valid @RequestBody(required = false) StorageRetrievedRequest body,
+            @RequestHeader("X-User-Id") Long userId,
+            @RequestHeader(value = "X-User-Roles", required = false) String roles) {
+        return ApiResponse.ok(
+                "STORAGE_DELIVERED", "Parcel put into storage",
+                lockerService.completeStorageDelivery(id, userId, body, UserRoles.isAdmin(roles)));
+    }
+
+    /// KTV xin chuyển giao việc mang đồ về kho (nghỉ, bận) — admin duyệt và giao KTV khác.
+    @PostMapping("/api/locker-technician/reports/{id}/transfer-request")
+    public ApiResponse<LockerReportResponse> maintenanceStorageTransferRequest(
+            @PathVariable Long id,
+            @Valid @RequestBody StorageRetrievalTransferRequest body,
+            @RequestHeader("X-User-Id") Long userId) {
+        return ApiResponse.ok(
+                "STORAGE_TRANSFER_REQUESTED", "Transfer requested",
+                lockerService.requestStorageRetrievalTransfer(id, userId, body.reason()));
+    }
+
+    /// Mã OTP mở ô mới khi mã cũ hết hạn (chưa lấy đồ ra).
+    @PostMapping("/api/locker-technician/reports/{id}/retrieval-code")
+    public ApiResponse<LockerReportResponse> maintenanceStorageRetrievalCode(
+            @PathVariable Long id,
+            @RequestHeader("X-User-Id") Long userId,
+            @RequestHeader(value = "X-User-Roles", required = false) String roles) {
+        return ApiResponse.ok(
+                "STORAGE_CODE_RENEWED", "Retrieval code renewed",
+                lockerService.renewStorageRetrievalCode(id, userId, UserRoles.isAdmin(roles)));
+    }
+
+    /// Admin giao việc mang đồ về kho cho KTV khác (duyệt chuyển giao): hạn và mã OTP mới.
+    @PostMapping("/api/admin/lockers/reports/{id}/storage-retrieval-assign")
+    public ApiResponse<LockerReportResponse> adminStorageRetrievalAssign(
+            @PathVariable Long id,
+            @Valid @RequestBody StorageRetrievalAssignRequest body,
+            @RequestHeader("X-User-Id") Long adminId) {
+        return ApiResponse.ok(
+                "STORAGE_RETRIEVAL_ASSIGNED", "Storage retrieval reassigned",
+                lockerService.assignStorageRetrieval(id, body.technicianId(), adminId));
+    }
+
     // ---- Ảnh phiếu sự cố (Cloudinary, ADR-0004) ----
 
     @GetMapping("/api/locker-technician/reports/{id}/attachments")
@@ -840,6 +898,14 @@ public class LockerController {
     @GetMapping("/internal/drones")
     public ApiResponse<List<DroneUnitResponse>> internalDrones(@RequestParam(required = false) Long lockerId) {
         return ApiResponse.ok(lockerService.listDroneUnits(null, lockerId));
+    }
+
+    /// order-service giao phiếu "mang đồ quá hạn về kho" cho KTV phụ trách tủ (idempotent theo đơn).
+    @PostMapping("/internal/reports/storage-retrieval")
+    public ApiResponse<LockerReportResponse> internalStorageRetrievalTask(
+            @Valid @RequestBody StorageRetrievalTaskRequest request) {
+        return ApiResponse.ok("STORAGE_RETRIEVAL_TASK_CREATED", "Storage retrieval task created",
+                lockerService.createStorageRetrievalTask(request));
     }
 
     /// order-service gắn đơn drone đang bị sự cố chặn với đúng phiếu còn mở.

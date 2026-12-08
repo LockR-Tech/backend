@@ -104,5 +104,10 @@ public record OrderResponse(
         BigDecimal pendingExtensionFee,
         /// Tổng số giờ gia hạn đã được cộng vào đơn và thời gian ban đầu (null nếu chưa gia hạn).
         Integer extendedHours,
-        Integer initialDurationHours) {
+        Integer initialDurationHours,
+        /// Đơn EXPIRED (quá hạn, đồ chuyển vào kho): AWAITING_RETRIEVAL (chờ KTV mang về) → IN_TRANSIT (đang mang
+        /// về) → IN_STORAGE (đã ở quầy, tới nhận được). Null ở trạng thái khác.
+        String storageStage,
+        /// Quầy nhận đồ lưu kho (chỉ đơn EXPIRED; null khi không tra được cửa hàng).
+        StoragePlace storagePlace) {
 }

@@ -49,6 +49,22 @@ public interface OrderClient {
             @PathVariable("id") Long id,
             @RequestParam("note") String note);
 
+    @PostMapping("/{id}/storage-retrieved")
+    ApiResponse<Map<String, Object>> storageRetrieved(
+            @PathVariable("id") Long id,
+            @RequestBody StorageRetrievedNotice notice);
+
+    @PostMapping("/{id}/storage-delivered")
+    ApiResponse<Map<String, Object>> storageDelivered(
+            @PathVariable("id") Long id,
+            @RequestBody StorageRetrievedNotice notice);
+
+    /// Mã OTP mở ô mới cho đơn chờ KTV lấy đồ; trả `{code, expiresAt}`.
+    @PostMapping("/{id}/storage-retrieval-code")
+    ApiResponse<Map<String, Object>> renewStorageRetrievalCode(
+            @PathVariable("id") Long id,
+            @RequestBody StorageRetrievalCodeRenewal renewal);
+
     @GetMapping("/drone-technicians/busy-ids")
     ApiResponse<java.util.Set<Long>> getBusyDroneTechnicianIds();
 

@@ -61,14 +61,14 @@ Trong ứng dụng (chuông **Thông báo** và thông báo đẩy) bạn nhận
 - **Chờ nhận hàng**: kiện drone đã vào ô, người nhận lấy được.
 - **Hoàn tất**: đã lấy hàng hoặc kết thúc thuê.
 - **Đã hủy**: đơn bị huỷ (do bạn hoặc do quá hạn).
-- **Quá hạn**: để quá hạn quá lâu, đồ đã được chuyển về kho và ô đã giải phóng.
+- **Quá hạn**: để quá hạn quá lâu, không lấy tại tủ được nữa; đồ được nhân viên mang về quầy cửa hàng để bạn tới nhận.
 - Đơn drone có thêm các chặng: chờ điều phối, kỹ thuật viên tới lấy hàng, drone đang bay, sắp đến, đã đến tủ.
 
 Muốn biết trạng thái đơn của bạn ngay lúc này, mở **Đơn hàng** hoặc hỏi trợ lý.
 
 ## Đồ bị chuyển về kho thì nhận lại thế nào?
 
-Đơn để quá hạn lâu có thể được chuyển về kho, ô được giải phóng. Mở đơn: nếu còn phí thì bấm **Thanh toán phí lưu kho**, sau đó tới quầy; nếu đã trả đủ thì **Nhận đồ tại quầy**. Tại quầy, đọc **4 số cuối số điện thoại đã đăng ký** để nhân viên đối chiếu, rồi nhận đồ. Chưa rõ quầy ở đâu thì liên hệ hỗ trợ ở **Hồ sơ** › **Liên hệ**.
+Đơn để quá hạn lâu (mặc định 72 giờ) không lấy tại tủ được nữa: kỹ thuật viên lấy đồ ra và mang về quầy cửa hàng của tủ. Chờ thông báo (ứng dụng và email) **đồ đã ở quầy** rồi mới tới. Mở đơn › **Nhận đồ tại quầy** để xem bản đồ, địa chỉ và chỉ đường; còn phí thì bấm **Thanh toán phí lưu kho**. Tại quầy, đọc **4 số cuối số điện thoại đã đăng ký** để nhân viên đối chiếu, rồi nhận đồ. Chưa rõ quầy ở đâu thì liên hệ hỗ trợ ở **Hồ sơ** › **Liên hệ**.
 
 ## Những đồ nào không được gửi?
 

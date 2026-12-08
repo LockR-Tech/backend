@@ -102,7 +102,7 @@ Cách hỏi khác: "trả ô", "không thuê nữa", "lấy đồ ra luôn".
 
 ### Đồ bị chuyển về kho thì lấy lại ở đâu?
 
-- Mở đơn: còn phí thì **Thanh toán phí lưu kho**, rồi **Nhận đồ tại quầy**. Tại quầy đọc **4 số cuối số điện thoại đã đăng ký** để nhân viên đối chiếu.
+- Tại quầy cửa hàng của tủ. Chờ thông báo **đồ đã ở quầy** (ứng dụng và email); trước đó đồ còn đang được mang về. Mở đơn › **Nhận đồ tại quầy** xem bản đồ và chỉ đường; còn phí thì **Thanh toán phí lưu kho**. Tại quầy đọc **4 số cuối số điện thoại đã đăng ký** để nhân viên đối chiếu.
 
 ## Sự cố và hỗ trợ
 

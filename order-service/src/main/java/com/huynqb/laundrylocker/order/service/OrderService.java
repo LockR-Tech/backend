@@ -13,7 +13,9 @@ import com.huynqb.laundrylocker.common.util.BusinessTime;
 import com.huynqb.laundrylocker.order.client.LockerCellClient;
 import com.huynqb.laundrylocker.order.client.LockerClient;
 import com.huynqb.laundrylocker.order.client.LockerLookupClient;
+import com.huynqb.laundrylocker.order.client.LockerTaskClient;
 import com.huynqb.laundrylocker.order.client.NotificationClient;
+import com.huynqb.laundrylocker.order.client.StoreLookupClient;
 import com.huynqb.laundrylocker.order.client.UserClient;
 import com.huynqb.laundrylocker.order.dto.BoxIncidentNotice;
 import com.huynqb.laundrylocker.order.dto.*;
@@ -102,6 +104,19 @@ public class OrderService {
     private final PromotionViews promotionViews;
     /// Đơn 0đ sau giảm giá: ghi PAID và chạy các bước "đã thanh toán" như payment.completed.
     private final PaidOrderEffects paidEffects;
+    /// Giao phiếu cho KTV tủ / tra cửa hàng — tuỳ chọn để các test dựng OrderService bằng tay không phải truyền.
+    private LockerTaskClient lockerTaskClient;
+    private StoreLookupClient storeLookupClient;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setLockerTaskClient(LockerTaskClient lockerTaskClient) {
+        this.lockerTaskClient = lockerTaskClient;
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setStoreLookupClient(StoreLookupClient storeLookupClient) {
+        this.storeLookupClient = storeLookupClient;
+    }
 
     /// `serverPrice` = giá server đã tính theo cấu hình (gửi hàng, thuê tủ); null ⇒ tính theo danh sách món.
     @Transactional
@@ -178,7 +193,8 @@ public class OrderService {
         return switch (target) {
             case "CANCELED" -> cancelOrder(order, actorId, null, "Quản trị viên huỷ đơn");
             case "COMPLETED" -> checkout(order.getId(), actorId, "Order closed by admin");
-            case "EXPIRED" -> moveToStorage(order, actorId, "Admin chuyển đồ vào kho lưu trữ, ô đã giải phóng");
+            case "EXPIRED" -> startStorageRetrieval(order, actorId,
+                    "Admin chuyển đơn sang lưu kho: khoá lấy hàng tại tủ, giao KTV phụ trách tủ mang đồ về quầy");
             default -> throw new IllegalStateException("Unhandled transition " + current + " -> " + target);
         };
     }
@@ -2335,53 +2351,343 @@ public class OrderService {
                 // Đơn thuê tủ không tự động dời về kho theo cấu hình admin — tiếp tục giữ tại tủ
                 continue;
             }
-            moveToStorage(order, null,
+            startStorageRetrieval(order, null,
                     "Quá hạn lấy hàng quá " + overdueReleaseHours
-                            + " giờ: đồ chuyển vào kho lưu trữ, ô đã giải phóng");
+                            + " giờ: khoá lấy hàng tại tủ, giao KTV phụ trách tủ mang đồ về quầy");
             expired++;
         }
-        if (expired > 0) {
-            log.info("Overdue orders moved to storage (EXPIRED) and cells released: {}", expired);
-        }
-        return Map.of("expiredOrders", expired);
-    }
-
-    /// Dời đồ về kho (EXPIRED): chốt phí quá hạn, nhả ô, cắt tham chiếu ô và PIN, báo khách.
-    /// Dùng chung cho job quá hạn và admin đổi tay.
-    private OrderResponse moveToStorage(LockerOrder order, Long actorId, String note) {
-        BigDecimal overtime = calculatePickupOvertimeFee(order);
-        if (overtime.compareTo(BigDecimal.ZERO) > 0) {
-            BigDecimal currentExtra = order.getExtraFee() == null ? BigDecimal.ZERO : order.getExtraFee();
-            if (currentExtra.compareTo(overtime) < 0) {
-                BigDecimal diff = overtime.subtract(currentExtra);
-                order.setExtraFee(overtime);
-                order.setTotalPrice(order.getTotalPrice().add(diff));
-                if (order.getOriginalPrice() != null) {
-                    order.setOriginalPrice(order.getOriginalPrice().add(diff));
-                }
-                order.setPaymentStatus("UNPAID");
-                order.setPaidAt(null);
+        // Lần trước chưa giao được phiếu cho KTV (locker-service lỗi) ⇒ thử lại.
+        int retried = 0;
+        for (LockerOrder order : orderRepository.findByStatusAndStorageStageOrderByCreatedAtDesc(
+                "EXPIRED", STORAGE_AWAITING_RETRIEVAL)) {
+            if (order.getStorageRetrievalTicketId() == null && requestStorageRetrievalTask(order)) {
+                retried++;
             }
         }
-        releaseBoxes(order);
-        // Ô đã trả về pool nên tham chiếu box phải cắt — tránh double-release
-        // giải phóng nhầm ô đã được cấp cho đơn khác ở các lệnh sau này.
+        if (expired > 0) {
+            log.info("Overdue orders moved to storage (EXPIRED), retrieval tasks given to locker technicians: {}", expired);
+        }
+        return Map.of("expiredOrders", expired, "retrievalTasksRetried", retried);
+    }
+
+    static final String STORAGE_AWAITING_RETRIEVAL = "AWAITING_RETRIEVAL";
+    static final String STORAGE_IN_TRANSIT = "IN_TRANSIT";
+    static final String STORAGE_DELIVERED = "DELIVERED";
+    static final String STORAGE_IN_STORAGE = "IN_STORAGE";
+
+    /// Đơn quá hạn quá lâu ⇒ EXPIRED, giai đoạn "Chờ mang về kho": chốt phí quá hạn, huỷ PIN (khách không lấy tại
+    /// tủ được nữa) nhưng GIỮ ô — đồ còn bên trong — và giao phiếu cho KTV phụ trách tủ lấy đồ ra, mang về quầy.
+    /// Ô chỉ nhả khi KTV xác nhận đã lấy đồ ra ([#markStorageRetrieved]). Dùng chung cho job quá hạn và admin đổi tay.
+    private OrderResponse startStorageRetrieval(LockerOrder order, Long actorId, String note) {
+        freezeOvertimeFee(order);
+        Long boxId = activeBoxId(order);
+        // Mã khách cũ hết hiệu lực; mã mới là OTP mở ô của KTV (chỉ hiện trong phiếu, khách không thấy).
+        order.setPinCode(boxId == null ? null : generatePinCode());
+        order.setPinCodeIssuedAt(boxId == null ? null : LocalDateTime.now());
+        order.setStorageCodeExpiresAt(boxId == null ? null : LocalDateTime.now().plusHours(12));
+        order.setStorageRetrievalBoxId(boxId);
+        // Đồ không nằm trong ô nào (vd. đã niêm phong về Hub) ⇒ không cần KTV lấy, chờ quầy nhận.
+        order.setStorageStage(boxId == null ? STORAGE_IN_TRANSIT : STORAGE_AWAITING_RETRIEVAL);
+        OrderResponse response = transition(order, "EXPIRED", actorId, null, note);
+        if (boxId != null) {
+            requestStorageRetrievalTask(order);
+        }
+        notifyStorageStarted(order);
+        return response;
+    }
+
+    private void freezeOvertimeFee(LockerOrder order) {
+        BigDecimal overtime = calculatePickupOvertimeFee(order);
+        if (overtime.compareTo(BigDecimal.ZERO) <= 0) {
+            return;
+        }
+        BigDecimal currentExtra = order.getExtraFee() == null ? BigDecimal.ZERO : order.getExtraFee();
+        if (currentExtra.compareTo(overtime) < 0) {
+            BigDecimal diff = overtime.subtract(currentExtra);
+            order.setExtraFee(overtime);
+            order.setTotalPrice(order.getTotalPrice().add(diff));
+            if (order.getOriginalPrice() != null) {
+                order.setOriginalPrice(order.getOriginalPrice().add(diff));
+            }
+            order.setPaymentStatus("UNPAID");
+            order.setPaidAt(null);
+        }
+    }
+
+    /// Giao (hoặc giao lại) phiếu "mang đồ quá hạn về kho" bên locker-service. Lỗi chỉ ghi log — job quá hạn thử
+    /// lại mỗi giờ cho tới khi có phiếu. Trả về true nếu đã có phiếu.
+    private boolean requestStorageRetrievalTask(LockerOrder order) {
+        if (lockerTaskClient == null || order.getStorageRetrievalBoxId() == null) {
+            return false;
+        }
+        try {
+            StoragePlace place = storagePlaceOf(order);
+            var response = lockerTaskClient.createStorageRetrievalTask(new StorageRetrievalTaskCommand(
+                    order.getId(), order.getOrderCode(), order.getLockerId(), order.getStorageRetrievalBoxId(),
+                    boxNumber(order.getStorageRetrievalBoxId()),
+                    place == null ? null : place.name(), place == null ? null : place.address(), null,
+                    order.getPinCode()));
+            Object id = response == null || response.data() == null ? null : response.data().get("id");
+            if (id == null) {
+                return false;
+            }
+            order.setStorageRetrievalTicketId(Long.valueOf(String.valueOf(id)));
+            // Hạn mã = hạn phiếu bên locker-service (cấu hình "Hạn KTV mang đồ quá hạn về kho").
+            Object expires = response.data().get("retrievalCodeExpiresAt");
+            if (expires != null) {
+                try {
+                    order.setStorageCodeExpiresAt(LocalDateTime.parse(String.valueOf(expires)));
+                } catch (Exception ignored) {
+                    // giữ hạn tạm 12 giờ
+                }
+            }
+            orderRepository.save(order);
+            return true;
+        } catch (Exception ex) {
+            log.warn("Could not give the storage retrieval task of order {}: {}", order.getId(), ex.getMessage());
+            return false;
+        }
+    }
+
+    /// locker-service: KTV đã lấy đồ ra khỏi ô (ô đã nhả) ⇒ "Đang mang về kho". Gọi lại thì bỏ qua.
+    @Transactional
+    public OrderResponse markStorageRetrieved(Long id, StorageRetrievedNotice notice) {
+        LockerOrder order = orderRepository.findByIdForUpdate(id).orElseThrow(() -> new NotFoundException("Order", id));
+        if ("EXPIRED".equals(order.getStatus()) && !STORAGE_AWAITING_RETRIEVAL.equals(order.getStorageStage())
+                && order.getStorageStage() != null) {
+            return toResponse(order);
+        }
+        if (!"EXPIRED".equals(order.getStatus()) || !STORAGE_AWAITING_RETRIEVAL.equals(order.getStorageStage())) {
+            throw new BusinessException("ORDER_STORAGE_STAGE_INVALID", "Đơn không ở giai đoạn chờ mang đồ về kho");
+        }
+        Long technicianId = notice == null ? null : notice.technicianId();
+        order.setStorageStage(STORAGE_IN_TRANSIT);
+        order.setStorageRetrievedAt(LocalDateTime.now());
+        order.setStorageRetrievedBy(technicianId);
+        order.setPinCode(null);
+        order.setStorageCodeExpiresAt(null);
+        if (order.getStorageRetrievalTicketId() == null && notice != null) {
+            order.setStorageRetrievalTicketId(notice.reportId());
+        }
+        // locker-service đã nhả ô: cắt tham chiếu để không nhả nhầm ô đã cấp cho đơn khác.
         order.setSendBoxId(null);
         order.setReceiveBoxId(null);
-        order.setPinCode(null);
-        OrderResponse response = transition(order, "EXPIRED", actorId, null, note);
-        notifyQuietly(order.getUserId(), "Đồ đã chuyển vào kho",
-                "Đơn " + order.getOrderCode()
-                        + " quá hạn lấy hàng. Đồ đã được chuyển vào kho lưu trữ và ô tủ được giải phóng."
-                        + " Vui lòng liên hệ nhân viên để nhận lại đồ.",
-                "ORDER_EXPIRED", order.getId());
-        if (order.getReceiverId() != null) {
-            notifyQuietly(order.getReceiverId(), "Đồ đã chuyển vào kho",
-                    "Kiện hàng " + order.getOrderCode()
-                            + " quá hạn lấy. Đồ đã chuyển vào kho lưu trữ; liên hệ nhân viên để nhận lại.",
-                    "ORDER_EXPIRED", order.getId());
+        LockerOrder saved = orderRepository.save(order);
+        addHistory(saved.getId(), "EXPIRED", "EXPIRED", technicianId,
+                "KTV đã lấy đồ ra khỏi ô"
+                        + (saved.getStorageRetrievalTicketId() != null ? " (phiếu RPT-" + saved.getStorageRetrievalTicketId() + ")" : "")
+                        + ", đang mang về quầy");
+        StoragePlace place = storagePlaceOf(saved);
+        String message = "Đồ của đơn " + saved.getOrderCode() + " đã được lấy ra khỏi tủ và đang mang về kho tại quầy"
+                + (place != null && StringUtils.hasText(place.name()) ? " " + place.name() : "")
+                + ". Bạn sẽ nhận thông báo khi đồ tới quầy.";
+        for (Long userId : storageRecipients(saved)) {
+            notifyQuietly(userId, "Đồ đang được mang về quầy", message, "ORDER_STORAGE_IN_TRANSIT", saved.getId());
         }
-        return response;
+        publishStatusChanged(saved, "EXPIRED");
+        return toResponse(saved);
+    }
+
+    /// locker-service: KTV báo đã cho đồ vào kho tại quầy (kèm ảnh) ⇒ "Chờ xác nhận lưu kho". Gọi lại thì bỏ qua.
+    @Transactional
+    public OrderResponse markStorageDelivered(Long id, StorageRetrievedNotice notice) {
+        LockerOrder order = orderRepository.findByIdForUpdate(id).orElseThrow(() -> new NotFoundException("Order", id));
+        if ("EXPIRED".equals(order.getStatus())
+                && (STORAGE_DELIVERED.equals(order.getStorageStage()) || STORAGE_IN_STORAGE.equals(order.getStorageStage()))) {
+            return toResponse(order);
+        }
+        if (!"EXPIRED".equals(order.getStatus()) || !STORAGE_IN_TRANSIT.equals(order.getStorageStage())) {
+            throw new BusinessException("ORDER_STORAGE_STAGE_INVALID", "Đơn chưa ở giai đoạn đang mang về kho");
+        }
+        Long technicianId = notice == null ? null : notice.technicianId();
+        order.setStorageStage(STORAGE_DELIVERED);
+        order.setStorageDeliveredAt(LocalDateTime.now());
+        order.setStorageDeliveredBy(technicianId);
+        LockerOrder saved = orderRepository.save(order);
+        addHistory(saved.getId(), "EXPIRED", "EXPIRED", technicianId, "KTV đã cho đồ vào kho, chờ admin xác nhận");
+        publishStatusChanged(saved, "EXPIRED");
+        return toResponse(saved);
+    }
+
+    /// locker-service: mã OTP mở ô mới cho KTV (mã cũ hết hạn, đổi KTV). Chỉ khi đồ còn trong ô.
+    @Transactional
+    public Map<String, Object> renewStorageRetrievalCode(Long id, LocalDateTime expiresAt) {
+        LockerOrder order = orderRepository.findByIdForUpdate(id).orElseThrow(() -> new NotFoundException("Order", id));
+        if (!"EXPIRED".equals(order.getStatus()) || !STORAGE_AWAITING_RETRIEVAL.equals(order.getStorageStage())) {
+            throw new BusinessException("ORDER_STORAGE_STAGE_INVALID", "Đồ không còn trong ô — không cấp mã mở ô");
+        }
+        order.setPinCode(generatePinCode());
+        order.setPinCodeIssuedAt(LocalDateTime.now());
+        order.setStorageCodeExpiresAt(expiresAt != null ? expiresAt : LocalDateTime.now().plusHours(12));
+        LockerOrder saved = orderRepository.save(order);
+        addHistory(saved.getId(), "EXPIRED", "EXPIRED", null, "Cấp mã mở ô mới cho KTV mang đồ về kho");
+        return Map.of("code", saved.getPinCode(), "expiresAt", saved.getStorageCodeExpiresAt().toString());
+    }
+
+    /// Admin xác nhận đã lưu kho (ảnh, ghi chú tuỳ chọn) ⇒ "Đã ở quầy": từ lúc này mới báo khách tới nhận và
+    /// trao trả. Nhận cả khi KTV chưa bấm "Đã cho vào kho" (đồ đã tới quầy).
+    @Transactional
+    public OrderResponse markStorageReceived(Long id, Long adminId) {
+        return markStorageReceived(id, adminId, null, null);
+    }
+
+    @Transactional
+    public OrderResponse markStorageReceived(Long id, Long adminId, String photoUrl, String note) {
+        LockerOrder order = orderRepository.findByIdForUpdate(id).orElseThrow(() -> new NotFoundException("Order", id));
+        if (!"EXPIRED".equals(order.getStatus())
+                || !(STORAGE_IN_TRANSIT.equals(order.getStorageStage()) || STORAGE_DELIVERED.equals(order.getStorageStage()))) {
+            throw new BusinessException(
+                    "ORDER_STORAGE_NOT_IN_TRANSIT",
+                    STORAGE_AWAITING_RETRIEVAL.equals(order.getStorageStage())
+                            ? "KTV chưa lấy hàng ra khỏi ô"
+                            : "Đơn không ở giai đoạn chờ về kho");
+        }
+        order.setStorageReceivedPhotoUrl(StringUtils.hasText(photoUrl) ? photoUrl : null);
+        order.setStorageReceivedNote(StringUtils.hasText(note) ? note.trim() : null);
+        order.setStorageStage(STORAGE_IN_STORAGE);
+        order.setStorageReceivedAt(LocalDateTime.now());
+        order.setStorageReceivedBy(adminId);
+        LockerOrder saved = orderRepository.save(order);
+        addHistory(saved.getId(), "EXPIRED", "EXPIRED", adminId,
+                "Admin xác nhận đã lưu kho" + (saved.getStorageReceivedNote() != null ? ": " + saved.getStorageReceivedNote() : ""));
+        StoragePlace place = storagePlaceOf(saved);
+        BigDecimal due = amountDueOf(saved);
+        String at = place != null && StringUtils.hasText(place.name()) ? "quầy " + place.name() : "quầy cửa hàng";
+        String message = "Đồ của đơn " + saved.getOrderCode() + " đã ở " + at
+                + (place != null && StringUtils.hasText(place.address()) ? " (" + place.address() + ")" : "")
+                + ". Mời bạn tới nhận, mang theo điện thoại đã đăng ký"
+                + (due.signum() > 0 ? " và thanh toán " + formatVnd(due) + " còn thiếu" : "") + ".";
+        for (Long userId : storageRecipients(saved)) {
+            notifyQuietly(userId, "Đồ đã ở quầy, mời tới nhận", message, "ORDER_STORAGE_READY", saved.getId());
+        }
+        emailStorageUpdate(saved, "Đồ của đơn " + saved.getOrderCode() + " đã ở quầy, mời bạn tới nhận",
+                "Đồ đã ở quầy, mời bạn tới nhận", message, place, due);
+        publishStatusChanged(saved, "EXPIRED");
+        return toResponse(saved);
+    }
+
+    /// Báo khách và người nhận (app + email): đơn quá hạn quá lâu, không lấy tại tủ được nữa; đồ sẽ mang về quầy.
+    private void notifyStorageStarted(LockerOrder order) {
+        StoragePlace place = storagePlaceOf(order);
+        BigDecimal due = amountDueOf(order);
+        String at = place != null && StringUtils.hasText(place.name()) ? "quầy " + place.name() : "quầy cửa hàng của tủ";
+        String message = "Đơn " + order.getOrderCode() + " đã quá hạn lấy hàng quá lâu nên không lấy tại tủ được nữa. "
+                + "Nhân viên sẽ mang đồ về " + at
+                + (place != null && StringUtils.hasText(place.address()) ? " (" + place.address() + ")" : "")
+                + "; bạn sẽ nhận thông báo khi đồ đã tới quầy để tới nhận"
+                + (due.signum() > 0 ? " (cần thanh toán " + formatVnd(due) + " còn thiếu)" : "") + ".";
+        for (Long userId : storageRecipients(order)) {
+            notifyQuietly(userId, "Đơn quá hạn: đồ sẽ chuyển về quầy", message, "ORDER_EXPIRED", order.getId());
+        }
+        emailStorageUpdate(order, "Đơn " + order.getOrderCode() + " quá hạn lấy hàng — đồ sẽ chuyển về quầy",
+                "Đồ sẽ được chuyển về quầy", message, place, due);
+    }
+
+    /// Chủ đơn và người nhận có tài khoản (không trùng nhau).
+    private static List<Long> storageRecipients(LockerOrder order) {
+        List<Long> ids = new ArrayList<>();
+        if (order.getUserId() != null) {
+            ids.add(order.getUserId());
+        }
+        if (order.getReceiverId() != null && !ids.contains(order.getReceiverId())) {
+            ids.add(order.getReceiverId());
+        }
+        return ids;
+    }
+
+    /// Thư cho chủ đơn (email tài khoản) và người nhận (email trên đơn), gửi sau commit, không ném lỗi.
+    private void emailStorageUpdate(
+            LockerOrder order, String subject, String headline, String message, StoragePlace place, BigDecimal due) {
+        Long orderId = order.getId();
+        String code = order.getOrderCode();
+        Long ownerId = order.getUserId();
+        String receiverEmail = order.getReceiverEmail();
+        String receiverName = order.getReceiverName();
+        List<DroneDeliveryEmailTemplate.Detail> details = new ArrayList<>();
+        details.add(new DroneDeliveryEmailTemplate.Detail("Mã đơn", code));
+        if (place != null && StringUtils.hasText(place.name())) {
+            details.add(new DroneDeliveryEmailTemplate.Detail("Quầy nhận đồ", place.name()));
+        }
+        if (place != null && StringUtils.hasText(place.address())) {
+            details.add(new DroneDeliveryEmailTemplate.Detail("Địa chỉ", place.address()));
+        }
+        if (place != null && StringUtils.hasText(place.contactPhone())) {
+            details.add(new DroneDeliveryEmailTemplate.Detail("Điện thoại quầy", place.contactPhone()));
+        }
+        if (due != null && due.signum() > 0) {
+            details.add(new DroneDeliveryEmailTemplate.Detail("Cần thanh toán", formatVnd(due)));
+        }
+        Runnable send = () -> {
+            List<String> sent = new ArrayList<>();
+            try {
+                var response = ownerId == null ? null : userClient.getUser(ownerId);
+                UserSummary owner = response == null ? null : response.data();
+                if (owner != null && StringUtils.hasText(owner.email())) {
+                    String name = StringUtils.hasText(owner.fullName()) ? owner.fullName().trim() : "bạn";
+                    sendStorageEmail(owner.email().trim(), name, code, subject, headline, message, details, owner.language());
+                    sent.add(owner.email().trim().toLowerCase());
+                }
+            } catch (Exception ex) {
+                log.warn("Could not email the owner of order {} about storage: {}", orderId, ex.getMessage());
+            }
+            try {
+                if (StringUtils.hasText(receiverEmail) && !sent.contains(receiverEmail.trim().toLowerCase())) {
+                    String name = StringUtils.hasText(receiverName) ? receiverName.trim() : "bạn";
+                    sendStorageEmail(receiverEmail.trim(), name, code, subject, headline, message, details, null);
+                }
+            } catch (Exception ex) {
+                log.warn("Could not email the receiver of order {} about storage: {}", orderId, ex.getMessage());
+            }
+        };
+        if (!TransactionSynchronizationManager.isSynchronizationActive()) {
+            send.run();
+            return;
+        }
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCommit() {
+                send.run();
+            }
+        });
+    }
+
+    private void sendStorageEmail(String email, String name, String code, String subject, String headline,
+                                  String message, List<DroneDeliveryEmailTemplate.Detail> details, String language) {
+        notificationClient.notifyGuest(new GuestNotification.Request(
+                null, email, subject, "Lock.R: " + subject, message,
+                DroneDeliveryEmailTemplate.storage(name, code, headline, message, details, STORAGE_EMAIL_FOOTER),
+                language));
+    }
+
+    static final String STORAGE_EMAIL_FOOTER = "Khi tới quầy, nhân viên sẽ hỏi 4 số cuối điện thoại của bạn và chụp ảnh "
+            + "xác nhận lúc trao đồ. Xem bản đồ chỉ đường tới quầy trong mục Đơn tủ của ứng dụng Lock.R.";
+
+    /// Cửa hàng (quầy) của tủ chứa đơn — để báo khách và app hiện bản đồ. null khi không tra được.
+    private StoragePlace storagePlaceOf(LockerOrder order) {
+        if (storeLookupClient == null) {
+            return null;
+        }
+        Long storeId = order.getStoreId();
+        if (storeId == null) {
+            LockerInfo locker = lockerInfo(order.getLockerId());
+            storeId = locker == null ? null : locker.storeId();
+        }
+        if (storeId == null) {
+            return null;
+        }
+        try {
+            var response = storeLookupClient.getStores(List.of(storeId));
+            var stores = response == null ? null : response.data();
+            if (stores == null || stores.isEmpty()) {
+                return null;
+            }
+            var store = stores.get(0);
+            return new StoragePlace(store.id(), store.name(), store.address(), store.contactPhone(),
+                    store.latitude(), store.longitude());
+        } catch (Exception ex) {
+            log.debug("Store {} lookup failed for the storage place: {}", storeId, ex.getMessage());
+            return null;
+        }
     }
 
     // G4: trạng thái ô bên locker-service là bản sao best-effort của đơn
@@ -2424,6 +2730,14 @@ public class OrderService {
             }
             if (order.getSourceBoxId() != null) {
                 heldBoxIds.add(order.getSourceBoxId());
+            }
+        }
+
+        // Đơn quá hạn đã chuyển sang lưu kho nhưng KTV chưa lấy đồ ra: ô vẫn giữ đồ.
+        for (LockerOrder order : orderRepository.findByStatusAndStorageStageOrderByCreatedAtDesc(
+                "EXPIRED", STORAGE_AWAITING_RETRIEVAL)) {
+            if (order.getStorageRetrievalBoxId() != null) {
+                heldBoxIds.add(order.getStorageRetrievalBoxId());
             }
         }
 
@@ -2595,6 +2909,9 @@ public class OrderService {
     }
 
     private void assertAccessCredentialActive(LockerOrder order) {
+        if (isStorageRetrievalCode(order)) {
+            return;
+        }
         if (!Set.of("INITIALIZED", "STORING", "RETURNED").contains(order.getStatus())) {
             throw new BusinessException("INVALID_ACCESS_CODE", "Access code is no longer active");
         }
@@ -2704,7 +3021,8 @@ public class OrderService {
             return BigDecimal.ZERO;
         }
         // Đơn đã kết thúc: phí quá hạn đã chốt, không tính tiếp theo đồng hồ.
-        if ("COMPLETED".equals(order.getStatus()) || "CANCELED".equals(order.getStatus())) {
+        if ("COMPLETED".equals(order.getStatus()) || "CANCELED".equals(order.getStatus())
+                || "EXPIRED".equals(order.getStatus())) {
             return order.getExtraFee() == null ? BigDecimal.ZERO : order.getExtraFee();
         }
         // Nếu đơn đã thanh toán xong và đang trong thời gian ân hạn (grace period) để lấy đồ:
@@ -2845,7 +3163,18 @@ public class OrderService {
         return OrderAccessPolicy.blockReason(order, rules, LocalDateTime.now(), calculatePickupOvertimeFee(order));
     }
 
+    /// Mã của đơn EXPIRED chờ KTV lấy đồ là OTP mở ô của KTV, còn hạn thì dùng được (không đòi phí của khách).
+    private static boolean isStorageRetrievalCode(LockerOrder order) {
+        return "EXPIRED".equals(order.getStatus())
+                && STORAGE_AWAITING_RETRIEVAL.equals(order.getStorageStage())
+                && order.getStorageCodeExpiresAt() != null
+                && LocalDateTime.now().isBefore(order.getStorageCodeExpiresAt());
+    }
+
     private void assertPaidBeforePickup(LockerOrder order) {
+        if (isStorageRetrievalCode(order)) {
+            return;
+        }
         if ("DRONE_DELIVERY".equalsIgnoreCase(order.getType())) {
             if (!"READY_FOR_PICKUP".equalsIgnoreCase(order.getDeliveryStage())) {
                 return;
@@ -2939,8 +3268,9 @@ public class OrderService {
                 order.getServiceCategory(),
                 order.getStatus(),
                 order.getDeliveryStage(),
-                order.getPinCode(),
-                qrTokenService.issue(order.getId(), order.getPinCode()),
+                // Đơn EXPIRED: mã (nếu có) là OTP mở ô của KTV — không trả cho khách.
+                "EXPIRED".equals(order.getStatus()) ? null : order.getPinCode(),
+                "EXPIRED".equals(order.getStatus()) ? null : qrTokenService.issue(order.getId(), order.getPinCode()),
                 order.getActualWeight(),
                 order.getWeightUnit(),
                 order.getExtraFee(),
@@ -2999,7 +3329,9 @@ public class OrderService {
                 order.getPendingExtensionHours(),
                 order.getPendingExtensionFee(),
                 extendedHours > 0 ? extendedHours : null,
-                initialDurationHours);
+                initialDurationHours,
+                "EXPIRED".equals(order.getStatus()) ? order.getStorageStage() : null,
+                "EXPIRED".equals(order.getStatus()) ? storagePlaceOf(order) : null);
     }
 
     /// Chỉ khi KTV chưa cầm kiện: sau đó mã không còn dùng vào việc gì.
