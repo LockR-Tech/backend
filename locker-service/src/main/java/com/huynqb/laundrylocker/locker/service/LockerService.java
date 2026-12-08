@@ -13,6 +13,7 @@ import com.huynqb.laundrylocker.common.security.UserRoles;
 import com.huynqb.laundrylocker.common.util.DeleteReason;
 import com.huynqb.laundrylocker.locker.client.IotClient;
 import com.huynqb.laundrylocker.locker.client.OrderClient;
+import com.huynqb.laundrylocker.locker.client.StorageRetrievedNotice;
 import com.huynqb.laundrylocker.locker.client.UserClient;
 import com.huynqb.laundrylocker.locker.dto.BoxIncidentNotice;
 import com.huynqb.laundrylocker.locker.dto.*;
@@ -151,6 +152,8 @@ public class LockerService {
 
     public static final String TICKET_TYPE_DRONE_MAINTENANCE = "DRONE_MAINTENANCE";
     public static final String TICKET_TYPE_LOCKER_MAINTENANCE = "LOCKER_MAINTENANCE";
+    /// Phiếu "mang đồ quá hạn về kho": order-service giao khi đơn quá hạn lấy hàng quá lâu.
+    public static final String TICKET_TYPE_STORAGE_RETRIEVAL = "STORAGE_RETRIEVAL";
 
     @Transactional
     public LockerResponse createLocker(LockerRequest request) {
@@ -1824,6 +1827,133 @@ public class LockerService {
         return toReport(saved);
     }
 
+    static boolean isStorageRetrieval(LockerReport report) {
+        return report != null && TICKET_TYPE_STORAGE_RETRIEVAL.equalsIgnoreCase(report.getTicketType());
+    }
+
+    /// Đơn quá hạn lấy hàng quá lâu ⇒ giao phiếu "mang đồ quá hạn về kho" cho KTV phụ trách tủ. Hạn xử lý
+    /// `storage-retrieval-sla-hours` (mặc định 12 giờ); trễ hạn bị tính vào chế tài KTV (cảnh báo, hạn chế,
+    /// đình chỉ) như phiếu sự cố. Tủ chưa có KTV phụ trách ⇒ phiếu chờ mọi KTV tủ nhận. Gọi lại cho cùng đơn
+    /// trả về phiếu đang mở (job quá hạn thử lại khi lần trước lỗi mạng).
+    @Transactional
+    public LockerReportResponse createStorageRetrievalTask(StorageRetrievalTaskRequest request) {
+        Optional<LockerReport> existing = reportRepository.findFirstByOrderIdAndTicketTypeAndStatusInOrderByCreatedAtDesc(
+                request.orderId(), TICKET_TYPE_STORAGE_RETRIEVAL, OPEN_REPORT_STATUSES);
+        if (existing.isPresent()) {
+            return toReport(existing.get());
+        }
+        LockerUnit locker = lockerRepository.findById(request.lockerId())
+                .orElseThrow(() -> new NotFoundException("Locker", request.lockerId()));
+        Integer boxNumber = request.boxNumber() != null
+                ? request.boxNumber()
+                : boxRepository.findById(request.boxId()).map(LockerBox::getBoxNumber).orElse(null);
+        String code = StringUtils.hasText(request.orderCode()) ? request.orderCode().trim() : "#" + request.orderId();
+        String store = StringUtils.hasText(request.storeName()) ? request.storeName().trim() : "cửa hàng của tủ";
+        LocalDateTime now = LocalDateTime.now();
+
+        LockerReport report = new LockerReport();
+        report.setLockerId(locker.getId());
+        report.setCategory(ReportCategory.BOX);
+        report.setBoxId(request.boxId());
+        report.setTicketType(TICKET_TYPE_STORAGE_RETRIEVAL);
+        report.setUserId(0L);
+        report.setOrderId(request.orderId());
+        report.setOrderCode(code);
+        report.setTitle("Mang đồ quá hạn về kho — đơn " + code + (boxNumber != null ? ", ô số " + boxNumber : ""));
+        StringBuilder description = new StringBuilder("Đơn ").append(code)
+                .append(" đã quá hạn lấy hàng và chuyển sang lưu kho; khách không mở ô này được nữa. ")
+                .append("Mở ô (Mở tủ khẩn cấp), lấy đồ ra, chụp ảnh rồi mang về quầy ").append(store);
+        if (StringUtils.hasText(request.storeAddress())) {
+            description.append(" (").append(request.storeAddress().trim()).append(')');
+        }
+        description.append(" và bấm \"Đã lấy đồ ra\". Quầy sẽ xác nhận \"Đã nhận vào kho\" khi nhận đồ.");
+        if (StringUtils.hasText(request.note())) {
+            description.append(' ').append(request.note().trim());
+        }
+        report.setDescription(description.toString());
+        report.setSlaDueAt(now.plusHours(rules.storageRetrievalSlaHours()));
+        Long technicianId = locker.getAssignedTechnicianId();
+        if (technicianId != null) {
+            report.setAssignedToUserId(technicianId);
+            report.setAssignedAt(now);
+            report.setStatus("IN_PROGRESS");
+        }
+        report.setRoutedToUserId(technicianId);
+        LockerReport saved = reportRepository.save(report);
+        audit(reportEntry("REPORT_CREATED", saved).change(null, saved.getStatus()).note(saved.getTitle()), null, "SYSTEM");
+        if (technicianId != null) {
+            publishStaffNotification(
+                    DomainEventNames.LOCKER_REPORT_ASSIGNED, technicianId, saved.getId(), "LOCKER_REPORT",
+                    "Việc mới: mang đồ quá hạn về kho",
+                    "Phiếu RPT-" + saved.getId() + ": lấy đồ của đơn " + code
+                            + (boxNumber != null ? " ở ô số " + boxNumber : "") + " tại tủ " + locker.getName()
+                            + " và mang về quầy " + store + " trong " + rules.storageRetrievalSlaHours() + " giờ.");
+        } else {
+            notifyRouted(saved, locker);
+        }
+        return toReport(saved);
+    }
+
+    /// KTV xác nhận đã lấy đồ quá hạn ra khỏi ô (bắt buộc có ảnh): ô về AVAILABLE, phiếu RESOLVED và
+    /// order-service chuyển đơn sang "Đang mang về kho". order-service lỗi ⇒ huỷ cả thao tác, phiếu vẫn mở.
+    @Transactional
+    public LockerReportResponse completeStorageRetrieval(
+            Long reportId, Long userId, StorageRetrievedRequest request, boolean admin) {
+        LockerReport report =
+                reportRepository.findById(reportId).orElseThrow(() -> new NotFoundException("LockerReport", reportId));
+        if (!isStorageRetrieval(report)) {
+            throw new BusinessException(
+                    "REPORT_NOT_STORAGE_RETRIEVAL", "Phiếu này không phải việc mang đồ quá hạn về kho",
+                    HttpStatus.CONFLICT);
+        }
+        assertNotResolved(report);
+        if (!admin) {
+            assertInProgress(report, "Nhận việc trước khi xác nhận đã lấy đồ ra khỏi ô");
+            if (userId == null || !userId.equals(report.getAssignedToUserId())) {
+                throw new BusinessException(
+                        "REPORT_NOT_ASSIGNED", "Chỉ KTV đang được giao phiếu mới xác nhận được việc lấy đồ",
+                        HttpStatus.FORBIDDEN);
+            }
+        }
+        String note = request != null && StringUtils.hasText(request.note()) ? request.note().trim() : null;
+        if (request != null && request.attachments() != null && !request.attachments().isEmpty()) {
+            attachmentService.addByStaff(
+                    report.getId(), AttachmentStage.RESOLUTION.name(),
+                    "[ĐÃ LẤY ĐỒ RA] " + (note != null ? note : "Ảnh đồ đã lấy ra khỏi ô"),
+                    request.attachments(), userId, admin);
+        }
+        if (!attachmentService.hasStage(report.getId(), AttachmentStage.RESOLUTION)) {
+            throw new BusinessException(
+                    "STORAGE_RETRIEVAL_PHOTO_REQUIRED",
+                    "Chụp ít nhất một ảnh đồ đã lấy ra khỏi ô trước khi xác nhận");
+        }
+        if (report.getBoxId() != null) {
+            releaseBox(report.getBoxId());
+        }
+        String previousStatus = report.getStatus();
+        report.setStatus("RESOLVED");
+        report.setResolvedByUserId(userId);
+        report.setResolvedAt(LocalDateTime.now());
+        LockerReport saved = reportRepository.save(report);
+        audit(reportEntry("REPORT_RESOLVED", saved)
+                .change(previousStatus, "RESOLVED")
+                .note("Đã lấy đồ ra khỏi ô, đang mang về quầy" + (note != null ? " — " + note : "")),
+                userId, admin ? "ADMIN" : null);
+        if (saved.getOrderId() != null) {
+            orderClient.storageRetrieved(saved.getOrderId(), new StorageRetrievedNotice(userId, saved.getId()));
+        }
+        return toReport(saved);
+    }
+
+    private static void assertNotStorageRetrieval(LockerReport report) {
+        if (isStorageRetrieval(report)) {
+            throw new BusinessException(
+                    "STORAGE_RETRIEVAL_USE_DEDICATED_ACTION",
+                    "Phiếu mang đồ quá hạn về kho chỉ hoàn tất bằng nút \"Đã lấy đồ ra\"",
+                    HttpStatus.CONFLICT);
+        }
+    }
+
     /// Admin chủ động phân công một phiếu sự cố cho kỹ thuật viên đúng mảng (phiếu drone ⇒ KTV drone).
     @Transactional
     public LockerReportResponse assignReport(Long reportId, Long technicianId) {
@@ -2107,6 +2237,7 @@ public class LockerService {
     private LockerReport closeReport(
             LockerReport report, Long userId, ResolveReportRequest request, boolean admin) {
         assertNotResolved(report);
+        assertNotStorageRetrieval(report);
         if (!admin) {
             assertInProgress(report, "Phiếu chưa được tiếp nhận xử lý — vui lòng nhận việc trước khi hoàn tất");
             if (userId == null || !userId.equals(report.getAssignedToUserId())) {
@@ -7142,6 +7273,7 @@ public class LockerService {
         LockerReport report = reportRepository.findById(reportId)
                 .orElseThrow(() -> new NotFoundException("LockerReport", reportId));
         assertNotResolved(report);
+        assertNotStorageRetrieval(report);
         assertInProgress(report, "Phiếu chưa được tiếp nhận xử lý — vui lòng nhận việc trước khi xử lý sự cố ô");
         if (!UserRoles.isAdmin(rolesHeader) && (userId == null || !userId.equals(report.getAssignedToUserId()))) {
             throw new BusinessException(
@@ -7445,6 +7577,7 @@ public class LockerService {
         LockerReport report = reportRepository.findById(reportId)
                 .orElseThrow(() -> new NotFoundException("LockerReport", reportId));
         assertNotResolved(report);
+        assertNotStorageRetrieval(report);
         boolean admin = UserRoles.isAdmin(rolesHeader);
         if (!admin) {
             assertInProgress(report, "Phiếu chưa được tiếp nhận xử lý — vui lòng nhận việc trước khi từ chối");

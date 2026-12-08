@@ -358,6 +358,31 @@ public class LockerOrder {
     @Column(name = "failed_at")
     private LocalDateTime failedAt;
 
+    /// Giai đoạn lưu kho của đơn EXPIRED (V44): AWAITING_RETRIEVAL (đồ còn trong ô, đã giao KTV mang về) →
+    /// IN_TRANSIT (KTV đã lấy ra, ô đã nhả) → IN_STORAGE (quầy đã nhận). null ở các trạng thái khác.
+    @Column(name = "storage_stage", length = 30)
+    private String storageStage;
+
+    /// Phiếu "mang đồ quá hạn về kho" bên locker-service; null ⇒ chưa giao được (job thử lại).
+    @Column(name = "storage_retrieval_ticket_id")
+    private Long storageRetrievalTicketId;
+
+    /// Ô đang giữ đồ lúc chuyển sang lưu kho (giữ lại sau khi đơn bỏ tham chiếu ô, để tra cứu).
+    @Column(name = "storage_retrieval_box_id")
+    private Long storageRetrievalBoxId;
+
+    @Column(name = "storage_retrieved_at")
+    private LocalDateTime storageRetrievedAt;
+
+    @Column(name = "storage_retrieved_by")
+    private Long storageRetrievedBy;
+
+    @Column(name = "storage_received_at")
+    private LocalDateTime storageReceivedAt;
+
+    @Column(name = "storage_received_by")
+    private Long storageReceivedBy;
+
     @Column(name = "idempotency_key", length = 120)
     private String idempotencyKey;
 

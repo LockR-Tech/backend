@@ -18,6 +18,7 @@ public class LockerSettingsCatalog implements SettingsCatalog {
 
     public static final String SLA_HOURS = "app.maintenance.sla-hours";
     public static final String SLA_MAX_EXTENSIONS = "app.maintenance.sla-max-extensions";
+    public static final String STORAGE_RETRIEVAL_SLA_HOURS = "app.maintenance.storage-retrieval-sla-hours";
     public static final String SLA_MAX_HOURS_PER_EXTENSION = "app.maintenance.sla-max-hours-per-extension";
     public static final String TECHNICIAN_CLAIM_BLOCK_OVERDUE = "app.maintenance.technician-claim-block-overdue";
     public static final String PENALTY_WARNING_OVERDUE = "app.maintenance.penalty-warning-overdue";
@@ -57,6 +58,11 @@ public class LockerSettingsCatalog implements SettingsCatalog {
                 integer(SLA_HOURS, MAINTENANCE, "SLA xử lý phiếu bảo trì",
                         "Số giờ tối đa từ lúc tạo phiếu đến khi xử lý xong; quá mốc này phiếu bị tính trễ hạn.",
                         4, 1, 720, "giờ"),
+                integer(STORAGE_RETRIEVAL_SLA_HOURS, MAINTENANCE, "Hạn KTV mang đồ quá hạn về kho",
+                        "Đơn quá hạn lấy hàng bị chuyển sang lưu kho thì hệ thống giao phiếu cho KTV phụ trách tủ lấy đồ "
+                                + "ra khỏi ô và mang về quầy. Quá số giờ này phiếu bị tính trễ hạn như phiếu sự cố "
+                                + "(cảnh báo, hạn chế, đình chỉ nhận việc).",
+                        12, 1, 168, "giờ").asPublic(),
                 integer(SLA_MAX_EXTENSIONS, MAINTENANCE, "Số lần KTV được tự gia hạn SLA mỗi phiếu",
                         "KTV đang giữ phiếu tự gia hạn hạn xử lý tối đa số lần này (phải nêu lý do). "
                                 + "0 = KTV không được tự gia hạn; admin gia hạn trên web không tính vào giới hạn.",

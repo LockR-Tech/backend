@@ -173,6 +173,14 @@ public class OrderController {
         return ApiResponse.ok("ORDER_DROP_OPENED", "Drop-off opening recorded");
     }
 
+    /// locker-service: KTV đã lấy đồ quá hạn ra khỏi ô theo phiếu "mang đồ về kho" (ô đã nhả).
+    @PostMapping("/internal/orders/{id}/storage-retrieved")
+    public ApiResponse<OrderResponse> storageRetrieved(
+            @PathVariable Long id, @RequestBody(required = false) StorageRetrievedNotice notice) {
+        return ApiResponse.ok("ORDER_STORAGE_RETRIEVED", "Items taken out of the box",
+                orderService.markStorageRetrieved(id, notice));
+    }
+
     @GetMapping("/internal/orders/active-by-box/{boxId}")
     public ApiResponse<ActiveBoxOrderResponse> getActiveOrderByBox(@PathVariable Long boxId) {
         return ApiResponse.ok(orderService.getActiveOrderByBox(boxId));

@@ -49,6 +49,11 @@ public interface OrderClient {
             @PathVariable("id") Long id,
             @RequestParam("note") String note);
 
+    @PostMapping("/{id}/storage-retrieved")
+    ApiResponse<Map<String, Object>> storageRetrieved(
+            @PathVariable("id") Long id,
+            @RequestBody StorageRetrievedNotice notice);
+
     @GetMapping("/drone-technicians/busy-ids")
     ApiResponse<java.util.Set<Long>> getBusyDroneTechnicianIds();
 

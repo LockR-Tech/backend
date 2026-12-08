@@ -28,6 +28,17 @@ public final class OrderSpecifications {
         return in("paymentStatus", paymentStatuses);
     }
 
+    /// Giai đoạn lưu kho; IN_STORAGE gồm cả đơn luồng cũ chưa có giai đoạn (null).
+    public static Specification<LockerOrder> storageStageIn(Collection<String> stages) {
+        if (stages == null || stages.isEmpty()) {
+            return null;
+        }
+        boolean withLegacy = stages.contains("IN_STORAGE");
+        return (root, query, cb) -> withLegacy
+                ? cb.or(root.get("storageStage").in(stages), cb.isNull(root.get("storageStage")))
+                : root.get("storageStage").in(stages);
+    }
+
     public static Specification<LockerOrder> createdBetween(LocalDateTime from, LocalDateTime toExclusive) {
         if (from == null && toExclusive == null) {
             return null;

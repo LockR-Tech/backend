@@ -18,6 +18,11 @@ public class LockerRules {
         return settings.getInt(SLA_HOURS);
     }
 
+    /// Hạn (giờ) của phiếu "mang đồ quá hạn về kho" giao cho KTV phụ trách tủ.
+    public int storageRetrievalSlaHours() {
+        return settings.getInt(STORAGE_RETRIEVAL_SLA_HOURS);
+    }
+
     /// Số lần KTV được tự gia hạn SLA trên một phiếu (0 = không được tự gia hạn).
     public int slaMaxExtensions() {
         return settings.getInt(SLA_MAX_EXTENSIONS);

@@ -44,7 +44,7 @@ Chi tiết đơn › **Cập nhật trạng thái** chỉ hiện các bước h�
 
 - **Khởi tạo / Chờ điều phối → Đã huỷ**: huỷ mã mở ô, nhả ô, trả lại mã giảm giá và điểm. Đơn drone chỉ huỷ được khi KTV chưa lấy kiện. **Không tự hoàn tiền.**
 - **Đang giữ hàng → Hoàn thành**: chốt đơn đã trao hàng, nhả ô, huỷ mã. Chỉ dùng khi chắc chắn đồ đã lấy ra khỏi ô.
-- **Đang giữ hàng → Quá hạn**: dời về kho — chốt phí quá hạn, nhả ô, huỷ mã, báo khách. Phải có người thu gom đồ thật.
+- **Đang giữ hàng → Quá hạn**: chuyển sang lưu kho — chốt phí quá hạn, huỷ mã (khách không lấy tại tủ được nữa), giữ ô và giao phiếu **mang đồ quá hạn về kho** cho KTV phụ trách tủ (hạn mặc định 12 giờ, trễ hạn tính chế tài). KTV lấy đồ ra (ô mới được nhả), quầy bấm **Đã nhận vào kho**, rồi mới trao trả.
 - Đơn đã **hoàn thành, đã huỷ** không mở lại được. Đơn **đang lưu kho** chỉ đóng qua **Đồ lưu kho** › **Trao trả**.
 
 Đừng đổi tay để "chữa" lỗi mở ô: hãy xử lý phiếu sự cố của ô trước.

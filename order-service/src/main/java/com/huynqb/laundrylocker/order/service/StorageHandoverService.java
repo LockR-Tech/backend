@@ -50,6 +50,12 @@ public class StorageHandoverService {
         if (!AdminOrderQueryService.STORED_STATUS.equalsIgnoreCase(order.getStatus())) {
             throw new BusinessException("HANDOVER_ORDER_NOT_IN_STORAGE", "Đơn không còn nằm trong kho");
         }
+        // Đồ phải đã tới quầy (quầy bấm "Đã nhận vào kho"); null = đơn của luồng cũ, đã ở kho.
+        if (order.getStorageStage() != null && !"IN_STORAGE".equals(order.getStorageStage())) {
+            throw new BusinessException(
+                    "HANDOVER_ITEMS_NOT_AT_COUNTER",
+                    "Đồ chưa tới quầy — chờ KTV mang về và bấm \"Đã nhận vào kho\" trước khi trao trả");
+        }
         String type = request.recipientType() == null ? "" : request.recipientType().trim().toUpperCase(Locale.ROOT);
         if (!RECIPIENT_TYPES.contains(type)) {
             throw new BusinessException("HANDOVER_RECIPIENT_TYPE_INVALID", "recipientType không hợp lệ: " + request.recipientType());

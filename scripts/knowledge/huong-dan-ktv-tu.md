@@ -281,6 +281,14 @@ Báo lỗi hoặc chọn Không áp dụng phải ghi lý do. Xoá hết ảnh c
 - Các bước tự động chỉ đạt khi tủ thật sự báo về: bộ điều khiển online, cài sơ đồ ô xong, cấu hình phần cứng đã được tủ nhận, mọi ô mở thử thành công, nắp mở rồi đóng thành công.
 - App báo chưa đọc được dữ liệu tủ: các bước tự động đang hiện kết quả cũ, kéo xuống để thử lại; khi đó chưa gửi duyệt được.
 
+## Phiếu "Mang đồ quá hạn về kho" là gì?
+
+- Đơn để quá hạn lấy hàng quá lâu (mặc định 72 giờ) bị khoá lấy tại tủ; hệ thống giao cho KTV phụ trách tủ một phiếu **Mang đồ quá hạn về kho**, nằm sẵn trong **Việc của tôi** (tủ chưa có người phụ trách thì phiếu chờ KTV tủ nhận).
+- Hạn phiếu mặc định **12 giờ** (admin cấu hình «Hạn KTV mang đồ quá hạn về kho»). Trễ hạn bị tính như phiếu sự cố trễ hạn: cảnh báo, hạn chế nhận việc, đình chỉ.
+- Tới tủ, bấm **Mở ô lấy đồ** trong phiếu (mở khẩn cấp đúng ô, ghi nhật ký), lấy đồ ra, đóng cửa, chụp ảnh đồ rồi bấm **Đã lấy đồ ra**. Ô được trả về hoạt động; đơn chuyển "Đang mang về kho".
+- Mang đồ về quầy cửa hàng ghi trong phiếu. Quầy bấm **Đã nhận vào kho** khi nhận đồ.
+- Mở ô mà không thấy đồ: không bấm "Đã lấy đồ ra"; báo sự cố ô và báo admin để xử lý.
+
 ## Nhiệm vụ thu hồi kiện khi drone rơi hàng làm thế nào?
 
 1. Hệ thống giao cho KTV đang trong ca gần điểm rơi nhất; KTV tủ hoặc KTV drone đang rảnh. Không có ai phù hợp thì giao KTV phụ trách tủ gần điểm rơi, hoặc chờ admin phân công.

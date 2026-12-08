@@ -241,17 +241,47 @@ class OrderServiceBenefitsTest {
     }
 
     @Test
-    void adminExpireMovesOrderToStorageAndReleasesCell() {
+    void adminExpireLocksPickupKeepsCellAndGivesRetrievalTaskToTechnician() {
         LockerOrder order = existingOrder("STORING");
         order.setReceiveBoxId(301L);
         order.setPinCode("123456");
+        com.huynqb.laundrylocker.order.client.LockerTaskClient taskClient =
+                org.mockito.Mockito.mock(com.huynqb.laundrylocker.order.client.LockerTaskClient.class);
+        when(taskClient.createStorageRetrievalTask(any()))
+                .thenReturn(com.huynqb.laundrylocker.common.dto.ApiResponse.ok(java.util.Map.of("id", 77)));
+        orderService.setLockerTaskClient(taskClient);
 
         orderService.updateStatus(21L, "EXPIRED", 9L);
 
         assertEquals("EXPIRED", order.getStatus());
-        assertNull(order.getReceiveBoxId());
         assertNull(order.getPinCode());
-        verify(lockerClient).releaseBox(301L);
+        // Đồ còn trong ô ⇒ giữ ô tới khi KTV lấy đồ ra.
+        assertEquals(301L, order.getReceiveBoxId());
+        assertEquals("AWAITING_RETRIEVAL", order.getStorageStage());
+        assertEquals(301L, order.getStorageRetrievalBoxId());
+        assertEquals(77L, order.getStorageRetrievalTicketId());
+        verify(lockerClient, never()).releaseBox(anyLong());
+    }
+
+    @Test
+    void storageGoesFromTechnicianRetrievalToCounterReceipt() {
+        LockerOrder order = existingOrder("EXPIRED");
+        order.setReceiveBoxId(301L);
+        order.setStorageStage("AWAITING_RETRIEVAL");
+        order.setStorageRetrievalBoxId(301L);
+
+        assertEquals("ORDER_STORAGE_NOT_IN_TRANSIT", assertThrows(BusinessException.class,
+                () -> orderService.markStorageReceived(21L, 9L)).getCode());
+
+        orderService.markStorageRetrieved(21L, new com.huynqb.laundrylocker.order.dto.StorageRetrievedNotice(31L, 77L));
+        assertEquals("IN_TRANSIT", order.getStorageStage());
+        assertEquals(31L, order.getStorageRetrievedBy());
+        assertNull(order.getReceiveBoxId());
+
+        orderService.markStorageReceived(21L, 9L);
+        assertEquals("IN_STORAGE", order.getStorageStage());
+        assertEquals(9L, order.getStorageReceivedBy());
+        assertEquals("EXPIRED", order.getStatus());
     }
 
     @Test

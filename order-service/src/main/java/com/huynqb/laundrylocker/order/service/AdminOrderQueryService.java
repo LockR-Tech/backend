@@ -103,7 +103,16 @@ public class AdminOrderQueryService {
             Long lockerId,
             Long storeId,
             String q,
-            String sort) {
+            String sort,
+            /// Giai đoạn lưu kho của đơn EXPIRED; IN_STORAGE gồm cả đơn luồng cũ (null).
+            List<String> storageStages) {
+
+        public SearchCriteria(int page, int size, List<String> statuses, List<String> types, List<String> paymentStatuses,
+                              String from, String to, Long userId, Long receiverUserId, Long lockerId, Long storeId,
+                              String q, String sort) {
+            this(page, size, statuses, types, paymentStatuses, from, to, userId, receiverUserId, lockerId, storeId, q, sort,
+                    null);
+        }
     }
 
     @Transactional(readOnly = true)
@@ -131,6 +140,7 @@ public class AdminOrderQueryService {
                         OrderSpecifications.statusIn(criteria.statuses()),
                         OrderSpecifications.typeIn(criteria.types()),
                         OrderSpecifications.paymentStatusIn(criteria.paymentStatuses()),
+                        OrderSpecifications.storageStageIn(criteria.storageStages()),
                         OrderSpecifications.createdBetween(from, to),
                         OrderSpecifications.user(criteria.userId()),
                         OrderSpecifications.receiver(criteria.receiverUserId()),
@@ -246,6 +256,10 @@ public class AdminOrderQueryService {
         histories.values().forEach(list -> list.forEach(h -> userIds.add(h.getChangedByUserId())));
         storedEvents.values().forEach(h -> userIds.add(h.getChangedByUserId()));
         handovers.values().forEach(h -> userIds.add(h.getHandedOverByUserId()));
+        orders.forEach(o -> {
+            userIds.add(o.getStorageRetrievedBy());
+            userIds.add(o.getStorageReceivedBy());
+        });
 
         Lookup<UserSummary> users = resolver.users(userIds);
         Lookup<LockerInfo> lockers = resolver.lockers(lockerIds);
@@ -285,7 +299,8 @@ public class AdminOrderQueryService {
                 : historyRepository.findByOrderIdInOrderByCreatedAtAscIdAsc(storedIds);
         Map<Long, OrderStatusHistory> latest = new HashMap<>();
         for (OrderStatusHistory row : rows) {
-            if (STORED_STATUS.equalsIgnoreCase(row.getNewStatus())) {
+            // Chỉ dòng chuyển SANG lưu kho; các dòng EXPIRED → EXPIRED (KTV lấy đồ, quầy nhận) không phải mốc vào kho.
+            if (STORED_STATUS.equalsIgnoreCase(row.getNewStatus()) && !STORED_STATUS.equalsIgnoreCase(row.getOldStatus())) {
                 // Lịch sử cũ → mới: dòng sau đè dòng trước.
                 latest.put(row.getOrderId(), row);
             }
@@ -297,13 +312,21 @@ public class AdminOrderQueryService {
         if (!STORED_STATUS.equalsIgnoreCase(o.getStatus())) {
             return null;
         }
+        UserSummary retrievedBy = users.get(o.getStorageRetrievedBy());
+        UserSummary receivedBy = users.get(o.getStorageReceivedBy());
         if (event == null) {
             // Đơn cũ không còn dòng lịch sử: lấy mốc cập nhật cuối làm gần đúng.
-            return new Storage(o.getUpdatedAt(), null, null, null);
+            return new Storage(o.getUpdatedAt(), null, null, null, o.getStorageStage(), o.getStorageRetrievalTicketId(),
+                    o.getStorageRetrievalBoxId(), o.getStorageRetrievedAt(), o.getStorageRetrievedBy(),
+                    retrievedBy == null ? null : retrievedBy.fullName(), o.getStorageReceivedAt(), o.getStorageReceivedBy(),
+                    receivedBy == null ? null : receivedBy.fullName());
         }
         UserSummary actor = users.get(event.getChangedByUserId());
         return new Storage(event.getCreatedAt(), event.getChangedByUserId(),
-                actor == null ? null : actor.fullName(), event.getNote());
+                actor == null ? null : actor.fullName(), event.getNote(), o.getStorageStage(),
+                o.getStorageRetrievalTicketId(), o.getStorageRetrievalBoxId(), o.getStorageRetrievedAt(),
+                o.getStorageRetrievedBy(), retrievedBy == null ? null : retrievedBy.fullName(),
+                o.getStorageReceivedAt(), o.getStorageReceivedBy(), receivedBy == null ? null : receivedBy.fullName());
     }
 
     private AdminOrderResponse toResponse(

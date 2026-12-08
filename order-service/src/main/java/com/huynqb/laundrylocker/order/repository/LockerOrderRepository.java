@@ -19,6 +19,9 @@ public interface LockerOrderRepository extends JpaRepository<LockerOrder, Long>,
 
     List<LockerOrder> findByStatusOrderByCreatedAtDesc(String status);
 
+    /// Đơn EXPIRED theo giai đoạn lưu kho (AWAITING_RETRIEVAL / IN_TRANSIT / IN_STORAGE).
+    List<LockerOrder> findByStatusAndStorageStageOrderByCreatedAtDesc(String status, String storageStage);
+
     List<LockerOrder> findByStaffIdOrderByCreatedAtDesc(Long staffId);
 
     Optional<LockerOrder> findByOrderCode(String orderCode);

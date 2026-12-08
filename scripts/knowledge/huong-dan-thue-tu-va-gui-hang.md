@@ -104,7 +104,8 @@ Lưu ý khi gia hạn:
 
 ## Đồ quá hạn bị đưa về kho thì nhận lại thế nào?
 
-- Đơn **gửi hàng** và đơn giao drone để quá hạn lấy lâu hơn mức cho phép sẽ được chuyển về kho tại quầy, ô được trả lại và mã hết hiệu lực; đơn hiện trạng thái **Quá hạn**. Đơn thuê chỉ bị dời khi Lock.R bật chế độ này.
-- Mở đơn để **Thanh toán phí lưu kho** nếu còn nợ; đã trả đủ thì nút là **Nhận đồ tại quầy**. Đơn có đồ ở kho không tự đóng được trong ứng dụng.
+- Đơn **gửi hàng** và đơn giao drone để quá hạn lấy lâu hơn mức cho phép (mặc định 72 giờ) chuyển sang **Quá hạn**: mã hết hiệu lực, **không lấy tại tủ được nữa**, phí quá hạn được chốt. Đơn thuê chỉ bị chuyển khi Lock.R bật chế độ này.
+- Kỹ thuật viên phụ trách tủ được giao việc lấy đồ ra khỏi ô và mang về quầy cửa hàng của tủ. Bạn nhận thông báo trong ứng dụng và email ở từng bước: đồ sẽ chuyển về quầy, đồ đang được mang về, đồ **đã ở quầy** — chỉ từ lúc này mới tới nhận được.
+- Trong đơn có trang **Nhận đồ tại quầy** với bản đồ, địa chỉ, số điện thoại quầy và nút chỉ đường. Còn nợ thì **Thanh toán phí lưu kho** trước hoặc trả tại quầy. Đơn có đồ ở kho không tự đóng được trong ứng dụng.
 - Tới quầy, đọc **4 số cuối số điện thoại** của người gửi hoặc người nhận để nhân viên đối chiếu. Còn nợ thì trả tại quầy bằng tiền mặt hoặc chuyển khoản. Nhân viên chụp ảnh trao trả rồi đóng đơn.
 - Người tới nhận không có tên trên đơn cần cho biết họ tên, số điện thoại và lý do.

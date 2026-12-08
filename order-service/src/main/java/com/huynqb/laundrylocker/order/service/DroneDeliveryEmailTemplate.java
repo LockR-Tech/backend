@@ -67,6 +67,27 @@ final class DroneDeliveryEmailTemplate {
                 "#20A486");
     }
 
+    /// Đơn quá hạn lấy hàng: đồ chuyển về quầy / đã ở quầy, mời khách tới nhận.
+    static String storage(
+            String recipientName,
+            String orderCode,
+            String headline,
+            String introduction,
+            List<Detail> details,
+            String footer) {
+        String rows = details.stream().map(DroneDeliveryEmailTemplate::row).reduce("", String::concat);
+        return render(
+                recipientName,
+                orderCode,
+                "NHẬN ĐỒ TẠI QUẦY",
+                headline,
+                introduction,
+                rows,
+                footer,
+                "#0B2545",
+                "#EA580C");
+    }
+
     /// Sự cố trong lúc giao (rơi kiện, tạm dừng giữa chuyến, phương án xử lý): đơn chưa kết thúc nhưng người gửi /
     /// người nhận đã được báo "đang trên đường" nên phải biết chuyện gì đang xảy ra.
     static String incident(
