@@ -17,7 +17,7 @@ ONBOARDING = "fe/public/onboarding"
 ADMIN_MODULES: dict[str, list[str]] = {
     "admin-chung": ["admin-login", "admin-basics", "admin-dashboard", "admin-layout", "admin-preferences",
                     "admin-notifications", "admin-scheduler", "admin-audit-logs", "admin-guide-manual",
-                    "admin-mobile-notice"],
+                    "admin-processes", "admin-mobile-notice"],
     "admin-don-khach": ["admin-orders", "admin-order-", "admin-storage", "admin-users", "admin-user-",
                         "admin-feedback"],
     "admin-tien": ["admin-payment", "admin-refund", "admin-revenue", "admin-loyalty", "admin-promotions",
