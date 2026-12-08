@@ -1,7 +1,8 @@
 -- Đồ quá hạn về kho có giao việc (F2.09): đơn EXPIRED đi qua các giai đoạn lưu kho.
---   AWAITING_RETRIEVAL  đồ còn trong ô, đã giao phiếu cho KTV phụ trách tủ mang về kho (ô vẫn giữ, khách không mở được)
---   IN_TRANSIT          KTV đã lấy đồ ra khỏi ô (ô đã nhả), đang mang về quầy
---   IN_STORAGE          quầy đã xác nhận "Đã nhận vào kho"; chỉ lúc này mới trao trả cho khách
+--   AWAITING_RETRIEVAL  đồ còn trong ô; KTV phụ trách tủ có phiếu + mã OTP mở ô (mã mở ô của đơn, chỉ KTV thấy)
+--   IN_TRANSIT          KTV đã lấy hàng ra khỏi ô (ô đã nhả), đang mang về kho
+--   DELIVERED           KTV báo đã cho vào kho, chờ admin xác nhận
+--   IN_STORAGE          admin đã xác nhận đã lưu kho; chỉ lúc này mới báo khách tới nhận và trao trả
 ALTER TABLE order_schema.orders
     ADD COLUMN IF NOT EXISTS storage_stage                VARCHAR(30),
     ADD COLUMN IF NOT EXISTS storage_retrieval_ticket_id  BIGINT,
@@ -9,7 +10,12 @@ ALTER TABLE order_schema.orders
     ADD COLUMN IF NOT EXISTS storage_retrieved_at         TIMESTAMP,
     ADD COLUMN IF NOT EXISTS storage_retrieved_by         BIGINT,
     ADD COLUMN IF NOT EXISTS storage_received_at          TIMESTAMP,
-    ADD COLUMN IF NOT EXISTS storage_received_by          BIGINT;
+    ADD COLUMN IF NOT EXISTS storage_received_by          BIGINT,
+    ADD COLUMN IF NOT EXISTS storage_code_expires_at      TIMESTAMP,
+    ADD COLUMN IF NOT EXISTS storage_delivered_at         TIMESTAMP,
+    ADD COLUMN IF NOT EXISTS storage_delivered_by         BIGINT,
+    ADD COLUMN IF NOT EXISTS storage_received_photo_url   VARCHAR(1000),
+    ADD COLUMN IF NOT EXISTS storage_received_note        VARCHAR(500);
 
 -- Đơn đã ở kho từ trước (luồng cũ nhả ô ngay khi chuyển): coi như đã ở quầy.
 UPDATE order_schema.orders

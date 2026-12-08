@@ -4,6 +4,7 @@ import com.huynqb.laundrylocker.common.dto.ApiResponse;
 import com.huynqb.laundrylocker.common.dto.PageResponse;
 import com.huynqb.laundrylocker.order.dto.OrderResponse;
 import com.huynqb.laundrylocker.order.dto.StorageHandoverRequest;
+import com.huynqb.laundrylocker.order.dto.StorageReceivedRequest;
 import com.huynqb.laundrylocker.order.dto.UpdateOrderStatusRequest;
 import com.huynqb.laundrylocker.order.dto.admin.AdminOrderResponse;
 import com.huynqb.laundrylocker.order.dto.admin.OrderBriefResponse;
@@ -89,13 +90,14 @@ public class AdminOrderController {
                 "ORDER_STORAGE_HANDED_OVER", "Storage items handed over", storageHandoverService.handOver(id, request, adminId));
     }
 
-    /// Quầy xác nhận đã nhận đồ quá hạn KTV mang về (giai đoạn IN_TRANSIT → IN_STORAGE); sau đó mới trao trả được.
+    /// Admin xác nhận đã lưu kho đồ KTV mang về (ảnh, ghi chú tuỳ chọn); sau đó mới báo khách và trao trả được.
     @PostMapping("/api/admin/orders/{id}/storage-received")
     public ApiResponse<OrderResponse> storageReceived(
             @PathVariable Long id,
+            @Valid @RequestBody(required = false) StorageReceivedRequest request,
             @RequestHeader("X-User-Id") Long adminId) {
         return ApiResponse.ok("ORDER_STORAGE_RECEIVED", "Items received into storage",
-                orderService.markStorageReceived(id, adminId));
+                storageHandoverService.receive(id, request, adminId));
     }
 
     /// Admin gỡ sự cố ô trên đơn bằng tay — dùng cho đơn được đánh dấu từ lịch sử khi nâng cấp mà phiếu

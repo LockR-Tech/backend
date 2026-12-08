@@ -126,7 +126,7 @@ class LockerServiceStorageRetrievalTest {
                 .thenReturn(Optional.empty());
 
         var response = service.createStorageRetrievalTask(new com.huynqb.laundrylocker.locker.dto.StorageRetrievalTaskRequest(
-                88L, "ORD-88", LOCKER_ID, BOX_ID, null, "Cửa hàng A", "1 Đường B", null));
+                88L, "ORD-88", LOCKER_ID, BOX_ID, null, "Cửa hàng A", "1 Đường B", null, "246810"));
 
         ArgumentCaptor<LockerReport> saved = ArgumentCaptor.forClass(LockerReport.class);
         verify(reportRepository, atLeastOnce()).save(saved.capture());
@@ -139,23 +139,16 @@ class LockerServiceStorageRetrievalTest {
         long hours = java.time.Duration.between(java.time.LocalDateTime.now(), task.getSlaDueAt()).toHours();
         assertTrue(hours >= 11 && hours <= 12, "hạn mặc định 12 giờ, có " + hours);
         assertEquals("OCCUPIED", box.getStatus(), "đồ còn trong ô: không đụng tới ô");
-        assertNotNull(response);
+        assertEquals("246810", task.getRetrievalCode());
+        assertEquals(task.getSlaDueAt(), task.getRetrievalCodeExpiresAt());
+        assertEquals("246810", response.retrievalCode());
     }
 
     @Test
-    void retrievalNeedsAPhotoThenReleasesTheBoxAndTellsOrderService() {
+    void retrievalThenDeliveryEachNeedAPhoto() {
         box.setStatus("OCCUPIED");
-        LockerReport task = new LockerReport();
-        task.setId(500L);
-        task.setLockerId(LOCKER_ID);
-        task.setBoxId(BOX_ID);
-        task.setOrderId(88L);
-        task.setTicketType("STORAGE_RETRIEVAL");
-        task.setStatus("IN_PROGRESS");
-        task.setAssignedToUserId(TECH);
-        task.setTitle("Mang đồ quá hạn về kho");
-        when(reportRepository.findById(500L)).thenReturn(Optional.of(task));
-        when(attachmentService.hasStage(500L, AttachmentStage.RESOLUTION)).thenReturn(false);
+        LockerReport task = storageTask();
+        when(attachmentService.hasStage(500L, AttachmentStage.PROGRESS)).thenReturn(false);
         when(boxRepository.save(any(LockerBox.class))).thenAnswer(invocation -> invocation.getArgument(0));
 
         BusinessException noPhoto = assertThrows(BusinessException.class,
@@ -163,16 +156,63 @@ class LockerServiceStorageRetrievalTest {
         assertEquals("STORAGE_RETRIEVAL_PHOTO_REQUIRED", noPhoto.getCode());
         verify(orderClient, never()).storageRetrieved(anyLong(), any());
 
+        BusinessException early = assertThrows(BusinessException.class,
+                () -> service.completeStorageDelivery(500L, TECH, null, false));
+        assertEquals("STORAGE_NOT_RETRIEVED", early.getCode());
+
         BusinessException generic = assertThrows(BusinessException.class,
                 () -> service.resolveReportAndClearFault(500L, TECH, null, false));
         assertEquals("STORAGE_RETRIEVAL_USE_DEDICATED_ACTION", generic.getCode());
 
-        when(attachmentService.hasStage(500L, AttachmentStage.RESOLUTION)).thenReturn(true);
+        when(attachmentService.hasStage(500L, AttachmentStage.PROGRESS)).thenReturn(true);
         service.completeStorageRetrieval(500L, TECH, null, false);
-
-        assertEquals("RESOLVED", task.getStatus());
+        assertEquals("IN_PROGRESS", task.getStatus(), "phiếu còn mở tới khi cho vào kho");
+        assertNotNull(task.getRetrievedAt());
+        assertNull(task.getRetrievalCode());
         assertEquals("AVAILABLE", box.getStatus());
         verify(orderClient).storageRetrieved(eq(88L), any());
+
+        when(attachmentService.hasStage(500L, AttachmentStage.RESOLUTION)).thenReturn(false);
+        assertEquals("STORAGE_DELIVERY_PHOTO_REQUIRED", assertThrows(BusinessException.class,
+                () -> service.completeStorageDelivery(500L, TECH, null, false)).getCode());
+        when(attachmentService.hasStage(500L, AttachmentStage.RESOLUTION)).thenReturn(true);
+        service.completeStorageDelivery(500L, TECH, null, false);
+        assertEquals("RESOLVED", task.getStatus());
+        verify(orderClient).storageDelivered(eq(88L), any());
+    }
+
+    @Test
+    void transferRequestThenAdminGivesItToAnotherTechnicianWithANewCode() {
+        LockerReport task = storageTask();
+        task.setRetrievalCode("111111");
+        when(userClient.listByRole("ADMIN")).thenReturn(ApiResponse.ok(List.of()));
+        when(orderClient.renewStorageRetrievalCode(eq(88L), any()))
+                .thenReturn(ApiResponse.ok(Map.of("code", "222222")));
+
+        service.requestStorageRetrievalTransfer(500L, TECH, "Nghỉ ốm");
+        assertNotNull(task.getTransferRequestedAt());
+        assertEquals("Nghỉ ốm", task.getTransferReason());
+
+        service.assignStorageRetrieval(500L, OTHER_TECH, 1L);
+        assertEquals(OTHER_TECH, task.getAssignedToUserId());
+        assertEquals("222222", task.getRetrievalCode());
+        assertNull(task.getTransferRequestedAt());
+        assertTrue(task.getSlaDueAt().isAfter(java.time.LocalDateTime.now().plusHours(11)));
+    }
+
+    private LockerReport storageTask() {
+        LockerReport task = new LockerReport();
+        task.setId(500L);
+        task.setLockerId(LOCKER_ID);
+        task.setBoxId(BOX_ID);
+        task.setOrderId(88L);
+        task.setOrderCode("ORD-88");
+        task.setTicketType("STORAGE_RETRIEVAL");
+        task.setStatus("IN_PROGRESS");
+        task.setAssignedToUserId(TECH);
+        task.setTitle("Mang đồ quá hạn về kho");
+        when(reportRepository.findById(500L)).thenReturn(Optional.of(task));
+        return task;
     }
 
     private static UserSummary user(Long id, String role) {

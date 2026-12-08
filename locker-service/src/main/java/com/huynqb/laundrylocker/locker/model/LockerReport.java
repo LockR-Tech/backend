@@ -100,6 +100,27 @@ public class LockerReport {
     @Column(name = "blocks_locker", nullable = false)
     private Boolean blocksLocker = false;
 
+    /// Phiếu STORAGE_RETRIEVAL: mã OTP mở ô của KTV (chính là mã mở ô của đơn bên order-service).
+    @Column(name = "retrieval_code", length = 12)
+    private String retrievalCode;
+
+    @Column(name = "retrieval_code_expires_at")
+    private LocalDateTime retrievalCodeExpiresAt;
+
+    /// KTV đã lấy đồ ra khỏi ô (ô đã nhả); phiếu còn mở tới khi KTV bấm "Đã cho vào kho".
+    @Column(name = "retrieved_at")
+    private LocalDateTime retrievedAt;
+
+    /// KTV xin chuyển giao phiếu (nghỉ, bận); admin duyệt và giao KTV khác.
+    @Column(name = "transfer_requested_at")
+    private LocalDateTime transferRequestedAt;
+
+    @Column(name = "transfer_requested_by")
+    private Long transferRequestedBy;
+
+    @Column(name = "transfer_reason", length = 500)
+    private String transferReason;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private LocalDateTime createdAt;
 

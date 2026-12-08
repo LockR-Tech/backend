@@ -51,5 +51,13 @@ public record LockerReportResponse(
         String assignedToTechnicianName,
         // Số lần KTV đã tự gia hạn SLA và số lần tối đa admin cho phép
         Integer slaExtensionsUsed,
-        Integer slaExtensionsMax) {
+        Integer slaExtensionsMax,
+        // Phiếu STORAGE_RETRIEVAL: mã OTP mở ô (null khi đã lấy đồ ra) và hạn mã, mốc đã lấy đồ ra
+        String retrievalCode,
+        LocalDateTime retrievalCodeExpiresAt,
+        LocalDateTime retrievedAt,
+        // KTV xin chuyển giao, chờ admin duyệt (null = không có yêu cầu)
+        LocalDateTime transferRequestedAt,
+        Long transferRequestedByUserId,
+        String transferReason) {
 }

@@ -9,5 +9,7 @@ public record StorageRetrievalTaskCommand(
         Integer boxNumber,
         String storeName,
         String storeAddress,
-        String note) {
+        String note,
+        /// OTP mở ô của KTV (mã mở ô của đơn).
+        String accessCode) {
 }

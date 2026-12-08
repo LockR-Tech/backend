@@ -13,5 +13,7 @@ public record StorageRetrievalTaskRequest(
         Integer boxNumber,
         @Size(max = 255) String storeName,
         @Size(max = 500) String storeAddress,
-        @Size(max = 1000) String note) {
+        @Size(max = 1000) String note,
+        /// Mã OTP mở ô cấp cho KTV (mã mở ô của đơn); hết hạn cùng hạn phiếu.
+        @Size(max = 12) String accessCode) {
 }

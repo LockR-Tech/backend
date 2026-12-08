@@ -181,6 +181,22 @@ public class OrderController {
                 orderService.markStorageRetrieved(id, notice));
     }
 
+    /// locker-service: KTV đã cho đồ vào kho tại quầy ⇒ chờ admin xác nhận đã lưu kho.
+    @PostMapping("/internal/orders/{id}/storage-delivered")
+    public ApiResponse<OrderResponse> storageDelivered(
+            @PathVariable Long id, @RequestBody(required = false) StorageRetrievedNotice notice) {
+        return ApiResponse.ok("ORDER_STORAGE_DELIVERED", "Items put into storage",
+                orderService.markStorageDelivered(id, notice));
+    }
+
+    /// locker-service: cấp mã OTP mở ô mới cho KTV (mã cũ hết hạn hoặc đổi KTV).
+    @PostMapping("/internal/orders/{id}/storage-retrieval-code")
+    public ApiResponse<java.util.Map<String, Object>> storageRetrievalCode(
+            @PathVariable Long id, @RequestBody(required = false) StorageRetrievalCodeRenewal renewal) {
+        return ApiResponse.ok("ORDER_STORAGE_CODE_RENEWED", "Retrieval code renewed",
+                orderService.renewStorageRetrievalCode(id, renewal == null ? null : renewal.expiresAt()));
+    }
+
     @GetMapping("/internal/orders/active-by-box/{boxId}")
     public ApiResponse<ActiveBoxOrderResponse> getActiveOrderByBox(@PathVariable Long boxId) {
         return ApiResponse.ok(orderService.getActiveOrderByBox(boxId));

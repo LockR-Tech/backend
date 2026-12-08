@@ -41,6 +41,8 @@ import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -254,7 +256,11 @@ class OrderServiceBenefitsTest {
         orderService.updateStatus(21L, "EXPIRED", 9L);
 
         assertEquals("EXPIRED", order.getStatus());
-        assertNull(order.getPinCode());
+        // Mã khách cũ hết hiệu lực; mã mới là OTP mở ô của KTV, khách không thấy.
+        assertNotEquals("123456", order.getPinCode());
+        assertEquals(6, order.getPinCode().length());
+        assertNotNull(order.getStorageCodeExpiresAt());
+        assertNull(orderService.get(21L).pinCode());
         // Đồ còn trong ô ⇒ giữ ô tới khi KTV lấy đồ ra.
         assertEquals(301L, order.getReceiveBoxId());
         assertEquals("AWAITING_RETRIEVAL", order.getStorageStage());
@@ -277,11 +283,33 @@ class OrderServiceBenefitsTest {
         assertEquals("IN_TRANSIT", order.getStorageStage());
         assertEquals(31L, order.getStorageRetrievedBy());
         assertNull(order.getReceiveBoxId());
+        assertNull(order.getPinCode());
 
-        orderService.markStorageReceived(21L, 9L);
+        orderService.markStorageDelivered(21L, new com.huynqb.laundrylocker.order.dto.StorageRetrievedNotice(31L, 77L));
+        assertEquals("DELIVERED", order.getStorageStage());
+        assertEquals(31L, order.getStorageDeliveredBy());
+
+        orderService.markStorageReceived(21L, 9L, null, "Đã kiểm đủ");
         assertEquals("IN_STORAGE", order.getStorageStage());
         assertEquals(9L, order.getStorageReceivedBy());
+        assertEquals("Đã kiểm đủ", order.getStorageReceivedNote());
         assertEquals("EXPIRED", order.getStatus());
+    }
+
+    @Test
+    void technicianCodeOpensTheBoxOnlyWhileValid() {
+        LockerOrder order = existingOrder("EXPIRED");
+        order.setReceiveBoxId(301L);
+        order.setStorageStage("AWAITING_RETRIEVAL");
+        order.setPinCode("654321");
+        order.setStorageCodeExpiresAt(java.time.LocalDateTime.now().plusHours(1));
+        when(orderRepository.findByPinCode("654321")).thenReturn(Optional.of(order));
+
+        assertEquals(21L, orderService.getByAccess("654321").id());
+
+        order.setStorageCodeExpiresAt(java.time.LocalDateTime.now().minusMinutes(1));
+        assertEquals("INVALID_ACCESS_CODE", assertThrows(BusinessException.class,
+                () -> orderService.getByAccess("654321")).getCode());
     }
 
     @Test

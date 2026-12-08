@@ -383,6 +383,24 @@ public class LockerOrder {
     @Column(name = "storage_received_by")
     private Long storageReceivedBy;
 
+    /// Hạn mã OTP mở ô của KTV (giai đoạn AWAITING_RETRIEVAL, mã nằm ở `pinCode`).
+    @Column(name = "storage_code_expires_at")
+    private LocalDateTime storageCodeExpiresAt;
+
+    /// KTV báo đã cho đồ vào kho (giai đoạn DELIVERED, chờ admin xác nhận).
+    @Column(name = "storage_delivered_at")
+    private LocalDateTime storageDeliveredAt;
+
+    @Column(name = "storage_delivered_by")
+    private Long storageDeliveredBy;
+
+    /// Ảnh (tuỳ chọn) và ghi chú admin chụp khi xác nhận đã lưu kho.
+    @Column(name = "storage_received_photo_url", length = 1000)
+    private String storageReceivedPhotoUrl;
+
+    @Column(name = "storage_received_note", length = 500)
+    private String storageReceivedNote;
+
     @Column(name = "idempotency_key", length = 120)
     private String idempotencyKey;
 

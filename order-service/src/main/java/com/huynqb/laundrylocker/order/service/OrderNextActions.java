@@ -115,6 +115,7 @@ public final class OrderNextActions {
     /// Đơn EXPIRED: đồ chưa tới quầy (KTV chưa lấy / đang mang về) ⇒ chờ; đã ở quầy (hoặc đơn luồng cũ) ⇒ tới nhận.
     private static String storageAction(LockerOrder order) {
         String stage = order.getStorageStage();
-        return "AWAITING_RETRIEVAL".equals(stage) || "IN_TRANSIT".equals(stage) ? "WAIT_FOR_COUNTER" : "PICKUP_AT_COUNTER";
+        return "AWAITING_RETRIEVAL".equals(stage) || "IN_TRANSIT".equals(stage) || "DELIVERED".equals(stage)
+                ? "WAIT_FOR_COUNTER" : "PICKUP_AT_COUNTER";
     }
 }

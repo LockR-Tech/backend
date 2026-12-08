@@ -259,6 +259,7 @@ public class AdminOrderQueryService {
         orders.forEach(o -> {
             userIds.add(o.getStorageRetrievedBy());
             userIds.add(o.getStorageReceivedBy());
+            userIds.add(o.getStorageDeliveredBy());
         });
 
         Lookup<UserSummary> users = resolver.users(userIds);
@@ -314,19 +315,24 @@ public class AdminOrderQueryService {
         }
         UserSummary retrievedBy = users.get(o.getStorageRetrievedBy());
         UserSummary receivedBy = users.get(o.getStorageReceivedBy());
+        UserSummary deliveredBy = users.get(o.getStorageDeliveredBy());
         if (event == null) {
             // Đơn cũ không còn dòng lịch sử: lấy mốc cập nhật cuối làm gần đúng.
             return new Storage(o.getUpdatedAt(), null, null, null, o.getStorageStage(), o.getStorageRetrievalTicketId(),
                     o.getStorageRetrievalBoxId(), o.getStorageRetrievedAt(), o.getStorageRetrievedBy(),
                     retrievedBy == null ? null : retrievedBy.fullName(), o.getStorageReceivedAt(), o.getStorageReceivedBy(),
-                    receivedBy == null ? null : receivedBy.fullName());
+                    receivedBy == null ? null : receivedBy.fullName(), o.getStorageDeliveredAt(),
+                    o.getStorageDeliveredBy(), deliveredBy == null ? null : deliveredBy.fullName(),
+                    o.getStorageReceivedPhotoUrl(), o.getStorageReceivedNote());
         }
         UserSummary actor = users.get(event.getChangedByUserId());
         return new Storage(event.getCreatedAt(), event.getChangedByUserId(),
                 actor == null ? null : actor.fullName(), event.getNote(), o.getStorageStage(),
                 o.getStorageRetrievalTicketId(), o.getStorageRetrievalBoxId(), o.getStorageRetrievedAt(),
                 o.getStorageRetrievedBy(), retrievedBy == null ? null : retrievedBy.fullName(),
-                o.getStorageReceivedAt(), o.getStorageReceivedBy(), receivedBy == null ? null : receivedBy.fullName());
+                o.getStorageReceivedAt(), o.getStorageReceivedBy(), receivedBy == null ? null : receivedBy.fullName(),
+                o.getStorageDeliveredAt(), o.getStorageDeliveredBy(), deliveredBy == null ? null : deliveredBy.fullName(),
+                o.getStorageReceivedPhotoUrl(), o.getStorageReceivedNote());
     }
 
     private AdminOrderResponse toResponse(

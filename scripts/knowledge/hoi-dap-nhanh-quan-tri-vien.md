@@ -124,8 +124,8 @@ Cách hỏi khác: "sửa lịch không chọn được KTV", "đổi người l
 
 ### Khách tới quầy nhận đồ lưu kho thì làm gì?
 
-- Đồ phải **đã nhận vào kho**: khi KTV mang đồ tới quầy, bấm **Đã nhận vào kho** ở dòng "Đang mang về". Sau đó **Đồ lưu kho** › **Trao trả**: xác minh 4 số cuối điện thoại (hoặc thông tin người khác), thu số tiền còn thiếu, chụp ảnh người nhận cầm kiện, **Đã trao trả**.
-- Đơn "Chờ KTV lấy" quá hạn phiếu (mặc định 12 giờ) bị tính trễ hạn cho KTV phụ trách tủ; đổi người ở **Bảo trì & sự cố tủ** nếu KTV vắng.
+- Đồ phải **đã lưu kho**: KTV lấy hàng ra khỏi ô bằng mã OTP, mang về kho và bấm "Đã cho vào kho"; admin bấm **Xác nhận đã lưu kho** (ảnh tuỳ chọn). Sau đó **Đồ lưu kho** › **Trao trả**: xác minh 4 số cuối điện thoại (hoặc thông tin người khác), thu số tiền còn thiếu, chụp ảnh người nhận cầm kiện, **Đã trao trả**.
+- Phiếu mang đồ về kho quá hạn (mặc định 12 giờ) bị tính trễ hạn cho KTV. KTV **xin chuyển giao** thì dòng đơn ở **Đồ lưu kho** hiện yêu cầu; bấm **Chuyển giao** chọn KTV khác (cấp hạn và mã OTP mới).
 
 ## Cấu hình và trợ lý
 

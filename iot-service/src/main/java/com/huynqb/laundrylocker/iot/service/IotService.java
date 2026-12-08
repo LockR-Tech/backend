@@ -681,10 +681,12 @@ public class IotService {
         return accessAttemptRepository.countFailure(boxId, max, now.plusMinutes(rules.lockoutMinutes()), now) >= max;
     }
 
+    /// EXPIRED: order-service chỉ trả đơn quá hạn khi mã là OTP còn hạn của KTV mang đồ về kho.
     private boolean isCredentialActive(String status) {
         return "INITIALIZED".equalsIgnoreCase(status)
                 || "STORING".equalsIgnoreCase(status)
-                || "RETURNED".equalsIgnoreCase(status);
+                || "RETURNED".equalsIgnoreCase(status)
+                || "EXPIRED".equalsIgnoreCase(status);
     }
 
     public void logExternalAccess(
