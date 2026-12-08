@@ -247,6 +247,58 @@ class LockerServiceSubstitutionTest {
         assertEquals("SCHEDULE_TECHNICIAN_FOLLOWS_DEVICE", error.getCode());
     }
 
+    @Test
+    void overdueScheduleWaitingForPendingReportStillAppearsInOverdueCard() {
+        LockerReport openReport = new LockerReport();
+        openReport.setId(95L);
+        openReport.setLockerId(LOCKER_ID);
+        openReport.setStatus("IN_PROGRESS");
+        schedule.setPendingReportId(95L);
+        when(reportRepository.findById(95L)).thenReturn(Optional.of(openReport));
+
+        var paged = service.listSchedulesPaged("LOCKER", "DUE_OVERDUE", null, null, 0, 10);
+
+        assertEquals(1, paged.dueOrOverdueCount());
+        assertEquals(1, paged.overdueCount());
+        assertEquals(1, paged.content().size());
+        MaintenanceScheduleResponse dto = paged.content().get(0);
+        assertTrue(dto.overdue());
+        assertTrue(dto.overdueDays() >= 2);
+        assertTrue(dto.inspectionInProgress());
+        // Vẫn chặn đổi KTV khi đang chờ xử lý phiếu sự cố.
+        BusinessException err = assertThrows(BusinessException.class,
+                () -> service.assignSubstituteTechnician(SCHEDULE_ID, SUBSTITUTE, null, ADMIN));
+        assertEquals("SCHEDULE_INSPECTION_IN_PROGRESS", err.getCode());
+    }
+
+    @Test
+    void inspectionLogResolvesLiveUserNamesAndOmitsBlankNotes() {
+        MaintenanceInspectionLog entry = log(10L, PRIMARY, LocalDateTime.now().minusHours(2), null);
+        entry.setTechnicianName("Tên Cũ Bị Đảo Ngược");
+        entry.setAdminReviewerId(ADMIN);
+        entry.setAdminReviewerName("Admin Cũ");
+        entry.setNote("   ");
+        entry.setAdminNote("");
+        when(inspectionLogRepository.findByScheduleIdOrderByCreatedAtDesc(SCHEDULE_ID))
+                .thenReturn(List.of(entry));
+
+        List<MaintenanceInspectionLogResponse> logs =
+                service.listScheduleInspectionLogsForViewer(SCHEDULE_ID, ADMIN, true);
+
+        assertEquals(1, logs.size());
+        assertEquals("Phụ Trách", logs.get(0).technicianName());
+        assertEquals("Admin", logs.get(0).adminReviewerName());
+        assertNull(logs.get(0).note());
+        assertNull(logs.get(0).adminNote());
+    }
+
+    @Test
+    void searchMatchesScheduleCodeFormat() {
+        var byCode = service.listSchedulesPaged("LOCKER", "ALL", null, "SCH-" + SCHEDULE_ID, 0, 10);
+        assertEquals(1, byCode.content().size());
+        assertEquals(SCHEDULE_ID, byCode.content().get(0).id());
+    }
+
     private List<MaintenanceScheduleSubstitution> filter(Long scheduleId, Long substituteId, Collection<String> statuses) {
         return substitutions.stream()
                 .filter(s -> scheduleId == null || scheduleId.equals(s.getScheduleId()))

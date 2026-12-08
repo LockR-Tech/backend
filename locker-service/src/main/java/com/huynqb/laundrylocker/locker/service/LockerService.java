@@ -3351,7 +3351,13 @@ public class LockerService {
                             java.util.Comparator.nullsLast(java.util.Comparator.naturalOrder()));
 
     private static boolean matchesScheduleSearch(MaintenanceScheduleResponse dto, String normalizedSearch) {
-        return normalizeCriteria(dto.title()).contains(normalizedSearch)
+        String idText = dto.id() == null ? "" : String.valueOf(dto.id());
+        String codeText = dto.id() == null ? "" : ("sch-" + dto.id());
+        return (!codeText.isEmpty()
+                        && (codeText.contains(normalizedSearch)
+                                || idText.equals(normalizedSearch)
+                                || ("#" + idText).equals(normalizedSearch)))
+                || normalizeCriteria(dto.title()).contains(normalizedSearch)
                 || normalizeCriteria(dto.lockerName()).contains(normalizedSearch)
                 || normalizeCriteria(dto.lockerCode()).contains(normalizedSearch)
                 || normalizeCriteria(dto.droneCode()).contains(normalizedSearch)
@@ -3687,7 +3693,7 @@ public class LockerService {
             pendingAdminReviewLog.setAdminReviewerId(actorUserId);
             pendingAdminReviewLog.setAdminReviewerName(resolveUserName(actorUserId));
             pendingAdminReviewLog.setAdminStatus(outcome.status());
-            pendingAdminReviewLog.setAdminNote(req != null ? req.note() : null);
+            pendingAdminReviewLog.setAdminNote(req != null ? normalizeText(req.note()) : null);
             List<String> adminTopPhotos = req != null && req.photoUrls() != null ? req.photoUrls() : List.of();
             if (!adminTopPhotos.isEmpty()) {
                 pendingAdminReviewLog.setAdminPhotoUrls(String.join(",", adminTopPhotos));
@@ -3902,13 +3908,12 @@ public class LockerService {
             inspectionLog.setSubstitutionId(activeSub.getId());
         }
 
-        String techName = admin && req != null ? req.technicianName() : null;
-        if (!StringUtils.hasText(techName) && techId != null) {
-            techName = resolveUserName(techId);
-        }
+        String techName = techId != null
+                ? resolveLiveUserName(techId, admin && req != null ? req.technicianName() : null, new HashMap<>())
+                : (admin && req != null ? normalizeText(req.technicianName()) : null);
         inspectionLog.setTechnicianName(techName);
         inspectionLog.setStatus(outcome.status());
-        inspectionLog.setNote(req != null ? req.note() : null);
+        inspectionLog.setNote(req != null ? normalizeText(req.note()) : null);
         if (req != null && req.photoUrls() != null && !req.photoUrls().isEmpty()) {
             inspectionLog.setPhotoUrls(String.join(",", req.photoUrls()));
         }
@@ -3919,7 +3924,7 @@ public class LockerService {
             inspectionLog.setAdminReviewerId(actorUserId);
             inspectionLog.setAdminReviewerName(resolveUserName(actorUserId));
             inspectionLog.setAdminStatus(outcome.status());
-            inspectionLog.setAdminNote(req != null ? req.note() : null);
+            inspectionLog.setAdminNote(req != null ? normalizeText(req.note()) : null);
             if (req != null && req.photoUrls() != null && !req.photoUrls().isEmpty()) {
                 inspectionLog.setAdminPhotoUrls(String.join(",", req.photoUrls()));
             }
@@ -4569,7 +4574,8 @@ public class LockerService {
                             || (log.getId() == null && viewerUserId.equals(log.getTechnicianId())))
                     .toList();
         }
-        return logs.stream().map(this::toInspectionLogResponse).toList();
+        Map<Long, String> userNames = new HashMap<>();
+        return logs.stream().map(log -> toInspectionLogResponse(log, userNames)).toList();
     }
 
     /// Lấy danh sách lịch sử kiểm tra định kỳ
@@ -4601,16 +4607,18 @@ public class LockerService {
         } else {
             logs = inspectionLogRepository.findAllByOrderByCreatedAtDesc();
         }
-        return logs.stream().map(this::toInspectionLogResponse).toList();
+        Map<Long, String> userNames = new HashMap<>();
+        return logs.stream().map(log -> toInspectionLogResponse(log, userNames)).toList();
     }
 
     /// Lịch sử tổng hợp của đúng một Drone: biên bản kiểm tra định kỳ và phiếu sự cố đã đóng.
     @Transactional(readOnly = true)
     public DroneMaintenanceHistoryResponse droneMaintenanceHistory(Long droneUnitId) {
         DroneUnit drone = findDroneUnit(droneUnitId);
+        Map<Long, String> userNames = new HashMap<>();
         List<MaintenanceInspectionLogResponse> completedMaintenance =
                 inspectionLogRepository.findByDroneUnitIdOrderByCreatedAtDesc(droneUnitId).stream()
-                        .map(this::toInspectionLogResponse)
+                        .map(log -> toInspectionLogResponse(log, userNames))
                         .toList();
         List<LockerReportResponse> resolvedIncidents = toReports(
                 reportRepository.findByDroneUnitIdAndStatusInOrderByCreatedAtDesc(
@@ -4620,6 +4628,11 @@ public class LockerService {
     }
 
     private MaintenanceInspectionLogResponse toInspectionLogResponse(MaintenanceInspectionLog log) {
+        return toInspectionLogResponse(log, new HashMap<>());
+    }
+
+    private MaintenanceInspectionLogResponse toInspectionLogResponse(
+            MaintenanceInspectionLog log, Map<Long, String> userNames) {
         LockerUnit locker = log.getLockerId() == null ? null : lockerRepository.findById(log.getLockerId()).orElse(null);
         DroneUnit drone = log.getDroneUnitId() == null ? null : droneUnitRepository.findById(log.getDroneUnitId()).orElse(null);
         List<String> photos = splitPhotoUrls(log.getPhotoUrls());
@@ -4639,6 +4652,8 @@ public class LockerService {
                 : reportRepository.findById(log.getEscalatedReportId())
                         .map(LockerReport::getStatus)
                         .orElse(null);
+        String technicianName = resolveLiveUserName(log.getTechnicianId(), log.getTechnicianName(), userNames);
+        String adminReviewerName = resolveLiveUserName(log.getAdminReviewerId(), log.getAdminReviewerName(), userNames);
         return new MaintenanceInspectionLogResponse(
                 log.getId(),
                 log.getScheduleId(),
@@ -4648,18 +4663,18 @@ public class LockerService {
                 log.getDroneUnitId(),
                 drone == null ? null : drone.getCode(),
                 log.getTechnicianId(),
-                log.getTechnicianName(),
+                technicianName,
                 log.getStatus(),
-                log.getNote(),
+                normalizeText(log.getNote()),
                 photos,
                 log.getChecklistResults(),
                 log.getCreatedReportId(),
                 log.getCreatedAt(),
                 createdReportStatus,
                 log.getAdminReviewerId(),
-                log.getAdminReviewerName(),
+                adminReviewerName,
                 log.getAdminStatus(),
-                log.getAdminNote(),
+                normalizeText(log.getAdminNote()),
                 adminPhotos,
                 log.getAdminChecklistResults(),
                 log.getAdminReviewedAt(),
@@ -4691,10 +4706,30 @@ public class LockerService {
         try {
             var resp = userClient.getUser(userId);
             if (resp != null && resp.data() != null && StringUtils.hasText(resp.data().fullName())) {
-                return resp.data().fullName();
+                return resp.data().fullName().trim();
             }
         } catch (Exception ignored) {}
         return "KTV #" + userId;
+    }
+
+    /// Ưu tiên họ tên mới nhất từ user-service để đồng bộ hiển thị giữa lịch kiểm tra, biên bản KTV/QTV và lượt thay thế.
+    private String resolveLiveUserName(Long userId, String fallbackName, Map<Long, String> cache) {
+        if (userId == null) {
+            return normalizeText(fallbackName);
+        }
+        String live = cache.computeIfAbsent(userId, id -> {
+            try {
+                var resp = userClient.getUser(id);
+                if (resp != null && resp.data() != null && StringUtils.hasText(resp.data().fullName())) {
+                    return resp.data().fullName().trim();
+                }
+            } catch (Exception ignored) {}
+            return "";
+        });
+        if (StringUtils.hasText(live)) {
+            return live;
+        }
+        return StringUtils.hasText(fallbackName) ? fallbackName.trim() : "KTV #" + userId;
     }
 
     /// Biên bản gần nhất chỉ được tính là "đang chờ QTV nghiệm thu" khi:
@@ -4993,24 +5028,32 @@ public class LockerService {
                 ? formerTechLastLog.getStatus()
                 : s.getLastResult();
 
-        // Đến hạn hôm nay / quá hạn theo NGÀY VN của kỳ hiện tại, chỉ khi kỳ đó chưa được kiểm tra
-        // (không đang chờ ghi nhận / xử lý phiếu sự cố).
-        boolean cycleOpen = !limitedView
+        // Đến hạn hôm nay / quá hạn theo NGÀY VN của kỳ hiện tại:
+        // - Chờ QTV ghi nhận (awaitingAdminReview) nằm ở card "Cần ghi nhận", không tính quá hạn.
+        // - Đang chờ xử lý phiếu sự cố (hasOpenPendingReport) mà kỳ kiểm tra đã quá hạn vẫn hiện ở card Quá hạn.
+        boolean eligibleForDueTracking = !limitedView
                 && !ended
                 && !notStartedYet
                 && Boolean.TRUE.equals(s.getActive())
                 && s.getNextDueAt() != null
-                && !inspectionInProgress
+                && !awaitingAdminReview
                 && (s.getEndDate() == null || !s.getNextDueAt().isAfter(s.getEndDate()));
+        boolean cycleOpen = eligibleForDueTracking && !hasOpenPendingReport;
         java.time.LocalDate dueDayVn = s.getNextDueAt() == null
                 ? null
                 : s.getNextDueAt().atZone(java.time.ZoneId.systemDefault()).withZoneSameInstant(vnZone).toLocalDate();
         boolean dueToday = cycleOpen && dueDayVn.equals(todayVn);
-        boolean overdue = cycleOpen && dueDayVn.isBefore(todayVn);
+        boolean overdue = eligibleForDueTracking && dueDayVn.isBefore(todayVn);
         int overdueDays = overdue ? (int) java.time.temporal.ChronoUnit.DAYS.between(dueDayVn, todayVn) : 0;
 
         // Lượt giao thay đang hiệu lực của kỳ hiện tại (Admin & KTV phụ trách thiết bị thấy ai đang làm thay).
         MaintenanceScheduleSubstitution activeSub = limitedView ? null : activeSubstitution(s);
+        String activeSubName = activeSub == null
+                ? null
+                : resolveLiveUserName(
+                        activeSub.getSubstituteTechnicianId(),
+                        activeSub.getSubstituteTechnicianName(),
+                        technicianNames);
         MaintenanceScheduleSubstitution viewerSub = effectiveView.viewerSubstitution();
         String viewerRole = effectiveView.role();
         if (VIEWER_PRIMARY.equals(viewerRole) && activeSub != null) {
@@ -5067,7 +5110,7 @@ public class LockerService {
                 overdue,
                 overdueDays,
                 activeSub == null ? null : activeSub.getSubstituteTechnicianId(),
-                activeSub == null ? null : activeSub.getSubstituteTechnicianName(),
+                activeSubName,
                 activeSub == null ? null : activeSub.getCreatedAt(),
                 activeSub == null ? null : activeSub.getReason(),
                 viewerRole,
