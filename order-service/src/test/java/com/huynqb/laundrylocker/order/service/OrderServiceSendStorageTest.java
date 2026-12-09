@@ -1,6 +1,7 @@
 package com.huynqb.laundrylocker.order.service;
 
 import com.huynqb.laundrylocker.common.dto.ApiResponse;
+import com.huynqb.laundrylocker.common.dto.UserSummary;
 import com.huynqb.laundrylocker.common.exception.BusinessException;
 import com.huynqb.laundrylocker.order.client.LockerCellClient;
 import com.huynqb.laundrylocker.order.client.LockerClient;
@@ -32,9 +33,14 @@ import java.util.Optional;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 /// Gửi hàng qua tủ: người gửi chọn số giờ giữ hàng (phí gửi đã gồm 48 giờ, giờ vượt tính như thuê ô) và gia hạn
@@ -60,6 +66,8 @@ class OrderServiceSendStorageTest {
     @Mock private QrTokenService qrTokenService;
     @Mock private LoyaltyClient loyaltyClient;
     @Mock private DronePickupService dronePickupService;
+
+    private static final Long RECEIVER = 55L;
 
     private OrderService orderService;
     private final AtomicReference<LockerOrder> stored = new AtomicReference<>();
@@ -155,7 +163,7 @@ class OrderServiceSendStorageTest {
         assertEquals(48, stored.get().getRentalDurationHours());
 
         // Người nhận lấy hàng khi người gửi chưa trả gia hạn: được, và phần gia hạn bị bỏ.
-        OrderResponse completed = orderService.complete(21L, 44L);
+        OrderResponse completed = orderService.complete(21L, RECEIVER);
         assertEquals("COMPLETED", completed.status());
         assertEquals("PAID", completed.paymentStatus());
         assertEquals(0, new BigDecimal("15000").compareTo(completed.totalPrice()));
@@ -214,11 +222,88 @@ class OrderServiceSendStorageTest {
         assertEquals(24, dropped.pendingExtensionHours());
     }
 
+    /// F2-G14: gửi hàng là gửi cho người khác — email / SĐT người nhận trùng tài khoản người gửi thì từ chối trước
+    /// khi giữ ô hay ghi đơn.
+    @Test
+    void sendingToYourOwnAccountIsRejectedBeforeAnythingIsReserved() {
+        when(userClient.getUserByEmail("nhan@example.com")).thenReturn(ApiResponse.ok(self()));
+
+        BusinessException ex = assertThrows(BusinessException.class, () -> orderService.createSend(send(null), 44L));
+
+        assertEquals("SEND_TO_SELF", ex.getCode());
+        verify(orderRepository, never()).save(any(LockerOrder.class));
+        verifyNoInteractions(lockerCellClient);
+    }
+
+    @Test
+    void receiverPhoneOfYourOwnAccountIsRejectedToo() {
+        when(userClient.getUserByPhone("0901234567")).thenReturn(ApiResponse.ok(self()));
+
+        BusinessException ex = assertThrows(BusinessException.class, () -> orderService.createSend(send(null), 44L));
+
+        assertEquals("SEND_TO_SELF", ex.getCode());
+    }
+
+    @Test
+    void receiverEmailCannotBeChangedToTheSendersOwnAccount() {
+        storingPaidOrder(LocalDateTime.now().plusHours(10));
+        stored.get().setReceiverEmail("nhan@example.com");
+        when(userClient.getUserByEmail("toi@example.com")).thenReturn(ApiResponse.ok(self()));
+
+        BusinessException ex = assertThrows(BusinessException.class,
+                () -> orderService.sendReceiverEmail(21L, 44L, "toi@example.com"));
+
+        assertEquals("SEND_TO_SELF", ex.getCode());
+        assertEquals("nhan@example.com", stored.get().getReceiverEmail());
+    }
+
+    /// F2-G14: hàng đã bàn giao — người gửi không chốt "đã lấy" thay người nhận (đóng đơn, nhả ô khi kiện còn trong).
+    @Test
+    void senderCannotCompleteAParcelHandedOverToTheReceiver() {
+        storingPaidOrder(LocalDateTime.now().plusHours(10));
+
+        BusinessException ex = assertThrows(BusinessException.class, () -> orderService.complete(21L, 44L));
+
+        assertEquals("ORDER_FORBIDDEN", ex.getCode());
+        assertEquals("STORING", stored.get().getStatus());
+    }
+
+    /// F2-G14: mã lấy hàng sinh lúc bỏ hàng chỉ dành cho người nhận — bản trả cho người gửi không kèm PIN / QR.
+    @Test
+    void senderNoLongerSeesThePickupCodeAfterDropOff() {
+        orderService.createSend(send(null), 44L);
+        LockerOrder order = stored.get();
+        order.setPaymentStatus("PAID");
+        order.setPaidAmount(order.getTotalPrice());
+        order.setDropOpenedAt(LocalDateTime.now());
+        String dropPin = order.getPinCode();
+
+        OrderResponse beforeDrop = orderService.get(21L);
+        assertEquals(dropPin, beforeDrop.forViewer(44L).pinCode(), "Trước khi bỏ hàng người gửi cần mã gửi hàng");
+
+        OrderResponse dropped = orderService.confirm(21L, 44L);
+
+        assertEquals("STORING", dropped.status());
+        assertNotNull(dropped.pinCode());
+        assertNotEquals(dropPin, dropped.pinCode());
+        assertNull(dropped.forViewer(44L).pinCode());
+        assertNull(dropped.forViewer(44L).qrToken());
+        assertEquals(dropped.pinCode(), dropped.forViewer(RECEIVER).pinCode());
+        assertEquals(dropped.pinCode(), dropped.forViewer(null).pinCode());
+        assertNull(orderService.status(21L, 44L).pinCode());
+        assertEquals(dropped.pinCode(), orderService.status(21L, RECEIVER).pinCode());
+    }
+
+    private static UserSummary self() {
+        return new UserSummary(44L, "toi@example.com", "0901234567", "Người gửi", "ACTIVE");
+    }
+
     private void storingPaidOrder(LocalDateTime deadline) {
         LockerOrder order = new LockerOrder();
         order.setId(21L);
         order.setOrderCode("ORD-21");
         order.setUserId(44L);
+        order.setReceiverId(RECEIVER);
         order.setLockerId(5L);
         order.setSendBoxId(301L);
         order.setType("SEND");

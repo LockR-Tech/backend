@@ -64,7 +64,7 @@ Nếu ứng dụng từ chối vì lý do của đơn (chưa thanh toán, quá h
 ## Ai được mở ô ở từng bước của đơn?
 
 - **Đơn gửi hàng, chưa bỏ hàng**: chỉ người gửi (chủ đơn), bằng mã gửi hàng hoặc nút mở ô trong đơn.
-- **Đơn gửi hàng, hàng đã trong ô**: người nhận, bằng mã lấy hàng mới. Người gửi không còn tự mở ô trong ứng dụng (trừ khi tự gửi cho chính mình).
+- **Đơn gửi hàng, hàng đã trong ô**: người nhận, bằng mã lấy hàng mới. Người gửi không mở ô và không xem được mã lấy hàng.
 - **Đơn thuê ô**: người thuê, mở nhiều lần trong suốt thời hạn thuê.
 - **Đơn giao bằng drone**: người nhận, sau khi kiện đã vào ô. Đơn drone không bỏ hàng vào tủ bằng mã.
 - **Hàng trả về người gửi**: chủ đơn.
@@ -73,10 +73,10 @@ Mở ô bằng ứng dụng kiểm tra cả tài khoản đang đăng nhập. M�
 
 ## Người gửi bỏ hàng xong còn mở lại ô được không?
 
-Không, với đơn gửi cho người khác. Ngay khi bạn xác nhận đã bỏ hàng:
+Không. Ngay khi bạn xác nhận đã bỏ hàng:
 
-- Mã gửi hàng cũ hết hiệu lực, hệ thống tạo **mã lấy hàng mới** cho người nhận.
-- Trong chi tiết đơn, bạn chỉ xem thông tin, gia hạn giữ hàng, chia sẻ mã hoặc **Gửi lại thông tin cho người nhận** — không tự mở ô.
+- Mã gửi hàng cũ hết hiệu lực, hệ thống tạo **mã lấy hàng mới** và chỉ gửi cho người nhận (email, thông báo trong ứng dụng của họ). Bạn không xem được mã này.
+- Trong chi tiết đơn, bạn chỉ xem thông tin, gia hạn giữ hàng hoặc **Gửi lại thông tin cho người nhận** — không tự mở ô, không bấm "đã lấy hàng" thay người nhận.
 
 Vì vậy hãy kiểm tra kỹ hàng trong ô trước khi bấm **Tôi đã bỏ đồ vào ô** (ứng dụng) hoặc **Đã bỏ hàng xong** (kiosk). Bỏ nhầm đồ thì liên hệ người nhận hoặc hỗ trợ Lock.R.
 
@@ -84,9 +84,9 @@ Vì vậy hãy kiểm tra kỹ hàng trong ô trước khi bấm **Tôi đã b�
 
 1. Vào **Đơn hàng** › **Đơn của tôi**, mở đơn.
 2. Bấm **Đổi mã PIN** và xác nhận.
-3. Mã cũ hết hiệu lực ngay, mã mới hiện trong chi tiết đơn.
+3. Mã cũ hết hiệu lực ngay. Đơn thuê ô và đơn gửi hàng chưa bỏ hàng: mã mới hiện trong chi tiết đơn.
 
-Áp dụng cho đơn gửi hàng và thuê ô còn đang mở, do chủ đơn thực hiện; đơn drone không đổi được. Với đơn gửi hàng đã ở trong ô, người nhận cần mã mới: hệ thống gửi email mã mới cho người nhận (nếu đơn có email), bạn cũng nên chia sẻ lại mã. Thông báo tại kiosk có thể gọi thao tác này là "Cấp lại mã PIN".
+Áp dụng cho đơn gửi hàng và thuê ô còn đang mở, do chủ đơn thực hiện; đơn drone không đổi được. Với đơn gửi hàng đã ở trong ô, mã mới chỉ gửi tới email người nhận — người gửi không xem được; hãy nhắn người nhận kiểm tra email. Thông báo tại kiosk có thể gọi thao tác này là "Cấp lại mã PIN".
 
 ## Người nhận chưa nhận được mã thì gửi lại thế nào?
 
@@ -115,7 +115,7 @@ Từ chối vì thanh toán hay quá hạn không bị tính là nhập sai mã.
 Nhập sai mã liên tiếp nhiều lần, ô có thể bị tạm khoá trong một khoảng thời gian để chống dò mã. Số lần và thời gian khoá do Lock.R đặt, hiện trong thông báo khi ô bị khoá.
 
 - Khi bị khoá, hãy đợi hết thời gian ghi trên thông báo rồi thử lại với mã mới nhất.
-- Xem mã ở **Đơn hàng** › **Đơn của tôi** hoặc **Hàng chờ nhận**; nếu quên hoặc nghi lộ mã, chủ đơn có thể **Đổi mã PIN**.
+- Xem mã ở **Đơn hàng** › **Đơn của tôi** (đơn thuê ô, đơn gửi chưa bỏ hàng) hoặc **Hàng chờ nhận** (hàng người khác gửi bạn); nếu quên hoặc nghi lộ mã, chủ đơn có thể **Đổi mã PIN**.
 - Đơn chưa thanh toán, quá hạn hoặc lỗi mạng không bị tính là nhập sai.
 
 ## Cửa ô đã mở nhưng chưa kịp lấy đồ thì sao?

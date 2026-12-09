@@ -42,7 +42,7 @@ Bạn đã bấm gia hạn nhưng chưa trả phần gia hạn. Mở đơn trên
 Câu đầy đủ dạng **"Nhập sai quá … lần! Ô tủ bị tạm khóa … phút…"**. Ô được khoá tạm để chống dò mã.
 
 - Đợi hết thời gian ghi trong thông báo rồi thử lại bằng mã mới nhất.
-- Chủ đơn có thể vào đơn bấm **Đổi mã PIN** (thông báo gọi là "Cấp lại mã PIN") để lấy mã mới.
+- Chủ đơn có thể vào đơn bấm **Đổi mã PIN** (thông báo gọi là "Cấp lại mã PIN") để lấy mã mới. Đơn gửi hàng đã bỏ hàng thì mã mới gửi tới email người nhận.
 
 ## Kiosk báo "Hệ thống đang bận, chưa kiểm tra được mã" hoặc "Không kết nối được máy chủ"
 

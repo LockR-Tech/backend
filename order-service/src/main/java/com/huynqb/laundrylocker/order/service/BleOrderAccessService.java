@@ -112,7 +112,9 @@ public class BleOrderAccessService {
 
     /// Người nhận / người lấy hộ đang giữ mã; chủ đơn chỉ khi tự gửi cho mình và chưa ủy quyền cho ai.
     private boolean mayPickUp(LockerOrder order, Long userId, boolean owner) {
-        if (owner && order.getDelegatePhone() == null
+        // Đơn gửi hàng đã bỏ hàng: mã lấy hàng chỉ của người nhận — người gửi không mở ô, kể cả đơn tự gửi cũ
+        // (trước khi cấm gửi cho chính mình). Đơn drone giao cho chính mình vẫn lấy như người nhận.
+        if (owner && !"SEND".equalsIgnoreCase(order.getType()) && order.getDelegatePhone() == null
                 && (userId.equals(order.getReceiverUserId()) || userId.equals(order.getReceiverId()))) {
             return true;
         }

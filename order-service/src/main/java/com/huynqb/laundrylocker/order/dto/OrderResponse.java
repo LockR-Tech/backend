@@ -110,4 +110,30 @@ public record OrderResponse(
         String storageStage,
         /// Quầy nhận đồ lưu kho (chỉ đơn EXPIRED; null khi không tra được cửa hàng).
         StoragePlace storagePlace) {
+
+    /// Bản trả cho người xem `viewerId`. Đơn gửi hàng đã bỏ hàng vào ô (`STORING`): mã lấy hàng mới chỉ dành cho
+    /// người nhận (gửi qua email / thông báo của họ), nên người gửi nhận bản không có PIN / QR — cả khi người nhận
+    /// trùng tài khoản người gửi (đơn cũ trước khi cấm tự gửi cho mình). Người khác (admin, người nhận) nhận nguyên.
+    public OrderResponse forViewer(Long viewerId) {
+        boolean senderOfHandedOverParcel = "SEND".equalsIgnoreCase(type) && "STORING".equalsIgnoreCase(status)
+                && viewerId != null && viewerId.equals(userId);
+        return senderOfHandedOverParcel ? withoutPickupCode() : this;
+    }
+
+    /// Cùng đơn, bỏ mã mở ô (PIN, QR).
+    public OrderResponse withoutPickupCode() {
+        return new OrderResponse(
+                id, orderCode, userId, receiverId, lockerId, sendBoxId, receiveBoxId, storeId, staffId, type,
+                serviceCategory, status, deliveryStage, null, null, actualWeight, weightUnit, extraFee, discount,
+                totalPrice, originalPrice, promotionCode, appliedPromotionCodes, nextAction, nextActionMessage,
+                paymentRequired, paymentStatus, overtime, pickupDeadline, returnedAt, completedAt, createdAt,
+                updatedAt, orderDetails, receiverName, receiverPhone, receiverEmail, customerNote, deliveryAddress,
+                rentalDurationHours, accessBlockReason, pickupOvertimeFee, paidAmount, amountDue, milestones, parcel,
+                paidAt, dropOpenedAt, intendedReceiveAt, delegateName, delegatePhone, delegateNote, delegatedAt,
+                sourceLockerId, destinationLockerId, routeDistanceMeters, parcelDroppedAt, parcelReturnedAt,
+                deliveryBlockReason, deliveryBlockReasonLabel, deliveryBlockedAt, failureReason, failureReasonLabel,
+                failedAt, pointsUsed, pointsDiscount, overtimeRatePerHour, overtimeCapped, boxIncidentOpenedAt,
+                dronePickupCode, pendingExtensionHours, pendingExtensionFee, extendedHours, initialDurationHours,
+                storageStage, storagePlace);
+    }
 }

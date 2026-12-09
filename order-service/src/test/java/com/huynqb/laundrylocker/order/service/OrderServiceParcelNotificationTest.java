@@ -114,8 +114,9 @@ class OrderServiceParcelNotificationTest {
         assertEquals(44L, sender.userId());
         assertEquals("Đã gửi hàng vào tủ", sender.title());
         assertTrue(sender.message().startsWith("Kiện hàng ORD-20261013-K7Q2ZD đã được cất tại Tủ Thư viện FPTU"
-                + " (Tầng 1, Thư viện), ô số 4. Người nhận 0909000000 lấy hàng bằng mã " + order.getPinCode()
+                + " (Tầng 1, Thư viện), ô số 4. Người nhận 0909000000 lấy hàng bằng mã mở tủ Lock.R gửi riêng cho họ"
                 + " trước " + deadline + ". "), sender.message());
+        assertFalse(sender.message().contains(order.getPinCode()), "Người gửi không nhận mã lấy hàng của người nhận");
         assertTrue(sender.message().endsWith(
                 "Mã mở tủ đã được gửi tới người nhận qua thông báo trong ứng dụng Lock.R, SMS."), sender.message());
 
@@ -144,7 +145,7 @@ class OrderServiceParcelNotificationTest {
         NotificationRequest sender = byType(capturedNotifications(), "ORDER_PARCEL_STORED");
         assertTrue(sender.message().startsWith("Kiện hàng ORD-20261013-K7Q2ZD đã được cất tại tủ #5. "), sender.message());
         assertTrue(sender.message().contains("Lock.R CHƯA gửi được mã tới người nhận"), sender.message());
-        assertTrue(sender.message().contains("\"Chia sẻ mã cho người nhận\""), sender.message());
+        assertTrue(sender.message().contains("\"Gửi lại thông tin cho người nhận\""), sender.message());
         assertTrue(capturedNotifications().stream().noneMatch(n -> "ORDER_PARCEL_READY".equals(n.type())));
         verify(notificationClient, never()).notifyGuest(any());
     }
