@@ -37,4 +37,8 @@ public interface OrderClient {
 
     @PostMapping("/internal/orders/{orderId}/drop-opened")
     ApiResponse<Void> dropOpened(@PathVariable Long orderId);
+
+    /// Ô của đơn vừa mở để lấy hàng bằng mã / quyền đã xác thực ⇒ order-service chốt đơn thay người nhận.
+    @PostMapping("/internal/orders/{orderId}/picked-up")
+    ApiResponse<OrderLookupResponse> pickedUp(@PathVariable Long orderId);
 }

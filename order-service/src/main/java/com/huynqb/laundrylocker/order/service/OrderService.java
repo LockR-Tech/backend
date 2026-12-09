@@ -1160,6 +1160,26 @@ public class OrderService {
         assertNotInStorage(order);
         validateStatus(order, Set.of("STORING", "RETURNED"));
         assertSenderDoesNotCompleteHandedOverParcel(order, userId);
+        return finishPickup(order, userId);
+    }
+
+    /// Tủ vừa mở ô lấy hàng bằng mã / quyền của đơn (kiosk, Bluetooth, tem QR — iot-service đã xác thực và thấy
+    /// ô mở thật) ⇒ chốt đơn thay người nhận. Không qua [#assertSenderDoesNotCompleteHandedOverParcel]: chặn đó
+    /// dành cho người gửi tự bấm "đã lấy" trên app, còn ở đây người cầm mã đã mở ô lấy hàng — trước đây
+    /// iot-service gọi [#complete] bằng tài khoản người gửi nên đơn gửi hàng lấy ở tủ bị kẹt "Đang trong tủ".
+    @Transactional
+    public OrderResponse completeAfterLockerPickup(Long id) {
+        LockerOrder order = find(id);
+        assertNotInStorage(order);
+        validateStatus(order, Set.of("STORING", "RETURNED"));
+        if ("RENTAL".equalsIgnoreCase(order.getType())) {
+            // Thuê ô dùng mã nhiều lần tới hạn — mở lại ô không kết thúc lượt thuê (chỉ pickup-storage).
+            throw new BusinessException("ORDER_STATUS_INVALID", "Order status does not allow this action");
+        }
+        return finishPickup(order, null);
+    }
+
+    private OrderResponse finishPickup(LockerOrder order, Long actorId) {
         // Đồ còn kẹt trong ô hỏng: tự bấm "đã lấy đồ" sẽ đóng đơn và nhả ô (cấp cho khách khác)
         // trong khi đồ vẫn bên trong. KTV kết thúc bằng bàn giao trực tiếp / chuyển ô. Ô mới chờ KTV kiểm tra
         // thì khách vẫn lấy đồ được (phí dừng ở mốc báo).
@@ -1182,7 +1202,7 @@ public class OrderService {
         releaseBoxes(order);
         order.setCompletedAt(LocalDateTime.now());
         order.setPinCode(null);
-        return transition(order, "COMPLETED", userId, order.getReceiveBoxId(), "Người nhận đã lấy hàng khỏi tủ");
+        return transition(order, "COMPLETED", actorId, order.getReceiveBoxId(), "Người nhận đã lấy hàng khỏi tủ");
     }
 
     @Transactional

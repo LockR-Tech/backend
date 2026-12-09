@@ -328,7 +328,7 @@ class IotServiceTest {
 
         assertTrue(Boolean.TRUE.equals(result.get("accepted")));
         verify(lockerClient).openBox(9002L);
-        verify(orderClient).complete(51L, 44L);
+        verify(orderClient).pickedUp(51L);
     }
 
     @Test
@@ -343,7 +343,7 @@ class IotServiceTest {
 
         assertTrue(Boolean.TRUE.equals(result.get("accepted")));
         verify(lockerClient).openBox(9002L);
-        verify(orderClient, never()).complete(anyLong(), anyLong());
+        verify(orderClient, never()).pickedUp(anyLong());
     }
 
     @Test
@@ -357,7 +357,7 @@ class IotServiceTest {
         Map<String, Object> result = iotService.unlock(new UnlockRequest(7L, 9002L, "PIN-123"), 44L);
 
         assertTrue(Boolean.TRUE.equals(result.get("accepted")));
-        verify(orderClient).complete(51L, 44L);
+        verify(orderClient).pickedUp(51L);
     }
 
     @Test
@@ -367,7 +367,7 @@ class IotServiceTest {
                 new OrderLookupResponse(51L, 44L, 7L, null, 9002L, "STORING", "PIN-123", null)));
         when(lockerMqttService.sendUnlockCommandAsync(7L, 9002L))
                 .thenReturn(CompletableFuture.completedFuture(JsonNodeFactory.instance.objectNode()));
-        when(orderClient.complete(eq(51L), eq(44L))).thenThrow(new RuntimeException("ORDER_PAYMENT_REQUIRED"));
+        when(orderClient.pickedUp(51L)).thenThrow(new RuntimeException("ORDER_PAYMENT_REQUIRED"));
 
         Map<String, Object> result = iotService.unlock(new UnlockRequest(7L, 9002L, "PIN-123"), 44L);
 
@@ -390,7 +390,7 @@ class IotServiceTest {
 
         assertTrue(Boolean.TRUE.equals(result.get("accepted")));
         verify(lockerClient).openBox(9002L);
-        verify(orderClient, never()).complete(anyLong(), anyLong());
+        verify(orderClient, never()).pickedUp(anyLong());
     }
 
     @Test
@@ -405,7 +405,7 @@ class IotServiceTest {
 
         assertTrue(Boolean.TRUE.equals(result.get("accepted")));
         verify(lockerClient).openBox(9002L);
-        verify(orderClient, never()).complete(anyLong(), anyLong());
+        verify(orderClient, never()).pickedUp(anyLong());
     }
 
     // ---- Mã đúng nhưng đơn tạm chưa mở được (order-service báo accessBlockReason) ----
@@ -451,7 +451,7 @@ class IotServiceTest {
         assertTrue(Boolean.TRUE.equals(result.get("accepted")));
         assertEquals("CONFIRM_DROP", result.get("nextStep"));
         verify(orderClient).dropOpened(51L);
-        verify(orderClient, never()).complete(anyLong(), anyLong());
+        verify(orderClient, never()).pickedUp(anyLong());
     }
 
     @Test
@@ -629,7 +629,7 @@ class IotServiceTest {
         Map<String, Object> result = iotService.unlockWithCode(new UnlockWithCodeRequest(7L, "PIN-123"));
 
         assertTrue(Boolean.TRUE.equals(result.get("accepted")));
-        verify(orderClient).complete(51L, 44L);
+        verify(orderClient).pickedUp(51L);
     }
 
     // Trước đây mọi lỗi khi chờ tủ đều ghi "timeout" (cả lỗi gửi lệnh) và nhật ký cũ còn
