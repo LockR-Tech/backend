@@ -259,6 +259,10 @@ public class OrderService {
         // Gửi hàng qua tủ bắt buộc có email người nhận: mã mở tủ luôn tới được người nhận (kể cả chưa có
         // tài khoản Lock.R) và người gửi gửi lại được từ chi tiết đơn khi cần.
         requireReceiverEmail(request.receiverEmail());
+        // Tra tài khoản người nhận TRƯỚC khi giữ ô: gửi cho chính mình thì từ chối ngay (sau khi bỏ hàng, mã lấy
+        // hàng chỉ dành cho người nhận — người gửi không xem được, không mở được ô).
+        Long receiverUserId = receiverAccount(request.receiverEmail().trim(), request.receiverPhone());
+        assertNotSendingToSelf(receiverUserId, userId);
         int storageHours = requestedSendHours(request.storageHours());
         Long boxId = request.boxId();
         if (boxId == null) {
@@ -280,7 +284,6 @@ public class OrderService {
         LockerOrder order = find(created.id());
         order.setReceiverEmail(request.receiverEmail().trim());
         order.setRentalDurationHours(storageHours);
-        Long receiverUserId = receiverAccount(order.getReceiverEmail(), order.getReceiverPhone());
         if (receiverUserId != null) {
             order.setReceiverId(receiverUserId);
             order.setReceiverUserId(receiverUserId);
@@ -388,6 +391,18 @@ public class OrderService {
     private static String formatVnd(BigDecimal amount) {
         BigDecimal value = amount == null ? BigDecimal.ZERO : amount.setScale(0, RoundingMode.HALF_UP);
         return String.format(Locale.forLanguageTag("vi-VN"), "%,d", value.longValue()).replace(',', '.') + "đ";
+    }
+
+    static final String SEND_TO_SELF = "SEND_TO_SELF";
+
+    /// Đơn gửi hàng phải gửi cho người khác: mã lấy hàng sinh ra lúc bỏ hàng chỉ người nhận xem được. Muốn giữ đồ
+    /// cho chính mình thì dùng thuê ô.
+    static void assertNotSendingToSelf(Long receiverUserId, Long senderId) {
+        if (receiverUserId != null && receiverUserId.equals(senderId)) {
+            throw new BusinessException(SEND_TO_SELF,
+                    "Email / số điện thoại người nhận là tài khoản của chính bạn. Gửi hàng là gửi cho người khác; "
+                            + "muốn giữ đồ cho mình, hãy dùng Thuê ô.");
+        }
     }
 
     private Long receiverAccount(String email, String phone) {
@@ -1022,11 +1037,12 @@ public class OrderService {
                 + ". Ma mo tu: " + pin + ". Han lay: " + SmsText.ascii(deadline) + ".";
     }
 
-    /// Câu báo cho người gửi, nói thẳng người nhận đã nhận được mã qua kênh nào chưa.
+    /// Câu báo cho người gửi, nói thẳng người nhận đã nhận được mã qua kênh nào chưa. Không kèm mã: mã lấy hàng
+    /// chỉ dành cho người nhận.
     static String senderSummary(LockerOrder order, PickupPlace place, String deadline,
                                 boolean inAppSent, boolean smsSent, boolean emailSent) {
         String base = "Kiện hàng " + order.getOrderCode() + " đã được cất tại " + place.label() + ". "
-                + "Người nhận " + order.getReceiverPhone() + " lấy hàng bằng mã " + order.getPinCode()
+                + "Người nhận " + order.getReceiverPhone() + " lấy hàng bằng mã mở tủ Lock.R gửi riêng cho họ"
                 + " trước " + deadline + ". ";
 
         List<String> channels = new ArrayList<>();
@@ -1036,7 +1052,7 @@ public class OrderService {
 
         return base + (channels.isEmpty()
                 ? "Lock.R CHƯA gửi được mã tới người nhận (qua ứng dụng, SMS hay email). "
-                        + "Hãy mở đơn và bấm \"Chia sẻ mã cho người nhận\" để tự gửi mã cho họ."
+                        + "Hãy mở đơn, kiểm tra email người nhận rồi bấm \"Gửi lại thông tin cho người nhận\"."
                 : "Mã mở tủ đã được gửi tới người nhận qua " + String.join(", ", channels) + ".");
     }
 
@@ -1143,6 +1159,7 @@ public class OrderService {
         assertOwnerOrReceiver(order, userId);
         assertNotInStorage(order);
         validateStatus(order, Set.of("STORING", "RETURNED"));
+        assertSenderDoesNotCompleteHandedOverParcel(order, userId);
         // Đồ còn kẹt trong ô hỏng: tự bấm "đã lấy đồ" sẽ đóng đơn và nhả ô (cấp cho khách khác)
         // trong khi đồ vẫn bên trong. KTV kết thúc bằng bàn giao trực tiếp / chuyển ô. Ô mới chờ KTV kiểm tra
         // thì khách vẫn lấy đồ được (phí dừng ở mốc báo).
@@ -1248,6 +1265,10 @@ public class OrderService {
         if (StringUtils.hasText(email)) {
             String trimmed = requireReceiverEmail(email);
             if (!trimmed.equalsIgnoreCase(String.valueOf(order.getReceiverEmail()))) {
+                if (isSend) {
+                    // Thư người nhận kèm mã lấy hàng: không cho đổi sang email tài khoản của chính người gửi.
+                    assertNotSendingToSelf(receiverAccount(trimmed, null), order.getUserId());
+                }
                 String previous = order.getReceiverEmail();
                 order.setReceiverEmail(trimmed);
                 orderRepository.save(order);
@@ -1713,12 +1734,21 @@ public class OrderService {
 
     @Transactional(readOnly = true)
     public OrderStatusResponse status(Long id) {
+        return status(id, null);
+    }
+
+    /// Trạng thái đơn cho người xem `viewerId`: người gửi của đơn gửi hàng đã bỏ hàng không nhận mã lấy hàng
+    /// (cùng luật [OrderResponse#forViewer]).
+    @Transactional(readOnly = true)
+    public OrderStatusResponse status(Long id, Long viewerId) {
         LockerOrder order = find(id);
+        boolean hideCode = "SEND".equalsIgnoreCase(order.getType()) && "STORING".equalsIgnoreCase(order.getStatus())
+                && viewerId != null && viewerId.equals(order.getUserId());
         return new OrderStatusResponse(
                 order.getId(),
                 order.getStatus(),
                 statusDescription(order.getStatus()),
-                order.getPinCode(),
+                hideCode ? null : order.getPinCode(),
                 order.getLockerId(),
                 order.getReceiveBoxId() == null ? order.getSendBoxId() : order.getReceiveBoxId(),
                 order.getIntendedReceiveAt(),
@@ -3220,6 +3250,19 @@ public class OrderService {
     private boolean shouldAutoCancelAfterFault(LockerOrder order) {
         return "INITIALIZED".equalsIgnoreCase(order.getStatus())
                 && !isOrderPaid(order);
+    }
+
+    /// Đơn gửi hàng đã bỏ hàng (`STORING`): chỉ người nhận lấy hàng và chốt "đã lấy". Người gửi chốt thay sẽ đóng
+    /// đơn, nhả ô trong khi kiện còn bên trong. Đơn tự gửi cũ (người nhận = người gửi) vẫn chốt được.
+    private static void assertSenderDoesNotCompleteHandedOverParcel(LockerOrder order, Long userId) {
+        boolean handedOver = "SEND".equalsIgnoreCase(order.getType()) && "STORING".equalsIgnoreCase(order.getStatus());
+        boolean senderOnly = userId != null && userId.equals(order.getUserId())
+                && !userId.equals(order.getReceiverId()) && !userId.equals(order.getReceiverUserId());
+        if (handedOver && senderOnly) {
+            throw new BusinessException("ORDER_FORBIDDEN",
+                    "Hàng đã bàn giao cho người nhận — chỉ người nhận lấy hàng và xác nhận đã lấy.",
+                    HttpStatus.FORBIDDEN);
+        }
     }
 
     private void assertOwnerOrReceiver(LockerOrder order, Long userId) {

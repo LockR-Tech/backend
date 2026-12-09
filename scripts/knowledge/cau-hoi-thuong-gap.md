@@ -86,8 +86,8 @@ Lock.R không chịu trách nhiệm khi hàng bị lấy bằng mã đã bị b�
 ## Giữ mã PIN và QR thế nào cho an toàn?
 
 - Xem như chìa khoá: ai có mã đều mở được ô tại kiosk.
-- Gửi mã riêng cho người nhận (nút **Chia sẻ mã cho người nhận**), không đăng lên nhóm hay mạng xã hội.
-- Nghi lộ mã thì **Đổi mã PIN** trong đơn và gửi lại mã mới.
+- Mã lấy hàng của đơn gửi hàng do Lock.R gửi thẳng cho người nhận, người gửi không xem được. Đơn giao drone có nút **Chia sẻ mã cho người nhận**. Không đăng mã lên nhóm hay mạng xã hội.
+- Nghi lộ mã thì **Đổi mã PIN** trong đơn; đơn gửi hàng đã bỏ hàng thì mã mới tự gửi tới email người nhận.
 - Trợ lý hỏi đáp không bao giờ hiển thị mã; nếu ai đó hỏi mã của bạn thì không cung cấp. Riêng đơn drone lấy tận nơi, mã lấy hàng được đọc cho kỹ thuật viên khi họ tới lấy kiện.
 
 ## Trợ lý hỏi đáp làm được gì và không làm được gì?

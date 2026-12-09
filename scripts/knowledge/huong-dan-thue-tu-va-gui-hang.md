@@ -61,14 +61,20 @@ Lưu ý khi gia hạn:
 
 - **PIN bỏ hàng** (bước 1): người gửi dùng để mở ô và đặt hàng vào. Mã chỉ mở được sau khi đơn đã thanh toán.
 - **Mã lấy hàng** (bước 2): hệ thống tạo mới ngay khi người gửi xác nhận đã bỏ hàng, dành cho người nhận. Lúc này PIN bỏ hàng hết hiệu lực.
-- Nhờ vậy người gửi không tự mở lại ô sau khi đã bàn giao mã. Trong đơn, người gửi chỉ xem chi tiết, chia sẻ hoặc gửi lại mã, đổi mã, gia hạn giữ hàng và báo ô lỗi.
-- Nếu bạn gửi cho chính mình (người nhận là tài khoản của bạn), bạn vẫn mở ô lấy hàng được từ đơn.
+- Nhờ vậy người gửi không tự mở lại ô sau khi bỏ hàng và **không xem được mã lấy hàng**: mã chỉ gửi cho người nhận (email, thông báo trong ứng dụng của họ). Trong đơn, người gửi chỉ xem chi tiết, gửi lại thông tin cho người nhận, đổi mã, gia hạn giữ hàng và báo ô lỗi.
+- Người gửi cũng không bấm "đã lấy hàng" thay người nhận.
+
+## Gửi hàng cho chính mình được không?
+
+- Không. Gửi hàng là gửi cho người khác: email hoặc số điện thoại người nhận là tài khoản của chính bạn thì ứng dụng báo lỗi khi tạo đơn.
+- Đổi email người nhận sang email tài khoản của bạn cũng bị từ chối.
+- Muốn cất đồ rồi tự lấy, hãy dùng **Thuê ô**: mã mở ô dùng nhiều lần trong suốt thời gian thuê.
 
 ## Đổi mã PIN và gửi lại mã cho người nhận
 
-- **Đổi mã PIN** dùng khi nghi lộ mã: mã cũ hết hiệu lực ngay. Hàng đã ở trong tủ thì hệ thống gửi mã mới tới email người nhận; bạn cũng nên báo trực tiếp cho họ.
+- **Đổi mã PIN** dùng khi nghi lộ mã: mã cũ hết hiệu lực ngay. Hàng đã ở trong tủ thì hệ thống gửi mã mới tới email người nhận; người gửi không xem được mã mới, hãy nhắn người nhận kiểm tra email.
 - **Gửi lại thông tin cho người nhận**: hàng đã vào tủ thì thư kèm mã mở tủ và hạn lấy; hàng chưa bỏ vào thì thư chỉ báo có đơn sắp tới; đơn chưa thanh toán thì chỉ lưu email. Mỗi đơn gửi lại cách nhau ít nhất một phút.
-- **Thêm / Đổi email người nhận** ngay trong cùng hộp đó nếu nhập sai.
+- **Thêm / Đổi email người nhận** ngay trong cùng hộp đó nếu nhập sai (không đổi được sang email tài khoản của chính bạn).
 - Người nhận có tài khoản cũng tự bấm **Gửi lại thông tin qua email** trong chi tiết đơn nhận.
 - Đơn giao drone không có nút đổi mã PIN.
 
@@ -76,7 +82,7 @@ Lưu ý khi gia hạn:
 
 - Chức năng uỷ quyền lấy hộ trong ứng dụng **đã được gỡ bỏ**, không còn mục riêng cho người lấy hộ.
 - Muốn nhờ người khác lấy thay, người nhận chuyển mã lấy hàng cho người mình tin tưởng; họ nhập mã tại kiosk là mở được ô.
-- Ai có mã đều mở được ô, nên chỉ đưa mã cho đúng người. Nếu lỡ lộ mã, người gửi bấm **Đổi mã PIN** để vô hiệu mã cũ rồi gửi mã mới.
+- Ai có mã đều mở được ô, nên chỉ đưa mã cho đúng người. Nếu lỡ lộ mã, người gửi bấm **Đổi mã PIN** để vô hiệu mã cũ; mã mới được gửi tới email người nhận.
 
 ## Gia hạn giữ hàng cho đơn gửi như thế nào?
 

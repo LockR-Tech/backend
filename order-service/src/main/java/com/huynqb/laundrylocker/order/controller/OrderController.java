@@ -145,14 +145,14 @@ public class OrderController {
         } catch (NumberFormatException ex) {
             throw new BusinessException("INVALID_REQUEST", "hours must be a whole number");
         }
-        return ApiResponse.ok("ORDER_SEND_EXTENDED", "Send storage extended", orderService.extendSend(orderId, userId, hours));
+        return ApiResponse.ok("ORDER_SEND_EXTENDED", "Send storage extended", orderService.extendSend(orderId, userId, hours).forViewer(userId));
     }
 
     @PostMapping("/api/orders/{orderId}/assess-overtime")
     public ApiResponse<OrderResponse> assessOvertime(
             @PathVariable Long orderId,
             @RequestHeader("X-User-Id") Long userId) {
-        return ApiResponse.ok("ORDER_OVERTIME_ASSESSED", "Overtime fee assessed", orderService.assessOvertime(orderId, userId));
+        return ApiResponse.ok("ORDER_OVERTIME_ASSESSED", "Overtime fee assessed", orderService.assessOvertime(orderId, userId).forViewer(userId));
     }
 
     @GetMapping("/internal/orders/by-access")
@@ -275,7 +275,7 @@ public class OrderController {
 
     @PutMapping("/api/orders/{orderId}/confirm")
     public ApiResponse<OrderResponse> confirm(@PathVariable Long orderId, @RequestHeader("X-User-Id") Long userId) {
-        return ApiResponse.ok("ORDER_CONFIRMED", "Order confirmed", orderService.confirm(orderId, userId));
+        return ApiResponse.ok("ORDER_CONFIRMED", "Order confirmed", orderService.confirm(orderId, userId).forViewer(userId));
     }
 
     // Laundry lifecycle endpoints (collect/weight/process/ready/return) đã gỡ
@@ -306,7 +306,7 @@ public class OrderController {
 
     @PostMapping("/api/orders/{orderId}/reset-pin")
     public ApiResponse<OrderResponse> resetPin(@PathVariable Long orderId, @RequestHeader("X-User-Id") Long userId) {
-        return ApiResponse.ok("ORDER_PIN_RESET", "Order PIN reset", orderService.resetPin(orderId, userId));
+        return ApiResponse.ok("ORDER_PIN_RESET", "Order PIN reset", orderService.resetPin(orderId, userId).forViewer(userId));
     }
 
     @PostMapping("/api/orders/{orderId}/pickup-storage")
@@ -330,7 +330,8 @@ public class OrderController {
         return ApiResponse.ok(
                 "ORDER_BOX_FAULT_REPORTED",
                 "Order box fault reported",
-                orderService.reportBoxFault(orderId, userId, reason == null ? null : String.valueOf(reason), attachmentList));
+                orderService.reportBoxFault(orderId, userId, reason == null ? null : String.valueOf(reason), attachmentList)
+                        .forViewer(userId));
     }
 
     @PostMapping("/api/orders/{orderId}/reorder")
@@ -344,7 +345,7 @@ public class OrderController {
             @RequestHeader("X-User-Id") Long userId,
             @RequestHeader(value = "X-User-Roles", required = false) String roles) {
         orderAccess.requireOwner(id, userId, roles);
-        return ApiResponse.ok(orderService.get(id));
+        return ApiResponse.ok(orderService.get(id).forViewer(userId));
     }
 
     @GetMapping("/api/orders/{orderId}/drone-delivery")
@@ -712,12 +713,12 @@ public class OrderController {
             @RequestHeader("X-User-Id") Long userId,
             @RequestHeader(value = "X-User-Roles", required = false) String roles) {
         orderAccess.requireOwner(orderId, userId, roles);
-        return ApiResponse.ok(orderService.status(orderId));
+        return ApiResponse.ok(orderService.status(orderId, userId));
     }
 
     @GetMapping("/api/orders/my-orders")
     public ApiResponse<List<OrderResponse>> myOrders(@RequestHeader("X-User-Id") Long userId) {
-        return ApiResponse.ok(orderService.listByUser(userId));
+        return ApiResponse.ok(orderService.listByUser(userId).stream().map(order -> order.forViewer(userId)).toList());
     }
 
     /// Đơn người khác gửi cho tôi (theo tài khoản người nhận hoặc SĐT tài khoản), mới nhất trước.

@@ -112,15 +112,22 @@ class BleOrderAccessServiceTest {
     }
 
     @Test
-    void senderPicksUpOnlyWhenSendingToThemselves() {
+    void senderNeverOpensAHandedOverSendOrder() {
         LockerOrder order = order("SEND", "STORING");
         assertDenied(service.check(21L, OWNER), "BLE_ORDER_FORBIDDEN", 403);
 
+        // Đơn tự gửi cũ (người nhận = người gửi): mã lấy hàng chỉ còn qua email người nhận, không mở trong app.
         order.setReceiverUserId(OWNER);
-        assertEquals("PICKUP", service.check(21L, OWNER).action());
-
-        order.setDelegatePhone("0907654321");
         assertDenied(service.check(21L, OWNER), "BLE_ORDER_FORBIDDEN", 403);
+    }
+
+    @Test
+    void droneOrderToYourselfIsPickedUpByTheOwner() {
+        LockerOrder order = order("DRONE_DELIVERY", "STORING");
+        order.setDeliveryStage("READY_FOR_PICKUP");
+        order.setReceiverUserId(OWNER);
+
+        assertEquals("PICKUP", service.check(21L, OWNER).action());
     }
 
     @Test
