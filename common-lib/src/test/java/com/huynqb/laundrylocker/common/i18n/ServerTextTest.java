@@ -55,6 +55,45 @@ class ServerTextTest {
                 ServerText.toEnglish("Cửa ô #4 đang mở, vui lòng chọn ô khác"));
     }
 
+    /// F3-G27: phiếu "Cửa ô quên đóng" tự mở + thông báo cho KTV / admin, lỗi hoàn tất khi cửa còn mở.
+    @Test
+    void doorLeftOpenTicketTextsAreTranslated() {
+        assertEquals("Box #3 door left open", ServerText.toEnglish("Cửa ô #3 quên đóng"));
+        assertEquals("Ticket RPT-77 has been assigned to you. The door of box #3 at locker CAB-A has been open for "
+                        + "more than 3 minutes. The box holds a customer's items. Go and close the door, check the box, "
+                        + "then complete the ticket (photo optional).",
+                ServerText.toEnglish("Phiếu RPT-77 đã giao cho bạn. Cửa ô #3 tại tủ CAB-A đã mở hơn 3 phút chưa đóng. "
+                        + "Ô đang có đồ của khách. Tới đóng cửa, kiểm tra ô rồi bấm hoàn tất phiếu (ảnh không bắt buộc)."));
+        assertEquals("The door of box #3 at locker CAB-A has been open for more than 2 minutes. Ticket RPT-77 was "
+                        + "created and is waiting for a locker technician because the locker has no assigned technician.",
+                ServerText.toEnglish("Cửa ô #3 tại tủ CAB-A đã mở hơn 2 phút chưa đóng. "
+                        + "Đã tạo phiếu RPT-77, chờ KTV tủ nhận vì tủ chưa có KTV phụ trách."));
+        assertEquals("The door of box #3 at locker CAB-A has been open for more than 2 minutes. The box holds a "
+                        + "customer's items. Ticket RPT-77 was created and assigned to the locker's technician.",
+                ServerText.toEnglish("Cửa ô #3 tại tủ CAB-A đã mở hơn 2 phút chưa đóng. Ô đang có đồ của khách. "
+                        + "Đã tạo phiếu RPT-77, giao KTV phụ trách tủ."));
+        assertEquals("The door of box #3 at locker CAB-A has been open for more than 2 minutes. The box holds a "
+                        + "customer's items (order ORD-1). Go to the locker, close the door, check the box, then "
+                        + "complete the ticket; a photo is optional. The customer can still pick up items from this box "
+                        + "as usual. Once the customer releases the box, it is not given to new customers until the "
+                        + "ticket is completed.",
+                ServerText.toEnglish("Cửa ô #3 tại tủ CAB-A đã mở hơn 2 phút chưa đóng. Ô đang có đồ của khách "
+                        + "(đơn ORD-1). Tới tủ đóng cửa, kiểm tra ô rồi bấm hoàn tất phiếu, ảnh không bắt buộc. "
+                        + "Khách vẫn lấy đồ ở ô này bình thường. Khách trả ô thì ô tạm ngưng giao cho khách mới tới "
+                        + "khi phiếu hoàn tất."));
+        assertEquals("The door of box #3 at locker CAB-A has been open for more than 4 minutes (ticket RPT-50). "
+                        + "Please go and check it and close the door.",
+                ServerText.toEnglish("Cửa ô #3 tại tủ CAB-A đã mở hơn 4 phút chưa đóng (phiếu RPT-50). "
+                        + "Vui lòng tới kiểm tra và đóng cửa."));
+        assertEquals("Box door left open — waiting for a technician to check (RPT-77)",
+                ServerText.toEnglish("Cửa ô quên đóng — chờ KTV kiểm tra (RPT-77)"));
+        assertEquals("The sensor says the door of box #3 is still open — close the door fully, then complete the "
+                        + "ticket. If the door is closed but the sensor still reports it open, report the box as "
+                        + "faulty so the sensor gets fixed.",
+                ServerText.toEnglish("Cửa ô #3 vẫn đang mở theo cảm biến — đóng khít cửa rồi bấm hoàn tất. "
+                        + "Cửa đã đóng mà cảm biến vẫn báo mở thì báo hỏng ô để sửa cảm biến."));
+    }
+
     @Test
     void exactSentence() {
         assertEquals("Payment successful", ServerText.toEnglish("Thanh toán thành công"));

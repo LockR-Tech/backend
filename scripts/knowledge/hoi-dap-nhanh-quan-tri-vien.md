@@ -71,6 +71,11 @@ Cách hỏi khác: "sửa lịch không chọn được KTV", "đổi người l
 
 - Trong trang bảo trì, **Phân công KTV / Đổi KTV**: chỉ KTV đúng chuyên môn, không bị đình chỉ. Admin giao được cả khi KTV ngoài ca; KTV được báo ngay.
 
+### Phiếu "Cửa ô quên đóng" là gì, admin cần làm gì?
+
+- Cửa ô mở liên tục quá mốc **Báo cửa ô quên đóng sau** (Cấu hình nghiệp vụ › **Thiết bị IoT**, mặc định 120 giây) thì hệ thống tự tạo phiếu **"Cửa ô #… quên đóng"**, giao cho KTV phụ trách tủ (tủ chưa có người phụ trách thì phiếu chờ KTV tủ nhận) và gửi admin thông báo **"Cửa ô chưa đóng"**.
+- Phiếu nằm ở **Bảo trì & sự cố tủ** như mọi phiếu khác: xem tiến độ, đổi KTV, gia hạn SLA. Ô trống chờ kiểm tra tới khi KTV hoàn tất phiếu; ảnh nghiệm thu không bắt buộc với loại phiếu này. Admin hoàn tất phiếu từ web được cả khi cảm biến còn báo cửa mở.
+
 ### KTV hết lượt gia hạn SLA thì admin gia hạn được không?
 
 - Được, admin gia hạn không giới hạn số lần và không tính vào lượt tự gia hạn của KTV.
