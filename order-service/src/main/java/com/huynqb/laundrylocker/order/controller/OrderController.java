@@ -174,6 +174,13 @@ public class OrderController {
         return ApiResponse.ok("ORDER_DROP_OPENED", "Drop-off opening recorded");
     }
 
+    /// iot-service: ô của đơn vừa mở để LẤY hàng bằng mã / quyền đã xác thực (kiosk, Bluetooth, tem QR) ⇒ chốt đơn
+    /// thay người nhận (chặn ở gateway như mọi /internal).
+    @PostMapping("/internal/orders/{id}/picked-up")
+    public ApiResponse<OrderResponse> pickedUpAtLocker(@PathVariable Long id) {
+        return ApiResponse.ok("ORDER_COMPLETED", "Order completed", orderService.completeAfterLockerPickup(id));
+    }
+
     /// locker-service: KTV đã lấy đồ quá hạn ra khỏi ô theo phiếu "mang đồ về kho" (ô đã nhả).
     @PostMapping("/internal/orders/{id}/storage-retrieved")
     public ApiResponse<OrderResponse> storageRetrieved(

@@ -662,8 +662,12 @@ public class IotService {
     ///
     /// Đơn RENTAL dùng PIN nhiều lần tới hạn — mở lại để lấy/cất đồ không được kết thúc
     /// lượt thuê; thuê chỉ kết thúc qua pickup-storage.
+    ///
+    /// Chốt qua `/internal/orders/{id}/picked-up`, không qua `PUT /api/orders/{id}/complete` bằng tài khoản chủ đơn:
+    /// từ F2-G14 người gửi không được tự chốt đơn gửi hàng đã bỏ hàng, nên đường cũ bị từ chối và đơn người nhận
+    /// vừa lấy ở tủ kẹt "Đang trong tủ".
     private void completeIfPickup(Long orderId, String orderStatus, String orderType, Long orderUserId) {
-        if (orderId == null || orderUserId == null) {
+        if (orderId == null) {
             return;
         }
         if ("RENTAL".equalsIgnoreCase(orderType)) {
@@ -673,7 +677,7 @@ public class IotService {
             return;
         }
         try {
-            orderClient.complete(orderId, orderUserId);
+            orderClient.pickedUp(orderId);
         } catch (Exception ex) {
             log.warn("Auto-complete order {} after pickup unlock failed: {}", orderId, ex.getMessage());
         }

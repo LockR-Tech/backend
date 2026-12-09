@@ -268,6 +268,33 @@ class OrderServiceSendStorageTest {
         assertEquals("STORING", stored.get().getStatus());
     }
 
+    /// Người nhận mở ô bằng mã ở kiosk (hay Bluetooth, tem QR) ⇒ iot-service chốt đơn qua đường nội bộ. Trước đây
+    /// iot-service chốt bằng tài khoản người gửi nên bị chặn trên và đơn kẹt "Đang trong tủ". Người nhận không có
+    /// tài khoản cũng phải chốt được.
+    @Test
+    void parcelPickedUpAtTheLockerWithTheCodeClosesTheOrderEvenWithoutAReceiverAccount() {
+        storingPaidOrder(LocalDateTime.now().plusHours(10));
+        stored.get().setReceiverId(null);
+
+        OrderResponse completed = orderService.completeAfterLockerPickup(21L);
+
+        assertEquals("COMPLETED", completed.status());
+        assertEquals("COMPLETED", stored.get().getStatus());
+        assertNull(stored.get().getPinCode(), "Mã lấy hàng hết hiệu lực sau khi lấy");
+        assertNotNull(stored.get().getCompletedAt());
+    }
+
+    @Test
+    void reopeningARentalAtTheLockerDoesNotEndTheRental() {
+        storingPaidOrder(LocalDateTime.now().plusHours(10));
+        stored.get().setType("RENTAL");
+
+        BusinessException ex = assertThrows(BusinessException.class, () -> orderService.completeAfterLockerPickup(21L));
+
+        assertEquals("ORDER_STATUS_INVALID", ex.getCode());
+        assertEquals("STORING", stored.get().getStatus());
+    }
+
     /// F2-G14: mã lấy hàng sinh lúc bỏ hàng chỉ dành cho người nhận — bản trả cho người gửi không kèm PIN / QR.
     @Test
     void senderNoLongerSeesThePickupCodeAfterDropOff() {
