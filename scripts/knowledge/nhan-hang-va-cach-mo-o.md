@@ -112,9 +112,9 @@ Từ chối vì thanh toán hay quá hạn không bị tính là nhập sai mã.
 
 ## Nhập sai mã nhiều lần thì có bị khoá không?
 
-Nhập sai mã liên tiếp nhiều lần, ô có thể bị tạm khoá trong một khoảng thời gian để chống dò mã. Số lần và thời gian khoá do Lock.R đặt, hiện trong thông báo khi ô bị khoá.
+Nhập sai mã liên tiếp nhiều lần (ở một kiosk hoặc một ô), tủ tạm kiểm mã chậm lại để chống dò mã, nhưng **mã đúng vẫn mở được**. Kể cả khi người khác vừa nhập bừa làm tủ khoá, bạn có mã đúng vẫn lấy được đồ.
 
-- Khi bị khoá, hãy đợi hết thời gian ghi trên thông báo rồi thử lại với mã mới nhất.
+- Thông báo ghi số giây cần đợi (thường 20 giây): đợi rồi nhập lại mã mới nhất, không phải chờ hết thời gian khoá.
 - Xem mã ở **Đơn hàng** › **Đơn của tôi** (đơn thuê ô, đơn gửi chưa bỏ hàng) hoặc **Hàng chờ nhận** (hàng người khác gửi bạn); nếu quên hoặc nghi lộ mã, chủ đơn có thể **Đổi mã PIN**.
 - Đơn chưa thanh toán, quá hạn hoặc lỗi mạng không bị tính là nhập sai.
 

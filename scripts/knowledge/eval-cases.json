@@ -1,6 +1,8 @@
 [
   {"question": "Tôi gửi hàng cho chính mình qua tủ được không?", "roles": ["CUSTOMER"], "expectedDocumentTitle": "Chi tiết chức năng thuê tủ và gửi hàng Lock.R", "mustRefuse": false},
   {"question": "Bỏ hàng vào tủ xong người gửi có xem được mã lấy hàng của người nhận không?", "roles": ["CUSTOMER"], "expectedDocumentTitle": "Nhận hàng và các cách mở ô tủ", "mustRefuse": false},
+  {"question": "Kiosk báo nhập sai mã quá 5 lần, tôi có mã đúng thì phải chờ bao lâu?", "roles": ["CUSTOMER"], "expectedDocumentTitle": "Lỗi thường gặp và cách xử lý", "mustRefuse": false},
+  {"question": "Người khác nhập bừa làm tủ bị khoá thì tôi còn lấy đồ được không?", "roles": ["CUSTOMER"], "expectedDocumentTitle": "Nhận hàng và các cách mở ô tủ", "mustRefuse": false},
   {"question": "Làm sao để gửi hàng cho người khác qua tủ?", "roles": ["CUSTOMER"], "expectedDocumentTitle": "Hướng dẫn sử dụng Lock.R cho khách hàng", "mustRefuse": false},
   {"question": "Tôi có thể trả tiền mặt trong ứng dụng không?", "roles": ["CUSTOMER"], "expectedDocumentTitle": "Hướng dẫn sử dụng Lock.R cho khách hàng", "mustRefuse": false},
   {"question": "Đã chuyển khoản VietQR mà đơn chưa cập nhật thì làm gì?", "roles": ["CUSTOMER"], "expectedDocumentTitle": "Hướng dẫn sử dụng Lock.R cho khách hàng", "mustRefuse": false},

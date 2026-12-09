@@ -15,10 +15,13 @@ import java.util.concurrent.ConcurrentHashMap;
 /// mã. Bộ đếm theo ô không đủ: kiosk chỉ gửi mã, chưa biết ô nào, nên mã không khớp đơn nào thì không thuộc ô
 /// nào để đếm.
 ///
-/// Mỗi nơi gọi được nhập sai `lockoutMaxAttempts` lần trong `lockoutMinutes` phút; đủ số lần thì mọi đường mở
-/// bằng mã từ nơi đó bị chặn `lockoutMinutes` phút. Lần đang kiểm cũng chiếm chỗ, nên gửi nhiều mã cùng lúc
-/// không thử được nhiều hơn số lần cho phép. Nhập đúng không xoá số đếm: người có sẵn một mã đúng không dùng
-/// nó để dò tiếp được.
+/// Mỗi nơi gọi được nhập sai `lockoutMaxAttempts` lần trong `lockoutMinutes` phút; đủ số lần thì nơi đó bị khoá
+/// `lockoutMinutes` phút (mỗi lần sai trong lúc khoá tính lại từ đầu). Lúc khoá mã vẫn được kiểm nhưng chậm lại
+/// ([PausedRetryGate], F2-G15): một người nhập bừa không chặn được người có đơn thật tới sau. Lần đang kiểm cũng
+/// chiếm chỗ, nên gửi nhiều mã cùng lúc không thử được nhiều hơn số lần cho phép. Nhập đúng không xoá số đếm:
+/// người có sẵn một mã đúng không dùng nó để dò tiếp được.
+///
+/// Cũng giữ lượt kiểm chậm cho ô đang khoá (bộ đếm theo ô nằm trong bảng `access_attempts`).
 ///
 /// Lưu trong bộ nhớ (một instance iot-service), hết hạn tự mất.
 @Component
@@ -29,10 +32,14 @@ public class CodeGuessGuard {
 
     private final IotRules rules;
     private final Map<String, Caller> callers = new ConcurrentHashMap<>();
+    private final PausedRetryGate pausedCallers = new PausedRetryGate();
+    private final PausedRetryGate pausedBoxes = new PausedRetryGate();
     private Clock clock = Clock.systemUTC();
 
     void setClock(Clock clock) {
         this.clock = clock;
+        pausedCallers.setClock(clock);
+        pausedBoxes.setClock(clock);
     }
 
     /// `callerIp` trống (gọi nội bộ, không qua nginx) thì không chặn theo nơi gọi.
@@ -46,6 +53,7 @@ public class CodeGuessGuard {
             callers.values().removeIf(c -> c.inFlight == 0 && c.over(now));
         }
         State[] state = new State[1];
+        PausedRetryGate.Pass[] pass = new PausedRetryGate.Pass[1];
         callers.compute(key, (k, existing) -> {
             Caller caller = existing == null ? new Caller() : existing;
             if (caller.over(now)) {
@@ -54,7 +62,14 @@ public class CodeGuessGuard {
             }
             int max = rules.lockoutMaxAttempts();
             if (caller.failures >= max) {
-                state[0] = State.LOCKED;
+                // Đang khoá: vẫn kiểm mã nhưng chậm lại, để mã đúng của người tới sau vẫn mở được.
+                pass[0] = pausedCallers.enter(k);
+                if (pass[0] == null) {
+                    state[0] = State.LOCKED;
+                } else {
+                    caller.inFlight++;
+                    state[0] = State.PAUSED;
+                }
             } else if (caller.failures + caller.inFlight >= max) {
                 state[0] = State.BUSY;
             } else {
@@ -63,15 +78,27 @@ public class CodeGuessGuard {
             }
             return caller;
         });
-        return new Attempt(key, state[0]);
+        return new Attempt(key, state[0], pass[0]);
     }
 
-    /// Số phút còn bị chặn, làm tròn lên, ít nhất 1.
-    public long minutesLeft(String callerIp) {
-        Caller caller = StringUtils.hasText(callerIp) ? callers.get(callerIp.trim()) : null;
-        Instant until = caller == null ? null : caller.until;
-        long seconds = until == null ? 0 : Duration.between(clock.instant(), until).toSeconds();
-        return Math.max(1, (seconds + 59) / 60);
+    /// Số giây nơi gọi đang bị khoá còn phải đợi trước lần nhập tiếp, làm tròn lên, ít nhất 1.
+    public long secondsLeft(String callerIp) {
+        return pausedCallers.secondsLeft(StringUtils.hasText(callerIp) ? callerIp.trim() : "");
+    }
+
+    /// Ô đang khoá chống dò mã: một lượt kiểm mã chậm lại; null khi phải đợi.
+    PausedRetryGate.Pass enterLockedBox(Long boxId) {
+        return pausedBoxes.enter(String.valueOf(boxId));
+    }
+
+    /// Ô vừa bị khoá: lần kiểm sau phải đợi.
+    void holdOffBox(Long boxId) {
+        pausedBoxes.holdOff(String.valueOf(boxId));
+    }
+
+    /// Số giây ô đang khoá còn phải đợi trước lần nhập tiếp, làm tròn lên, ít nhất 1.
+    long lockedBoxSecondsLeft(Long boxId) {
+        return pausedBoxes.secondsLeft(String.valueOf(boxId));
     }
 
     private boolean finish(String key, boolean wrong) {
@@ -96,7 +123,8 @@ public class CodeGuessGuard {
         return locked[0];
     }
 
-    enum State { ALLOWED, BUSY, LOCKED }
+    /// PAUSED = nơi gọi đang khoá nhưng được kiểm một mã (chậm lại); LOCKED = phải đợi.
+    enum State { ALLOWED, BUSY, LOCKED, PAUSED }
 
     private static final class Caller {
         private int failures;
@@ -112,14 +140,21 @@ public class CodeGuessGuard {
     public final class Attempt implements AutoCloseable {
         private final String key;
         private final State state;
+        private final PausedRetryGate.Pass pass;
         private boolean open;
 
         private Attempt(String key, State state) {
-            this.key = key;
-            this.state = state;
-            this.open = key != null && state == State.ALLOWED;
+            this(key, state, null);
         }
 
+        private Attempt(String key, State state, PausedRetryGate.Pass pass) {
+            this.key = key;
+            this.state = state;
+            this.pass = pass;
+            this.open = key != null && (state == State.ALLOWED || state == State.PAUSED);
+        }
+
+        /// Nơi gọi đang khoá và chưa tới lượt kiểm mã tiếp: không tra mã.
         public boolean locked() {
             return state == State.LOCKED;
         }
@@ -129,7 +164,7 @@ public class CodeGuessGuard {
             return state == State.BUSY;
         }
 
-        /// Mã sai. Trả về true khi lần này làm nơi gọi bị chặn.
+        /// Mã sai. Trả về true khi nơi gọi đang (hoặc vừa bị) khoá.
         public boolean wrong() {
             return end(true);
         }
@@ -144,7 +179,17 @@ public class CodeGuessGuard {
                 return false;
             }
             open = false;
-            return finish(key, wrong);
+            boolean locked = finish(key, wrong);
+            if (pass != null) {
+                if (wrong) {
+                    pass.wrong();
+                } else {
+                    pass.close();
+                }
+            } else if (locked) {
+                pausedCallers.holdOff(key);
+            }
+            return locked;
         }
     }
 }

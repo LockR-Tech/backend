@@ -131,7 +131,7 @@ Không bao giờ bảo khách chuyển lại lần nữa khi chưa đối chiế
 
 1. Mở đơn: còn **Còn phải thu** không (đơn chưa trả, gia hạn chờ trả, phí quá giờ) — nợ thì mã bị chặn cho tới khi trả.
 2. Khối **Mã lấy hàng** cho biết ai đang giữ mã và mã còn dùng được không. Đơn gửi đã bỏ hàng thì chỉ người nhận mở được, người gửi chỉ xem / gia hạn / gửi lại email.
-3. Nhập sai liên tiếp nhiều lần thì ô bị tạm khoá chống dò mã (mặc định 5 lần, khoá 15 phút): chờ hết giờ rồi thử lại.
+3. Nhập sai liên tiếp nhiều lần (mặc định 5 lần) thì kiosk / ô đó tạm khoá chống dò mã 15 phút (mặc định, mỗi lần sai thêm tính lại từ đầu). Trong lúc khoá mã vẫn được kiểm nhưng chậm lại: nhập sai thì 20 giây sau mới nhập lại được, **mã đúng vẫn mở**. Khách có mã đúng chỉ cần đợi ít giây rồi nhập lại.
 4. Chi tiết tủ › tab **Nhật ký**: tủ mất kết nối hay lệnh mở bị từ chối, lý do gì.
 5. Tủ mất kết nối hoặc ô kẹt: tạo / kiểm tra phiếu sự cố, giao KTV phụ trách. Có nhân viên tại chỗ mới mở khẩn cấp, thao tác này được ghi nhật ký: ô hỏng / chờ kiểm tra / tạm ngưng / vệ sinh mở ở menu ô trong **Sơ đồ ô tủ**; ô đang chứa hàng mở ở **Địa điểm** › thẻ Kiosk › **Xem ngăn** › **Mở ngăn khẩn cấp**.
 6. Không đọc mã mở ô cho người gọi điện; hướng dẫn họ xem mã trong app hoặc bấm gửi lại email cho người nhận.

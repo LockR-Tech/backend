@@ -90,7 +90,7 @@ Hàng chưa được bỏ vào ô thì chưa có mã lấy hàng. Đơn đã qu�
 - **Hết thời gian thuê** hoặc **quá hạn lấy hàng**: mở đơn trong ứng dụng để gia hạn hoặc trả phí.
 - **Ô đang chờ kỹ thuật viên xử lý sự cố**: đồ vẫn an toàn, phí quá giờ tạm dừng, Lock.R báo khi lấy được.
 - **Mã cũ**: mã đổi mỗi khi đổi PIN, khi hàng chuyển từ bước bỏ hàng sang bước lấy hàng, hoặc khi kỹ thuật viên chuyển đồ sang ô khác. Xem mã mới nhất trong đơn.
-- **Nhập sai mã nhiều lần liên tiếp**: ô tự tạm khoá một thời gian để chống dò mã; chờ hết thời gian rồi thử lại.
+- **Nhập sai mã nhiều lần liên tiếp**: tủ tạm kiểm mã chậm lại để chống dò mã. Mã đúng vẫn mở được: đợi số giây ghi trên thông báo (thường 20 giây) rồi nhập lại.
 
 ## Ô tủ bị kẹt, không mở được thì báo ở đâu?
 

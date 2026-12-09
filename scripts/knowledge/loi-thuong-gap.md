@@ -37,12 +37,13 @@ Bạn đã bấm gia hạn nhưng chưa trả phần gia hạn. Mở đơn trên
 
 Ô đã được xác nhận có sự cố nên tạm không mở bằng mã. Đồ của bạn vẫn trong ô, phí quá giờ đang tạm dừng và bạn chưa phải thanh toán. Theo dõi ở **Hồ sơ** › **Báo cáo của tôi** hoặc trong chi tiết đơn; Lock.R gửi thông báo khi lấy được đồ. Cần gấp thì liên hệ hỗ trợ ở **Hồ sơ** › **Liên hệ**.
 
-## Báo nhập sai mã quá nhiều lần, ô bị tạm khoá
+## Báo nhập sai mã quá nhiều lần, mã đang được kiểm chậm lại
 
-Câu đầy đủ dạng **"Nhập sai quá … lần! Ô tủ bị tạm khóa … phút…"**. Ô được khoá tạm để chống dò mã.
+Câu đầy đủ dạng **"Nhập sai mã quá … lần nên mã đang được kiểm chậm lại. Mã đúng vẫn mở được — vui lòng đợi khoảng … giây rồi nhập lại."** (hoặc "…nên ô này đang kiểm mã chậm lại…"). Có người vừa nhập sai nhiều lần ở kiosk này hoặc ở ô này, nên tủ tạm kiểm mã chậm lại để chống dò mã.
 
-- Đợi hết thời gian ghi trong thông báo rồi thử lại bằng mã mới nhất.
-- Chủ đơn có thể vào đơn bấm **Đổi mã PIN** (thông báo gọi là "Cấp lại mã PIN") để lấy mã mới. Đơn gửi hàng đã bỏ hàng thì mã mới gửi tới email người nhận.
+- **Mã đúng vẫn mở được**: đợi số giây ghi trong thông báo (thường 20 giây) rồi nhập lại mã mới nhất của bạn. Bạn không phải chờ hết thời gian khoá.
+- Có ứng dụng thì cũng có thể mở bằng Bluetooth hoặc quét tem QR ở ô.
+- Quên mã hoặc nghi lộ mã: chủ đơn vào đơn bấm **Đổi mã PIN**. Đơn gửi hàng đã bỏ hàng thì mã mới gửi tới email người nhận.
 
 ## Kiosk báo "Hệ thống đang bận, chưa kiểm tra được mã" hoặc "Không kết nối được máy chủ"
 
