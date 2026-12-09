@@ -5,6 +5,7 @@ Bản ghi mới nhất nằm trên cùng.
 
 | Thời điểm (UTC) | Kết quả | Commit | Người đẩy | Nghiệm thu |
 |---|---|---|---|---|
+| 2026-12-09 04:37 | failure | [`145fee0`](https://github.com/LockR-Tech/backend/commit/145fee037444d3f6498907c3828032ea9c04835a) | @BaoHuy-Dev | **THẤT BẠI** — [run 48229612486](https://github.com/LockR-Tech/backend/actions/runs/48229612486); đã rollback |
 | 2026-12-09 04:04 | failure | [`1b26108`](https://github.com/LockR-Tech/backend/commit/1b2610825519beafee4c3c5409442f003b9a74af) | @BaoHuy-Dev | **THẤT BẠI** — [run 48225436473](https://github.com/LockR-Tech/backend/actions/runs/48225436473); đã rollback |
 | 2026-12-09 03:58 | failure | [`a7052fe`](https://github.com/LockR-Tech/backend/commit/a7052fee39dffb0af39436878d632bf0c3d61a9b) | @BaoHuy-Dev | **THẤT BẠI** — [run 48224657280](https://github.com/LockR-Tech/backend/actions/runs/48224657280); đã rollback |
 | 2026-12-08 17:48 | success | [`f75c067`](https://github.com/LockR-Tech/backend/commit/f75c06741c0355ffe24c5579827550f0e08f4f3a) | @Kimnha01 | health 200 · public 200 · admin 401 · bypass 404 |
