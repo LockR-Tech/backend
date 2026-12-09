@@ -1257,8 +1257,11 @@ class DroneLockerCommunicationServiceTest {
         assertEquals("DRONE_IN_FLIGHT", inFlight.getCode());
 
         mission.setStatus("COMPLETED");
+        // Hai bản tin phải có giờ đo khác nhau: registry bỏ bản không mới hơn bản trước, nên Instant.now()
+        // gọi hai lần trong cùng một mili-giây làm bản "đã hạ cánh" bị bỏ và test lúc đạt lúc hỏng.
+        java.time.Instant observedAt = java.time.Instant.now();
         telemetryRegistry.accept(DRONE, new DroneTelemetryFrame(
-                1, DRONE, 1L, java.time.Instant.now().toString(),
+                1, DRONE, 1L, observedAt.toString(),
                 new DroneTelemetryFrame.Link("connected", 100L),
                 null, null, null, null, null,
                 new DroneTelemetryFrame.Landed("IN_AIR", 100L, false)
@@ -1268,7 +1271,7 @@ class DroneLockerCommunicationServiceTest {
         assertEquals("DRONE_AIRBORNE", airborne.getCode());
 
         telemetryRegistry.accept(DRONE, new DroneTelemetryFrame(
-                1, DRONE, 2L, java.time.Instant.now().toString(),
+                1, DRONE, 2L, observedAt.plusSeconds(1).toString(),
                 new DroneTelemetryFrame.Link("connected", 100L),
                 null, null, null, null, null,
                 new DroneTelemetryFrame.Landed("ON_GROUND", 100L, false)
