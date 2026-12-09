@@ -130,6 +130,33 @@ class ActionAuditListenerTest {
         assertEquals("3", entries.get(2).toValue());
     }
 
+    @Test
+    void droneReturnFlightIsQuietButOverdueFaultIsLogged() {
+        DroneUnit drone = new DroneUnit();
+        drone.setId(5L);
+        drone.setCode("DRN-005");
+        drone.setLockerId(2L);
+        drone.setStatus(DroneStatus.IN_FLIGHT);
+        Map<String, String> before = drone.auditFields();
+        drone.setStatus(DroneStatus.RETURNING);
+        assertTrue(ActionAuditListener.droneChanges(drone, before, drone.auditFields()).isEmpty(),
+                "thả hàng xong, drone bay về trạm: không ghi");
+
+        before = drone.auditFields();
+        drone.setStatus(DroneStatus.CHARGING);
+        assertTrue(ActionAuditListener.droneChanges(drone, before, drone.auditFields()).isEmpty(),
+                "xác nhận đã về, pin yếu ⇒ sạc: không ghi");
+
+        drone.setStatus(DroneStatus.RETURNING);
+        before = drone.auditFields();
+        drone.setStatus(DroneStatus.FAULT);
+        drone.setFaultReason("Chưa về trạm sau 30 phút");
+        List<ActionLog.Entry> overdue = ActionAuditListener.droneChanges(drone, before, drone.auditFields());
+        assertEquals("DRONE_STATUS_CHANGED", overdue.getFirst().action(), "quá hạn chưa về ⇒ lỗi: có ghi");
+        assertEquals("RETURNING", overdue.getFirst().fromValue());
+        assertEquals("Chưa về trạm sau 30 phút", overdue.getFirst().note());
+    }
+
     private static LockerUnit locker() {
         LockerUnit locker = new LockerUnit();
         locker.setId(5L);
