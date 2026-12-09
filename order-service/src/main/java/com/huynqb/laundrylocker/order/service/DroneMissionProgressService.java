@@ -65,6 +65,14 @@ public class DroneMissionProgressService {
     @Autowired(required = false)
     private ObjectProvider<ActionLog> actionLog;
 
+    /// F1-G19 — hàng vào ô thì drone bay về trạm (RETURNING) thay vì rảnh ngay tại tủ nhận.
+    @Autowired(required = false)
+    private DroneReturnFlightService returnFlight;
+
+    void setReturnFlight(DroneReturnFlightService returnFlight) {
+        this.returnFlight = returnFlight;
+    }
+
     /// Chặng kế tiếp của một mission đang bay; null nếu mission không ở chặng bay.
     public static String nextStage(String missionStatus) {
         return switch (missionStatus == null ? "" : missionStatus) {
@@ -172,7 +180,7 @@ public class DroneMissionProgressService {
 
         if (deposited) {
             occupyDestinationBoxQuietly(order);
-            releaseDroneQuietly(mission);
+            startReturnFlight(order, mission);
         }
         if (List.of("DEPARTED", "APPROACHING", "ARRIVED", "READY_FOR_PICKUP").contains(nextStage)) {
             notifyStageQuietly(order, nextStage);
@@ -240,6 +248,15 @@ public class DroneMissionProgressService {
         }
     }
 
+    /// Hàng đã vào ô: drone bay về trạm nhà và chờ xác nhận đã về (F1-G19). Chỉ khi không có service bay về
+    /// (test dựng tay) mới trả drone về IDLE ngay như trước.
+    private void startReturnFlight(LockerOrder order, DroneMission mission) {
+        if (returnFlight != null) {
+            returnFlight.start(order, mission);
+        } else {
+            releaseDroneQuietly(mission);
+        }
+    }
     private void releaseDroneQuietly(DroneMission mission) {
         if (mission.getDroneUnitId() == null) {
             return;
@@ -477,7 +494,7 @@ public class DroneMissionProgressService {
 
         if (deposited) {
             occupyDestinationBoxQuietly(order);
-            releaseDroneQuietly(mission);
+            startReturnFlight(order, mission);
         }
         if (List.of("DEPARTED", "APPROACHING", "ARRIVED", "READY_FOR_PICKUP").contains(targetStage)) {
             notifyStageQuietly(order, targetStage);

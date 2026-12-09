@@ -33,6 +33,8 @@ class DroneHomePickupFlowPostgresTest extends DroneFlowPostgresTestBase {
     private DroneMissionProgressService progressService;
     @Autowired
     private DroneDispatchSweeper dispatchSweeper;
+    @Autowired
+    private com.huynqb.laundrylocker.order.service.DroneReturnFlightService returnFlightService;
 
     // ------------------------------------------------------------------ đặt đơn
 
@@ -367,9 +369,19 @@ class DroneHomePickupFlowPostgresTest extends DroneFlowPostgresTestBase {
         assertEquals("READY_FOR_PICKUP", delivered.getDeliveryStage());
         assertNotNull(delivered.getPinCode());
         assertEquals("OCCUPIED", boxStatus.get(DEST_BOX));
-        assertEquals("IDLE", drones.get(DRONE_A1).status());
         assertNotNull(mission(orderId).getLandedAt());
         assertEquals(TECH_NEAR, mission(orderId).getDepositedByUserId());
+        // F1-G19: thả hàng xong drone bay về trạm nhà, chưa nhận việc mới tới khi KTV xác nhận đã về.
+        assertEquals("RETURNING", drones.get(DRONE_A1).status());
+        assertEquals("RETURNING", mission(orderId).getReturnStatus());
+        assertEquals(LOCKER_A, mission(orderId).getReturnStationId());
+        assertEquals(orderId, queryService.operations(null, TECH_NEAR, false).stream()
+                .filter(o -> o.returnFlight() != null && o.returnFlight().confirmable())
+                .findFirst().orElseThrow().orderId());
+        returnFlightService.confirmByTechnician(orderId, TECH_NEAR, 64, null);
+        assertEquals("IDLE", drones.get(DRONE_A1).status());
+        assertEquals("RETURNED", mission(orderId).getReturnStatus());
+        assertEquals(64, mission(orderId).getReturnBatteryPercent());
         // Mã mở ô tới email người nhận.
         String codeMail = emailTo("nhan@gmail.com", "Mã mở tủ").emailBody();
         assertTrue(codeMail.contains(delivered.getPinCode()));

@@ -41,5 +41,19 @@ public final class DroneStatus {
      */
     public static final String FAULT = "FAULT";
 
-    public static final Set<String> ALL = Set.of(IDLE, RESERVED, CHARGING, IN_FLIGHT, MAINTENANCE, FAULT);
+    /**
+     * Đã thả hàng ở tủ nhận, đang bay về trạm nhà (F1-G19). Chưa nhận nhiệm vụ mới cho tới khi
+     * KTV / telemetry / admin xác nhận drone đã về trạm.
+     */
+    public static final String RETURNING = "RETURNING";
+
+    public static final Set<String> ALL = Set.of(IDLE, RESERVED, CHARGING, IN_FLIGHT, RETURNING, MAINTENANCE, FAULT);
+
+    /// Trạng thái do luồng điều phối đơn drone quản lý: đổi tay, bảo trì, sửa, xoá đều bị chặn
+    /// (trừ báo FAULT khẩn cấp).
+    public static final Set<String> ON_MISSION = Set.of(RESERVED, IN_FLIGHT, RETURNING);
+
+    public static boolean onMission(String status) {
+        return status != null && ON_MISSION.contains(status);
+    }
 }

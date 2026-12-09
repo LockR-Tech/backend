@@ -5150,6 +5150,11 @@ public class LockerService {
     /** Đồng bộ trạng thái vận hành từ các công việc kỹ thuật đang mở của đúng Drone này. */
     private void synchronizeDroneOperationalStatus(Long droneUnitId, Long actorUserId) {
         DroneUnit unit = findDroneUnit(droneUnitId);
+        // Drone đang giữ cho đơn / đang bay / đang bay về trạm do luồng điều phối quản lý: đóng một
+        // phiếu cũ không được kéo nó về IDLE giữa chừng.
+        if (DroneStatus.onMission(unit.getStatus())) {
+            return;
+        }
         LockerReport openReport = reportRepository
                 .findFirstByDroneUnitIdAndStatusInOrderByCreatedAtDesc(droneUnitId, OPEN_REPORT_STATUSES)
                 .orElse(null);
@@ -5313,10 +5318,12 @@ public class LockerService {
         String title = normalizeText(request.title());
         String description = normalizeText(request.description());
         boolean maintenance = TICKET_TYPE_DRONE_MAINTENANCE.equalsIgnoreCase(request.ticketType());
-        if (maintenance && (DroneStatus.RESERVED.equals(unit.getStatus()) || DroneStatus.IN_FLIGHT.equals(unit.getStatus()))) {
+        if (maintenance && DroneStatus.onMission(unit.getStatus())) {
             throw new BusinessException(
                     "DRONE_ACTIVE_MISSION",
-                    "Drone đang thực hiện đơn giao hàng. Vui lòng hoàn tất đơn hiện tại trước khi chuyển sang bảo trì");
+                    DroneStatus.RETURNING.equals(unit.getStatus())
+                            ? "Drone đang bay về trạm. Xác nhận drone đã về trạm trước khi chuyển sang bảo trì"
+                            : "Drone đang thực hiện đơn giao hàng. Vui lòng hoàn tất đơn hiện tại trước khi chuyển sang bảo trì");
         }
 
         String previousStatus = unit.getStatus();
@@ -5631,7 +5638,7 @@ public class LockerService {
     /// - drone còn phiếu sự cố/kiểm tra mở không được về IDLE/CHARGING — hoàn tất phiếu sẽ tự đưa drone
     ///   về hoạt động.
     private void validateManualDroneStatusChange(DroneUnit unit, String status) {
-        if (DroneStatus.RESERVED.equals(status) || DroneStatus.IN_FLIGHT.equals(status)) {
+        if (DroneStatus.onMission(status)) {
             throw new BusinessException(
                     "DRONE_STATUS_WORKFLOW_MANAGED",
                     status + " is managed by the dispatch workflow");
@@ -5640,6 +5647,12 @@ public class LockerService {
             throw new BusinessException(
                     "DRONE_IN_FLIGHT_USE_FAIL",
                     "Drone đang bay — báo sự cố qua thao tác FAIL của đơn giao bằng drone thay vì đổi trạng thái",
+                    HttpStatus.CONFLICT);
+        }
+        if (DroneStatus.RETURNING.equals(unit.getStatus()) && !DroneStatus.FAULT.equals(status)) {
+            throw new BusinessException(
+                    "DRONE_RETURNING",
+                    "Drone đang bay về trạm — bấm \"Drone đã về trạm\" ở đơn giao hàng để đưa drone về hoạt động",
                     HttpStatus.CONFLICT);
         }
         if ((DroneStatus.RESERVED.equals(unit.getStatus()) || DroneStatus.IN_FLIGHT.equals(unit.getStatus()))
@@ -5688,6 +5701,21 @@ public class LockerService {
             String reason,
             boolean createFaultReport,
             Long actorUserId) {
+        return transitionDroneStatusInternal(id, expectedStatus, status, reason, createFaultReport, actorUserId, null);
+    }
+
+    /// Drone bay về trạm (F1-G19) chỉ kết thúc bằng: về tới trạm (IDLE / CHARGING) hoặc hỏng dọc đường (FAULT).
+    private static final Set<String> RETURNING_EXITS = Set.of(DroneStatus.IDLE, DroneStatus.CHARGING, DroneStatus.FAULT);
+
+    @Transactional
+    public DroneUnitResponse transitionDroneStatusInternal(
+            Long id,
+            String expectedStatus,
+            String status,
+            String reason,
+            boolean createFaultReport,
+            Long actorUserId,
+            Integer batteryPercent) {
         DroneUnit unit = droneUnitRepository
                 .findByIdForUpdate(id)
                 .orElseThrow(() -> new NotFoundException("DroneUnit", id));
@@ -5695,6 +5723,21 @@ public class LockerService {
             throw new BusinessException(
                     "DRONE_STATUS_CONFLICT",
                     "Drone status changed; expected " + expectedStatus + " but was " + unit.getStatus());
+        }
+        if (DroneStatus.RETURNING.equals(status) && !DroneStatus.IN_FLIGHT.equals(expectedStatus)) {
+            throw new BusinessException(
+                    "DRONE_STATUS_TRANSITION_INVALID", "Only a drone in flight can start its return to the station");
+        }
+        if (DroneStatus.RETURNING.equals(expectedStatus) && !RETURNING_EXITS.contains(status)) {
+            throw new BusinessException(
+                    "DRONE_STATUS_TRANSITION_INVALID",
+                    "A returning drone can only become IDLE, CHARGING or FAULT, not " + status);
+        }
+        if (batteryPercent != null) {
+            if (batteryPercent < 0 || batteryPercent > 100) {
+                throw new BusinessException("DRONE_BATTERY_INVALID", "Battery percent must be between 0 and 100");
+            }
+            unit.setBatteryPercent(batteryPercent);
         }
         return updateDroneStatusInternal(unit, status, reason, actorUserId, false, createFaultReport);
     }
@@ -5822,7 +5865,7 @@ public class LockerService {
     public void decommissionDrone(Long id, String reason, Long actorUserId) {
         String deleteReason = DeleteReason.require(reason);
         DroneUnit unit = findDroneUnit(id);
-        if (DroneStatus.RESERVED.equals(unit.getStatus()) || DroneStatus.IN_FLIGHT.equals(unit.getStatus())) {
+        if (DroneStatus.onMission(unit.getStatus())) {
             throw new BusinessException(
                     "DRONE_ACTIVE_MISSION", "Không thể xóa drone " + unit.getCode() + " đang có nhiệm vụ bay");
         }
@@ -6415,7 +6458,7 @@ public class LockerService {
     }
 
     private void requireDroneWithoutActiveMission(DroneUnit unit, String action) {
-        if (DroneStatus.RESERVED.equals(unit.getStatus()) || DroneStatus.IN_FLIGHT.equals(unit.getStatus())) {
+        if (DroneStatus.onMission(unit.getStatus())) {
             throw new BusinessException(
                     "DRONE_ACTIVE_MISSION",
                     "Cannot " + action + " a drone while it has an active mission");

@@ -28,7 +28,8 @@ import java.util.Set;
  * <p>Nhiệm vụ được đóng ở `CANCELED` kèm ghi chú. Drone được trả theo chặng:
  * <ul>
  *   <li>chưa phóng: `RESERVED → IDLE`;</li>
- *   <li>đã phóng và kiện đã vào tủ nhận (đơn `STORING`/`COMPLETED`/`EXPIRED`): `IN_FLIGHT → IDLE`;</li>
+ *   <li>đã phóng và kiện đã vào tủ nhận (đơn `STORING`/`COMPLETED`/`EXPIRED`): drone bay về trạm
+ *       `IN_FLIGHT → RETURNING`, chờ xác nhận đã về ({@link DroneReturnFlightService});</li>
  *   <li>đã phóng mà đơn huỷ hoặc không còn: `IN_FLIGHT → FAULT` để kiểm tra trước khi bay lại, như
  *       {@link DroneDeliveryFailureService}.</li>
  * </ul>
@@ -48,6 +49,10 @@ public class DroneMissionReconciler {
     private final LockerOrderRepository orderRepository;
     private final LockerDroneClient lockerDroneClient;
     private final PlatformTransactionManager transactionManager;
+
+    /// F1-G19 — nhiệm vụ mồ côi mà kiện đã vào tủ nhận: drone bay về trạm thay vì rảnh ngay.
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private DroneReturnFlightService returnFlight;
 
     @Scheduled(cron = "${app.order.drone-mission-reconcile-cron:0 40 * * * *}")
     public void reconcileScheduled() {
@@ -121,6 +126,17 @@ public class DroneMissionReconciler {
         if (PRE_LAUNCH.contains(closed.stage())) {
             release = new DroneStatusTransitionRequest("RESERVED", "IDLE", null);
         } else if (closed.order() != null && DELIVERED_ORDER.contains(closed.order().getStatus())) {
+            // Kiện đã vào tủ nhận: drone phải bay về trạm và được xác nhận đã về (F1-G19), không rảnh ngay.
+            if (returnFlight != null) {
+                try {
+                    new TransactionTemplate(transactionManager).executeWithoutResult(status ->
+                            missionRepository.findById(closed.missionId())
+                                    .ifPresent(mission -> returnFlight.start(closed.order(), mission)));
+                } catch (RuntimeException ex) {
+                    log.info("Return flight not started for orphan mission {}: {}", closed.missionId(), ex.getMessage());
+                }
+                return;
+            }
             release = new DroneStatusTransitionRequest("IN_FLIGHT", "IDLE", null);
         } else {
             String code = closed.order() == null ? "#" + closed.orderId() : closed.order().getOrderCode();

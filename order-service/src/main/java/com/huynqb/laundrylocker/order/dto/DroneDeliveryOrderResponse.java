@@ -116,7 +116,9 @@ public record DroneDeliveryOrderResponse(
         Integer pointsUsed,
         BigDecimal pointsDiscount,
         /// F1-G15 — kiểm hàng ở trạm; null khi chưa có nhiệm vụ bay.
-        DroneLoadingCheckView loadingCheck) {
+        DroneLoadingCheckView loadingCheck,
+        /// F1-G19 — drone bay về trạm sau khi thả hàng; null khi chưa thả hàng hoặc với khách.
+        DroneReturnView returnFlight) {
 
     /** Constructor tương thích cho response ngay sau khi tạo đơn/chưa có mission. */
     public DroneDeliveryOrderResponse(
@@ -138,6 +140,6 @@ public record DroneDeliveryOrderResponse(
                 null, null, null, null, null, null, null, null, null, null, null, null,
                 null, null, null, null, null, null,
                 null, null, null, null, null,
-                null, null, null, null, null, null);
+                null, null, null, null, null, null, null);
     }
 }

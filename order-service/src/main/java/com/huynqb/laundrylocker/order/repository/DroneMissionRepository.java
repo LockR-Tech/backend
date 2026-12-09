@@ -27,4 +27,14 @@ public interface DroneMissionRepository extends JpaRepository<DroneMission, Long
 
     /// Nhiệm vụ đang bay của một drone — telemetry chỉ biết mã drone, không biết đơn.
     Optional<DroneMission> findFirstByDroneCodeAndStatusInOrderByIdDesc(String droneCode, List<String> statuses);
+
+    /// F1-G19 — nhiệm vụ có drone đang bay về trạm (RETURNING) hoặc quá hạn chưa về (OVERDUE).
+    List<DroneMission> findByReturnStatusIn(java.util.Collection<String> returnStatuses);
+
+    Optional<DroneMission> findFirstByDroneCodeAndReturnStatusInOrderByIdDesc(
+            String droneCode, java.util.Collection<String> returnStatuses);
+
+    @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
+    @org.springframework.data.jpa.repository.Query("select m from DroneMission m where m.orderId = :orderId")
+    Optional<DroneMission> findByOrderIdForUpdate(@org.springframework.data.repository.query.Param("orderId") Long orderId);
 }
