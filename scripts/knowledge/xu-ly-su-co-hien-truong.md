@@ -56,7 +56,7 @@ Tủ mất kết nối thì khách không mở ô từ xa được; mở bằng 
 
 - **"Hệ thống đang bận, chưa kiểm tra được mã. Vui lòng thử lại."**: mã chưa được kiểm tra, **không bị tính là nhập sai**. Khách bấm thử lại.
 - **"Không kết nối được máy chủ"**: mất mạng hoặc máy chủ gián đoạn. Kiểm mạng của tủ; các tủ khác cũng báo thì lỗi ở máy chủ, báo admin.
-- **Mã sai hoặc hết hạn**: khác hai trường hợp trên. Nhập sai liên tiếp 5 lần thì ô bị tạm khoá 15 phút (mặc định, admin chỉnh được). Khách cấp lại mã PIN trong app hoặc chờ hết thời gian.
+- **Mã sai hoặc hết hạn**: khác hai trường hợp trên. Nhập sai liên tiếp 5 lần thì kiosk / ô đó tạm khoá 15 phút (mặc định, admin chỉnh được) và mã được kiểm chậm lại: sau mỗi lần sai phải đợi 20 giây, **mã đúng vẫn mở**. Khách có mã đúng đợi ít giây rồi nhập lại; quên mã thì chủ đơn đổi mã PIN trong app.
 
 ## Kiosk hiện màn "Bộ điều khiển chưa gán vào tủ"
 

@@ -68,16 +68,75 @@ class CodeGuessGuardTest {
         }
         assertTrue(wrong());
         assertTrue(guard.start(IP).locked());
-        assertEquals(15, guard.minutesLeft(IP));
+        assertEquals(PausedRetryGate.RETRY_SECONDS, guard.secondsLeft(IP));
 
-        now = now.plus(Duration.ofMinutes(14));
-        assertTrue(guard.start(IP).locked());
-        assertEquals(1, guard.minutesLeft(IP));
-
-        now = now.plus(Duration.ofMinutes(1));
+        // Hết thời gian khoá (không ai nhập sai thêm) thì đếm lại từ đầu.
+        now = now.plus(Duration.ofMinutes(15));
         assertTrue(right());
-        // Hết hạn khoá thì đếm lại từ đầu.
         assertFalse(wrong());
+    }
+
+    /// F2-G15: một người nhập bừa làm nơi gọi bị khoá, người có mã đúng tới sau vẫn mở được.
+    @Test
+    void rightCodeStillOpensWhileLockedAfterAShortWait() {
+        for (int i = 0; i < 5; i++) {
+            wrong();
+        }
+        now = now.plusSeconds(10);
+        assertTrue(guard.start(IP).locked());
+        assertEquals(10, guard.secondsLeft(IP));
+
+        now = now.plusSeconds(10);
+        assertTrue(right());
+        // Mã đúng không bắt người sau đợi: bước tiếp theo (xác nhận bỏ hàng…) chạy ngay.
+        assertTrue(right());
+        // Vẫn đang khoá: nhập sai tiếp lại phải đợi.
+        assertTrue(wrong());
+        assertTrue(guard.start(IP).locked());
+    }
+
+    @Test
+    void whileLockedGuessingIsSlowedToOneCodePerWait() {
+        for (int i = 0; i < 5; i++) {
+            wrong();
+        }
+        int checked = 0;
+        for (int second = 0; second < 300; second++) {
+            try (CodeGuessGuard.Attempt attempt = guard.start(IP)) {
+                if (!attempt.locked() && !attempt.busy()) {
+                    checked++;
+                    assertTrue(attempt.wrong());
+                }
+            }
+            now = now.plusSeconds(1);
+        }
+        // 5 phút dò liên tục chỉ kiểm được một mã mỗi 20 giây (lần đầu cũng phải đợi sau lần sai thứ 5).
+        assertEquals(300 / PausedRetryGate.RETRY_SECONDS - 1, checked);
+    }
+
+    @Test
+    void whileLockedOnlyOneCodeIsCheckedAtATime() {
+        for (int i = 0; i < 5; i++) {
+            wrong();
+        }
+        now = now.plusSeconds(PausedRetryGate.RETRY_SECONDS);
+        try (CodeGuessGuard.Attempt first = guard.start(IP)) {
+            assertFalse(first.locked());
+            assertTrue(guard.start(IP).locked());
+        }
+        assertTrue(right());
+    }
+
+    /// Lần sai trong lúc khoá tính lại thời gian khoá: dò mãi thì khoá mãi.
+    @Test
+    void wrongCodeWhileLockedExtendsTheLock() {
+        for (int i = 0; i < 5; i++) {
+            wrong();
+        }
+        now = now.plus(Duration.ofMinutes(14));
+        assertTrue(wrong());
+        now = now.plus(Duration.ofMinutes(14));
+        assertTrue(wrong());
     }
 
     @Test

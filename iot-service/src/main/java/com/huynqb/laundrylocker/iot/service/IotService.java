@@ -315,10 +315,21 @@ public class IotService {
     }
 
     private AccessCheck checkAccess(Long boxId, String code) {
-        LocalDateTime lockedUntil = lockedUntil(boxId);
-        if (lockedUntil != null) {
-            return AccessCheck.ok(pinLocked(boxId, boxLockedMessage(lockedUntil)));
+        if (lockedUntil(boxId) == null) {
+            return checkCode(boxId, code, false);
         }
+        // Ô đang khoá chống dò mã: vẫn kiểm mã nhưng chậm lại, để chủ đơn có mã đúng không bị chặn theo
+        // người nhập bừa (F2-G15). Lần sai trong lúc khoá tính lại thời gian khoá.
+        try (PausedRetryGate.Pass pass = codeGuessGuard.enterLockedBox(boxId)) {
+            if (pass == null) {
+                return AccessCheck.ok(pinLocked(boxId, boxPausedMessage(boxId)));
+            }
+            return checkCode(boxId, code, true);
+        }
+    }
+
+    /// `pausedTry` = ô đang khoá và lần này là lượt kiểm chậm của nó: mã đúng thì mở.
+    private AccessCheck checkCode(Long boxId, String code, boolean pausedTry) {
         OrderLookupResponse order;
         try {
             order = orderClient.getByAccess(code).data();
@@ -331,7 +342,7 @@ public class IotService {
             }
             return new AccessCheck(
                     recordFailedAttempt(boxId)
-                            ? pinLocked(boxId, boxJustLockedMessage())
+                            ? pinLocked(boxId, boxPausedMessage(boxId))
                             : new VerifyPinResponse(false, null, boxId, null, "Invalid access code", null),
                     true);
         }
@@ -346,7 +357,7 @@ public class IotService {
         if (!validBox) {
             return new AccessCheck(
                     recordFailedAttempt(boxId)
-                            ? pinLocked(boxId, boxJustLockedMessage())
+                            ? pinLocked(boxId, boxPausedMessage(boxId))
                             : new VerifyPinResponse(false, order.id(), boxId, order.status(),
                                     "Access code does not match this box", order.userId()),
                     true);
@@ -358,11 +369,11 @@ public class IotService {
                     false, order.id(), boxId, order.status(), blockMessage(order.accessBlockReason()),
                     order.userId(), order.type(), order.accessBlockReason()));
         }
-        // Các lần nhập sai gửi cùng lúc có thể vừa khoá ô: mã đúng trong cùng loạt đó cũng không mở.
+        // Các lần nhập sai gửi cùng lúc có thể vừa khoá ô: mã đúng trong cùng loạt đó cũng không mở (chỉ lượt kiểm
+        // chậm của ô đang khoá mới mở được).
         accessAttemptRepository.clearUnlessLocked(boxId, LocalDateTime.now());
-        lockedUntil = lockedUntil(boxId);
-        if (lockedUntil != null) {
-            return AccessCheck.ok(pinLocked(boxId, boxLockedMessage(lockedUntil)));
+        if (!pausedTry && lockedUntil(boxId) != null) {
+            return AccessCheck.ok(pinLocked(boxId, boxPausedMessage(boxId)));
         }
         return AccessCheck.ok(new VerifyPinResponse(
                 true, order.id(), boxId, order.status(), "Access verified", order.userId(), order.type(), null));
@@ -387,22 +398,16 @@ public class IotService {
                 false, null, boxId, null, ORDER_LOOKUP_UNAVAILABLE_MESSAGE, null, null, ORDER_LOOKUP_UNAVAILABLE);
     }
 
-    private String boxLockedMessage(LocalDateTime until) {
-        long remainingMinutes = Math.max(1, java.time.Duration.between(LocalDateTime.now(), until).toMinutes() + 1);
-        return "Nhập sai quá " + rules.lockoutMaxAttempts() + " lần! Ô tủ bị tạm khóa "
-                + rules.lockoutMinutes() + " phút (còn khoảng " + remainingMinutes + " phút). "
-                + "Vui lòng vào App Mobile để \"Cấp lại mã PIN\" hoặc thử lại sau.";
-    }
-
-    private String boxJustLockedMessage() {
-        return "Nhập sai quá " + rules.lockoutMaxAttempts() + " lần! Ô tủ bị tạm khóa "
-                + rules.lockoutMinutes() + " phút. Vui lòng vào App Mobile để \"Cấp lại mã PIN\" hoặc thử lại sau.";
+    private String boxPausedMessage(Long boxId) {
+        return "Nhập sai mã quá " + rules.lockoutMaxAttempts() + " lần nên ô này đang kiểm mã chậm lại. "
+                + "Mã đúng vẫn mở được — vui lòng đợi khoảng " + codeGuessGuard.lockedBoxSecondsLeft(boxId)
+                + " giây rồi nhập lại.";
     }
 
     private String callerLockedMessage(String callerIp) {
-        return "Nhập sai mã quá " + rules.lockoutMaxAttempts()
-                + " lần! Tạm dừng nhận mã tại đây, vui lòng thử lại sau khoảng "
-                + codeGuessGuard.minutesLeft(callerIp) + " phút.";
+        return "Nhập sai mã quá " + rules.lockoutMaxAttempts() + " lần nên mã đang được kiểm chậm lại. "
+                + "Mã đúng vẫn mở được — vui lòng đợi khoảng " + codeGuessGuard.secondsLeft(callerIp)
+                + " giây rồi nhập lại.";
     }
 
     /// order-service trả 4xx khi mã sai / không còn hiệu lực. Mọi lỗi khác — gateway nội bộ không còn
@@ -674,11 +679,16 @@ public class IotService {
         }
     }
 
-    /// Đếm một lần nhập sai; true khi ô đã đủ số lần và bị khoá.
+    /// Đếm một lần nhập sai; true khi ô đã đủ số lần và bị khoá (lần kiểm tiếp của ô phải đợi).
     private boolean recordFailedAttempt(Long boxId) {
         LocalDateTime now = LocalDateTime.now();
         int max = rules.lockoutMaxAttempts();
-        return accessAttemptRepository.countFailure(boxId, max, now.plusMinutes(rules.lockoutMinutes()), now) >= max;
+        boolean locked =
+                accessAttemptRepository.countFailure(boxId, max, now.plusMinutes(rules.lockoutMinutes()), now) >= max;
+        if (locked) {
+            codeGuessGuard.holdOffBox(boxId);
+        }
+        return locked;
     }
 
     /// EXPIRED: order-service chỉ trả đơn quá hạn khi mã là OTP còn hạn của KTV mang đồ về kho.
