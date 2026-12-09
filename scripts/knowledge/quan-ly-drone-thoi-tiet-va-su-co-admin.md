@@ -16,6 +16,7 @@ Tài liệu nội bộ cho **Quản trị viên (ADMIN)**: đội drone, theo d�
 - **Sẵn sàng**: rảnh ở trạm, nhận được đơn nếu pin trên ngưỡng.
 - **Đã giữ cho nhiệm vụ**: đã gán cho một đơn, chưa bay.
 - **Đang bay**: đang thực hiện chuyến.
+- **Đang bay về trạm**: đã thả hàng vào ô, đang bay về trạm nhà; chưa nhận đơn mới, chỉ đổi tay sang **Lỗi** được. Về **Sẵn sàng** hoặc **Đang sạc** khi được xác nhận đã về.
 - **Đang sạc**: chưa nhận đơn.
 - **Bảo trì**: admin hoặc KTV đưa vào kiểm tra; không nhận chuyến mới.
 - **Lỗi (Đang sửa lỗi)**: đang có phiếu sự cố; hoàn tất phiếu thì mới trở lại hoạt động.
@@ -55,6 +56,13 @@ Tài liệu nội bộ cho **Quản trị viên (ADMIN)**: đội drone, theo d�
 - Các chặng: chờ điều phối → KTV nhận lấy hàng → đã lấy kiện → nạp hàng → cất cánh → đang bay → tiếp cận → tới nơi → thả vào ô, chờ người nhận lấy.
 - KTV có 3 phút trả lời lời mời lấy hàng (mặc định), quá thì hệ thống mời người gần kế tiếp; nhận rồi mà quá 60 phút chưa lấy thì chuyển người khác. Còn đang tìm KTV, admin chọn KTV rồi **Gán KTV**.
 - Khách hỏi "đơn tới đâu": đọc chặng hiện tại và giờ cập nhật gần nhất trên trang này, đừng đoán giờ tới.
+
+## Drone bay về trạm sau khi giao và xác nhận thay KTV
+
+- Hàng vào ô xong, drone chuyển **Đang bay về trạm**. Đơn vẫn nằm ở nhóm **Đang thực hiện** với khối **Drone bay về trạm**: giờ thả hàng, trạm nhà, hạn về.
+- KTV đã phóng chuyến bấm **Drone đã về trạm** trên app kèm % pin; drone gửi tín hiệu đáp trong bãi trạm nhà thì hệ thống tự xác nhận.
+- KTV hết ca hoặc không liên lạc được: nhập % pin, ghi chú rồi bấm **Xác nhận drone đã về trạm** ngay trong khối đó. Pin bằng hoặc dưới ngưỡng nhận đơn thì drone chuyển **Đang sạc**, còn lại **Sẵn sàng**.
+- Quá hạn về (**Flight control** › `app.order.drone-return-timeout-minutes`, mặc định 30 phút, 0 = tắt) thì drone chuyển **Lỗi** kèm phiếu sự cố, admin và KTV được báo. Xác nhận đã về sau đó chỉ để ghi nhận; drone giữ **Lỗi** tới khi phiếu hoàn tất.
 
 ## Đơn drone bị chặn hoặc không giao được thì xử lý thế nào
 
