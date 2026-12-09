@@ -142,6 +142,37 @@ public class DroneMission {
     @Column(name = "failed_stage", length = 40)
     private String failedStage;
 
+    /// F1-G19 — chặng bay về trạm nhà sau khi thả hàng. Null với nhiệm vụ chưa giao xong hoặc giao
+    /// trước bản này. Xem {@link com.huynqb.laundrylocker.order.service.DroneReturnFlightService}.
+    @Column(name = "return_status", length = 20)
+    private String returnStatus;
+
+    /// Trạm drone bay về (trạm hoạt động của drone lúc thả hàng).
+    @Column(name = "return_station_id")
+    private Long returnStationId;
+
+    @Column(name = "return_started_at")
+    private LocalDateTime returnStartedAt;
+
+    @Column(name = "return_overdue_at")
+    private LocalDateTime returnOverdueAt;
+
+    @Column(name = "returned_at")
+    private LocalDateTime returnedAt;
+
+    @Column(name = "returned_by_user_id")
+    private Long returnedByUserId;
+
+    /// TECHNICIAN / ADMIN / TELEMETRY / SIMULATOR / SYSTEM.
+    @Column(name = "return_confirm_source", length = 20)
+    private String returnConfirmSource;
+
+    @Column(name = "return_battery_percent")
+    private Integer returnBatteryPercent;
+
+    @Column(name = "return_note", length = 500)
+    private String returnNote;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private LocalDateTime createdAt;
 

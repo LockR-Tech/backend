@@ -46,6 +46,7 @@ public class OrderController {
     private final DroneOrderBookingService droneOrderBookingService;
     private final DronePickupService dronePickupService;
     private final DroneDeliveryFailureService droneDeliveryFailureService;
+    private final com.huynqb.laundrylocker.order.service.DroneReturnFlightService droneReturnFlightService;
     private final DroneWeatherQueryService droneWeatherQueryService;
     private final OrderAccessGuard orderAccess;
     private final OrderService orderService;
@@ -705,6 +706,30 @@ public class OrderController {
                 "DRONE_STAGE_ADVANCED",
                 "Drone mission advanced to the next stage",
                 droneDeliveryQueryService.getForTechnician(orderId, userId));
+    }
+
+    /// F1-G19 — KTV đã phóng chuyến xác nhận drone đã đáp ở trạm nhà, kèm mức pin.
+    @PostMapping("/api/drone-technician/drone-orders/{orderId}/return-confirmation")
+    public ApiResponse<DroneDeliveryOrderResponse> confirmDroneReturnByTechnician(
+            @PathVariable Long orderId,
+            @Valid @RequestBody ConfirmDroneReturnRequest request,
+            @RequestHeader("X-User-Id") Long userId) {
+        droneReturnFlightService.confirmByTechnician(orderId, userId, request.batteryPercent(), request.note());
+        return ApiResponse.ok(
+                "DRONE_RETURN_CONFIRMED",
+                "Drone return confirmed",
+                droneDeliveryQueryService.getForTechnician(orderId, userId));
+    }
+
+    /// F1-G19 — admin xác nhận thay khi KTV hết ca hoặc không liên lạc được.
+    @PostMapping("/api/admin/drone-orders/{orderId}/return-confirmation")
+    public ApiResponse<DroneDeliveryOrderResponse> confirmDroneReturnByAdmin(
+            @PathVariable Long orderId,
+            @Valid @RequestBody ConfirmDroneReturnRequest request,
+            @RequestHeader("X-User-Id") Long adminId) {
+        droneReturnFlightService.confirmByAdmin(orderId, adminId, request.batteryPercent(), request.note());
+        return ApiResponse.ok(
+                "DRONE_RETURN_CONFIRMED", "Drone return confirmed", droneDeliveryQueryService.getForAdmin(orderId));
     }
 
     @GetMapping("/api/orders/{orderId}/status")

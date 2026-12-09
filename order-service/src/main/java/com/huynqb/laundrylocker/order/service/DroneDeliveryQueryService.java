@@ -18,6 +18,7 @@ import com.huynqb.laundrylocker.order.dto.DroneContactView;
 import com.huynqb.laundrylocker.order.dto.DroneIncidentLinkView;
 import com.huynqb.laundrylocker.order.dto.DroneLoadingCheckView;
 import com.huynqb.laundrylocker.order.dto.DronePickupView;
+import com.huynqb.laundrylocker.order.dto.DroneReturnView;
 import com.huynqb.laundrylocker.order.model.DroneFailureReasons;
 import com.huynqb.laundrylocker.order.model.DronePickup;
 import com.huynqb.laundrylocker.order.model.DronePickupAnomalies;
@@ -68,8 +69,9 @@ public class DroneDeliveryQueryService {
         if (userId == null || (!userId.equals(order.getUserId()) && !userId.equals(order.getReceiverUserId()))) {
             throw new BusinessException("ORDER_FORBIDDEN", "Order does not belong to user");
         }
-        // Mã lấy hàng chỉ dành cho người gửi: họ đọc cho KTV khi giao kiện.
-        return buildAll(List.of(row(order)), userId.equals(order.getUserId())).get(0);
+        // Mã lấy hàng chỉ dành cho người gửi: họ đọc cho KTV khi giao kiện. Chặng drone bay về là việc nội bộ
+        // của đội bay — khách không thấy.
+        return buildAll(List.of(row(order)), userId.equals(order.getUserId()), false).get(0);
     }
 
     @Transactional(readOnly = true)
@@ -124,6 +126,16 @@ public class DroneDeliveryQueryService {
             orders.addAll(orderRepository
                     .findByTypeAndStatusAndParcelDroppedAtIsNotNullAndParcelReturnedAtIsNull(
                             "DRONE_DELIVERY", "CANCELED"));
+            // Người nhận đã lấy hàng (đơn xong) mà drone chưa được xác nhận về trạm: vẫn là việc của đội bay (F1-G19).
+            Set<Long> listed = orders.stream().map(LockerOrder::getId).collect(Collectors.toSet());
+            Set<Long> returning = missionRepository.findByReturnStatusIn(DroneReturnFlightService.PENDING).stream()
+                    .map(DroneMission::getOrderId)
+                    .filter(id -> id != null && !listed.contains(id))
+                    .collect(Collectors.toSet());
+            if (!returning.isEmpty()) {
+                orders.addAll(orderRepository.findAllById(returning));
+                orders.sort(Comparator.comparing(LockerOrder::getUpdatedAt, Comparator.nullsLast(Comparator.reverseOrder())));
+            }
         }
         List<Row> rows = orders.stream()
                 .filter(order -> !StringUtils.hasText(deliveryStage)
@@ -221,10 +233,10 @@ public class DroneDeliveryQueryService {
     /// Tra tủ, ô và người dùng một lần cho cả danh sách (không gọi Feign theo từng đơn).
     /// Tra cứu lỗi thì các field tên để null, màn theo dõi vẫn hiện được chặng và mốc giờ.
     private List<DroneDeliveryOrderResponse> buildAll(List<Row> rows) {
-        return buildAll(rows, false);
+        return buildAll(rows, false, true);
     }
 
-    private List<DroneDeliveryOrderResponse> buildAll(List<Row> rows, boolean revealPickupCode) {
+    private List<DroneDeliveryOrderResponse> buildAll(List<Row> rows, boolean revealPickupCode, boolean staffView) {
         if (rows.isEmpty()) {
             return List.of();
         }
@@ -251,6 +263,8 @@ public class DroneDeliveryQueryService {
                 userIds.add(mission.getLoadedByUserId());
                 userIds.add(mission.getDepositedByUserId());
                 userIds.add(mission.getWeightMismatchApprovedBy());
+                userIds.add(mission.getReturnedByUserId());
+                lockerIds.add(mission.getReturnStationId());
             }
             if (row.pickup() != null) {
                 userIds.add(row.pickup().getTechnicianId());
@@ -267,7 +281,8 @@ public class DroneDeliveryQueryService {
 
         List<DroneDeliveryOrderResponse> result = new ArrayList<>(rows.size());
         for (int i = 0; i < rows.size(); i++) {
-            result.add(toResponse(rows.get(i), histories.get(i), lockers, boxes, users, payments, revealPickupCode));
+            result.add(toResponse(
+                    rows.get(i), histories.get(i), lockers, boxes, users, payments, revealPickupCode, staffView));
         }
         return result;
     }
@@ -279,7 +294,8 @@ public class DroneDeliveryQueryService {
             Lookup<BoxInfo> boxes,
             Lookup<UserSummary> users,
             Lookup<OrderPaymentSummary> payments,
-            boolean revealPickupCode) {
+            boolean revealPickupCode,
+            boolean staffView) {
         LockerOrder order = row.order();
         DroneMission mission = row.mission();
         OrderPaymentSummary payment = payments == null ? null : payments.get(order.getId());
@@ -372,7 +388,32 @@ public class DroneDeliveryQueryService {
                 order.getPromotionCode(),
                 order.getPointsUsed(),
                 order.getPointsDiscount(),
-                loadingCheckView(mission, row.pickup(), users));
+                loadingCheckView(mission, row.pickup(), users),
+                staffView ? returnView(mission, lockers, users) : null);
+    }
+
+    /// F1-G19 — chặng drone bay về trạm; null khi nhiệm vụ chưa thả hàng hoặc giao trước khi có bước này.
+    private DroneReturnView returnView(DroneMission mission, Lookup<LockerInfo> lockers, Lookup<UserSummary> users) {
+        if (mission == null || mission.getReturnStatus() == null) {
+            return null;
+        }
+        LockerInfo station = lockers.get(mission.getReturnStationId());
+        int timeout = rules.droneReturnTimeoutMinutes();
+        return new DroneReturnView(
+                mission.getReturnStatus(),
+                DroneReturnFlightService.PENDING.contains(mission.getReturnStatus()),
+                mission.getReturnStationId(),
+                station == null ? null : station.name(),
+                mission.getReturnStartedAt(),
+                timeout <= 0 || mission.getReturnStartedAt() == null
+                        ? null : mission.getReturnStartedAt().plusMinutes(timeout),
+                mission.getReturnOverdueAt(),
+                mission.getReturnedAt(),
+                mission.getReturnedByUserId(),
+                name(users.get(mission.getReturnedByUserId())),
+                mission.getReturnConfirmSource(),
+                mission.getReturnBatteryPercent(),
+                mission.getReturnNote());
     }
 
     /// Hành trình cho khách, điều phối viên và admin: mọi dòng lịch sử (mới nhất trước) kèm người

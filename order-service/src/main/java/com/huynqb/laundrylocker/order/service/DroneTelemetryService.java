@@ -54,6 +54,14 @@ public class DroneTelemetryService {
     private final Map<String, Long> lastPositionAtMs = new ConcurrentHashMap<>();
     private final Map<String, BatterySync> lastBattery = new ConcurrentHashMap<>();
 
+    /// F1-G19 — drone đáp trong bãi đáp trạm nhà khi đang bay về ⇒ tự xác nhận đã về.
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private DroneReturnFlightService returnFlight;
+
+    void setReturnFlight(DroneReturnFlightService returnFlight) {
+        this.returnFlight = returnFlight;
+    }
+
     public DroneTelemetryService(
             DroneMissionRepository missionRepository,
             LockerOrderRepository orderRepository,
@@ -97,6 +105,10 @@ public class DroneTelemetryService {
                 .findFirstByDroneCodeAndStatusInOrderByIdDesc(droneCode, DroneMissionProgressService.IN_FLIGHT_STAGES)
                 .orElse(null);
         if (mission == null) {
+            // Không còn chặng giao hàng: có thể drone đang bay về trạm sau khi thả hàng (F1-G19).
+            if (returnFlight != null) {
+                returnFlight.onTelemetry(droneCode, frame);
+            }
             return;
         }
         LockerOrder order = orderRepository.findById(mission.getOrderId()).orElse(null);

@@ -136,6 +136,12 @@ public class OrderRules {
         return settings.getInt(DRONE_BLOCKED_TIMEOUT_MINUTES);
     }
 
+    /// F1-G19 — quá số phút này sau khi thả hàng mà drone chưa được xác nhận về trạm thì báo động.
+    /// 0 = không giới hạn.
+    public int droneReturnTimeoutMinutes() {
+        return settings.getInt(DRONE_RETURN_TIMEOUT_MINUTES);
+    }
+
     public int droneMaxPickupMeters() {
         return settings.getInt(DRONE_MAX_PICKUP_METERS);
     }

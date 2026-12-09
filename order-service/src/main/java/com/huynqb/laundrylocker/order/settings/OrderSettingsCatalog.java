@@ -40,6 +40,7 @@ public class OrderSettingsCatalog implements SettingsCatalog {
     public static final String DRONE_PICKUP_TIMEOUT_MINUTES = "app.order.drone-pickup-timeout-minutes";
     public static final String DRONE_LAUNCH_TIMEOUT_MINUTES = "app.order.drone-launch-timeout-minutes";
     public static final String DRONE_BLOCKED_TIMEOUT_MINUTES = "app.order.drone-blocked-timeout-minutes";
+    public static final String DRONE_RETURN_TIMEOUT_MINUTES = "app.order.drone-return-timeout-minutes";
     public static final String DRONE_MAX_PICKUP_METERS = "app.order.drone-max-pickup-meters";
     public static final String DRONE_TECHNICIAN_LOCATION_MAX_AGE_MINUTES =
             "app.order.drone-technician-location-max-age-minutes";
@@ -196,6 +197,10 @@ public class OrderSettingsCatalog implements SettingsCatalog {
                                 + "Quá thời gian này mà chưa hết sự cố và chưa ai xử lý thì đơn kết thúc "
                                 + "\"giao không hoàn tất\" và được hoàn tiền. 0 = chỉ đóng khi có người xác nhận.",
                         30, 0, 10_080, "phút").asPublic(),
+                integer(DRONE_RETURN_TIMEOUT_MINUTES, DEADLINES, "Hạn drone bay về trạm sau khi thả hàng",
+                        "Tính từ lúc hàng vào ô tủ nhận. Quá hạn mà chưa ai xác nhận drone đã về trạm thì drone chuyển "
+                                + "\"Lỗi\" kèm phiếu sự cố và báo admin, KTV phụ trách. 0 = không giới hạn.",
+                        30, 0, 1440, "phút"),
                 integer(DRONE_SURCHARGE_TIMEOUT_MINUTES, DEADLINES, "Tự huỷ đơn drone nợ phụ thu cân lệch sau",
                         "Tính từ lúc nạp hàng. Quá hạn thì huỷ, nhả drone, hoàn phần đã trả và trả kiện cho người gửi. "
                                 + "0 = không tự huỷ.", 60, 0, 10_080, "phút").asPublic(),

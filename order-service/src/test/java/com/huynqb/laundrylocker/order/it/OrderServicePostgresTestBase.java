@@ -45,6 +45,8 @@ import org.testcontainers.junit.jupiter.Testcontainers;
         "app.order.points-refund-sweep-cron=-",
         "app.order.reminder-interval-ms=86400000",
         "app.drone.demo.scheduler-delay-ms=86400000",
+        "app.drone.return.sweep-delay-ms=86400000",
+        "app.drone.return.sweep-initial-delay-ms=86400000",
         "app.drone.telemetry.enabled=false"
 })
 @Testcontainers(disabledWithoutDocker = true)
