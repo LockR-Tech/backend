@@ -3506,6 +3506,12 @@ public class OrderService {
         payload.put("orderId", order.getId());
         payload.put("orderCode", order.getOrderCode());
         payload.put("userId", order.getUserId());
+        // F1-G22 — người nhận có tài khoản cũng được báo realtime ("Hàng chờ nhận" / "Chi tiết đơn nhận" tự cập nhật
+        // khi đơn hoàn tất, huỷ, quá hạn…); trước đây chỉ người đặt nhận được.
+        Long receiverUserId = order.getReceiverUserId() != null ? order.getReceiverUserId() : order.getReceiverId();
+        if (receiverUserId != null && !receiverUserId.equals(order.getUserId())) {
+            payload.put("receiverUserId", receiverUserId);
+        }
         payload.put("oldStatus", oldStatus);
         payload.put("newStatus", order.getStatus());
         payload.put("status", order.getStatus());

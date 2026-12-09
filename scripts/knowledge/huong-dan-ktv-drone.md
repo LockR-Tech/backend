@@ -125,8 +125,8 @@ Hai chế độ thử — mô phỏng nhận diện trong phòng và chế độ
 ## Giao xong drone bay về trạm, xác nhận đã về thế nào?
 
 - Hàng vào ô xong, drone chuyển **Đang bay về trạm** (trạm nhà của drone). Lúc này drone chưa nhận đơn mới, chưa đổi trạng thái tay được (chỉ báo **Lỗi** được), cũng chưa xoá hay chuyển bảo trì được.
-- Thẻ đơn trong tab **Điều phối** vẫn hiện đơn đó, kèm dòng "đang bay về" và hạn về. KTV **đã phóng chuyến** thấy nút **Drone đã về trạm**: bấm khi drone đã đáp, đọc % pin trên drone, nhập vào ô (ô để trống, không điền sẵn) rồi xác nhận.
-- Drone đang gửi tín hiệu mà đáp trong bãi đáp của trạm nhà thì hệ thống **tự xác nhận**, không cần bấm. Đơn thử nghiệm (DEMO) cũng tự xác nhận.
+- Thẻ đơn trong tab **Điều phối** vẫn hiện đơn đó (kể cả khi người nhận đã lấy hàng), kèm dòng "đang bay về" và hạn về. Thông báo chặng về nằm trong mục **Thông báo**, bấm vào sẽ mở tab Điều phối. KTV **đã phóng chuyến** thấy nút **Drone đã về trạm**: bấm khi drone đã đáp, đọc % pin trên drone, nhập vào ô (ô để trống, không điền sẵn) rồi xác nhận.
+- Drone đang gửi tín hiệu mà đáp trong bãi đáp của trạm nhà thì hệ thống **tự xác nhận**, không cần bấm. Đơn thử nghiệm (DEMO) cũng tự xác nhận, trừ khi drone thật đang gửi tín hiệu (khi đó chờ drone đáp hoặc bạn bấm xác nhận).
 - Pin bằng hoặc dưới ngưỡng nhận đơn (mặc định 20 %) thì drone chuyển **Đang sạc**, còn lại về **Sẵn sàng**.
 - Quá hạn (mặc định 30 phút từ lúc thả hàng, admin chỉnh ở Flight control) mà chưa ai xác nhận: drone chuyển **Lỗi** kèm phiếu sự cố, bạn và admin được báo. Drone về rồi vẫn bấm **Drone đã về trạm** để ghi nhận; drone giữ **Lỗi** tới khi phiếu sự cố hoàn tất.
 - Bạn hết ca hoặc không liên lạc được thì admin xác nhận thay ở chi tiết hành trình trên web.

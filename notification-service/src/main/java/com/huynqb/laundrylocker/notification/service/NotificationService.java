@@ -398,6 +398,12 @@ public class NotificationService {
             }
             wsOrderMsg.put("timestamp", java.time.LocalDateTime.now().toString());
             webSocketNotificationService.sendOrderUpdate(userId, wsOrderMsg);
+            // F1-G22 — người nhận (khác người đặt) cũng nhận tin đơn đổi trên kênh riêng của họ để màn
+            // "Hàng chờ nhận" tự làm mới; không gửi lại lên các topic chung.
+            Long receiverUserId = asLong(payload.get("receiverUserId"));
+            if (receiverUserId != null && !receiverUserId.equals(userId)) {
+                webSocketNotificationService.sendOrderUpdateToUser(receiverUserId, wsOrderMsg);
+            }
         }
 
         if (userId == null) {

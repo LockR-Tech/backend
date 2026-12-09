@@ -79,7 +79,9 @@ public class DroneDeliverySimulator {
     /// Drone DEMO có Pi thật thì vị trí đến từ telemetry.
     private void broadcastReturnFlights(LocalDateTime now, long stageDelayMs) {
         for (DroneMission mission : missionRepository.findByReturnStatusIn(Set.of(DroneReturnFlightService.RETURNING))) {
-            if (mission.getDroneCode() != null && telemetryRegistry.latest(mission.getDroneCode()).isPresent()) {
+            // F1-G22 — Pi còn gửi thì vị trí đến từ telemetry; Pi đã tắt thì bộ giả lập phát tiếp (khớp
+            // DroneReturnFlightService.simulatedReturn, nếu không drone đứng yên ở 95 % quãng về).
+            if (mission.getDroneCode() != null && telemetryRegistry.isPiActive(mission.getDroneCode())) {
                 continue;
             }
             LockerOrder order = orderRepository.findById(mission.getOrderId()).orElse(null);
