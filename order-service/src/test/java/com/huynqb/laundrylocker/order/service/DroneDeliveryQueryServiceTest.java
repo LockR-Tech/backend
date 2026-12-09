@@ -279,6 +279,80 @@ class DroneDeliveryQueryServiceTest {
         assertNull(response.currentLongitude());
     }
 
+    // ---- F1-G21: chặng drone bay về trạm ----
+
+    private DroneMission returningMission(String returnStatus) {
+        java.time.LocalDateTime now = java.time.LocalDateTime.now();
+        DroneMission mission = mission(77L);
+        mission.setStatus("DEPOSITED");
+        mission.setLaunchingAt(now.minusMinutes(30));
+        mission.setLandedAt(now.minusMinutes(20));
+        mission.setReturnStatus(returnStatus);
+        mission.setReturnStationId(1L);
+        mission.setReturnStartedAt(now.minusMinutes(5));
+        mission.setReturnBatteryPercent(41);
+        mission.setReturnNote("Pin yếu");
+        return mission;
+    }
+
+    private LockerOrder depositedStandardOrder() {
+        LockerOrder order = order();
+        order.setFulfillmentMode("STANDARD");
+        order.setStatus("STORING");
+        order.setDeliveryStage("READY_FOR_PICKUP");
+        return order;
+    }
+
+    @Test
+    void customerSeesTheDroneHalfWayBackWithoutTheCrewDetails() {
+        lockersAt(10.0, 106.0, 11.0, 107.0);
+        when(orderRepository.findById(21L)).thenReturn(Optional.of(depositedStandardOrder()));
+        when(missionRepository.findByOrderId(21L))
+                .thenReturn(Optional.of(returningMission(DroneReturnFlightService.OVERDUE)));
+
+        DroneDeliveryOrderResponse response = service.get(21L, 44L);
+
+        // Bay đi mất 10 phút, đã bay về được 5 phút ⇒ ước giữa tủ nhận và trạm (tủ gửi).
+        assertEquals(10.5, response.currentLatitude(), 0.01);
+        assertEquals(106.5, response.currentLongitude(), 0.01);
+        assertEquals(DroneReturnFlightService.RETURNING, response.returnFlight().status());
+        assertEquals(10.0, response.returnFlight().stationLatitude());
+        assertEquals(106.0, response.returnFlight().stationLongitude());
+        assertEquals("Tủ gửi", response.returnFlight().stationName());
+        assertNull(response.returnFlight().deadlineAt());
+        assertNull(response.returnFlight().overdueAt());
+        assertNull(response.returnFlight().batteryPercent());
+        assertNull(response.returnFlight().note());
+    }
+
+    @Test
+    void droneThatCameBackIsParkedAtTheStation() {
+        lockersAt(10.0, 106.0, 11.0, 107.0);
+        when(orderRepository.findById(21L)).thenReturn(Optional.of(depositedStandardOrder()));
+        DroneMission mission = returningMission(DroneReturnFlightService.RETURNED);
+        mission.setReturnedAt(java.time.LocalDateTime.now());
+        when(missionRepository.findByOrderId(21L)).thenReturn(Optional.of(mission));
+
+        DroneDeliveryOrderResponse response = service.get(21L, 44L);
+
+        assertEquals(10.0, response.currentLatitude(), 1e-9);
+        assertEquals(106.0, response.currentLongitude(), 1e-9);
+        assertEquals(DroneReturnFlightService.RETURNED, response.returnFlight().status());
+    }
+
+    @Test
+    void customerDoesNotSeeAClosedReturnLeg() {
+        lockersAt(10.0, 106.0, 11.0, 107.0);
+        when(orderRepository.findById(21L)).thenReturn(Optional.of(depositedStandardOrder()));
+        when(missionRepository.findByOrderId(21L))
+                .thenReturn(Optional.of(returningMission(DroneReturnFlightService.CLOSED)));
+
+        DroneDeliveryOrderResponse response = service.get(21L, 44L);
+
+        assertNull(response.returnFlight());
+        assertNull(response.currentLatitude());
+    }
+
     // ---- F3-G19: đơn đã xong của KTV ----
 
     private LockerOrder finished(long id, String status, java.time.LocalDateTime updatedAt) {

@@ -63,6 +63,14 @@ public class DroneReturnFlightService {
     /// Còn chờ xác nhận drone đã về trạm.
     public static final Set<String> PENDING = Set.of(RETURNING, OVERDUE);
 
+    /// Như {@code PENDING.contains}, nhưng nhận null (nhiệm vụ chưa có chặng bay về) — {@code Set.of} ném NPE.
+    public static boolean isPending(String returnStatus) {
+        return returnStatus != null && PENDING.contains(returnStatus);
+    }
+
+    /// Chặng đích của dòng nhật ký hành trình thuộc chặng bay về (F1-G21).
+    public static final String HISTORY_STAGE = "DRONE_RETURN";
+
     public static final String SOURCE_TECHNICIAN = "TECHNICIAN";
     public static final String SOURCE_ADMIN = "ADMIN";
     public static final String SOURCE_TELEMETRY = "TELEMETRY";
@@ -180,7 +188,7 @@ public class DroneReturnFlightService {
             }
             transactions.executeWithoutResult(status -> {
                 DroneMission mission = missionRepository.findByOrderIdForUpdate(candidate.getOrderId()).orElse(null);
-                if (mission == null || !PENDING.contains(mission.getReturnStatus())) {
+                if (mission == null || !isPending(mission.getReturnStatus())) {
                     return;
                 }
                 LockerOrder order = orderRepository.findById(mission.getOrderId()).orElse(null);
@@ -376,7 +384,7 @@ public class DroneReturnFlightService {
         }
         DroneMission mission = missionRepository.findByOrderIdForUpdate(orderId)
                 .orElseThrow(() -> new NotFoundException("DroneMission", orderId));
-        if (!PENDING.contains(mission.getReturnStatus())) {
+        if (!isPending(mission.getReturnStatus())) {
             throw new BusinessException(
                     "DRONE_RETURN_NOT_PENDING",
                     RETURNED.equals(mission.getReturnStatus())
@@ -445,12 +453,13 @@ public class DroneReturnFlightService {
         }
     }
 
-    /// Dòng nhật ký hành trình của đơn giữ nguyên chặng (khách không thấy dòng này — chỉ đội bay và admin).
+    /// Dòng nhật ký hành trình của chặng bay về: chặng đơn không đổi, chặng đích ghi {@link #HISTORY_STAGE} để
+    /// không lẫn với dòng "đã gửi mã nhận hàng" (cũng ghi READY_FOR_PICKUP → READY_FOR_PICKUP).
     private void addHistory(LockerOrder order, Long actorUserId, String note) {
         OrderStatusHistory history = new OrderStatusHistory();
         history.setOrderId(order.getId());
         history.setOldStatus(order.getDeliveryStage());
-        history.setNewStatus(order.getDeliveryStage());
+        history.setNewStatus(HISTORY_STAGE);
         history.setChangedByUserId(actorUserId);
         history.setNote(note);
         historyRepository.save(history);

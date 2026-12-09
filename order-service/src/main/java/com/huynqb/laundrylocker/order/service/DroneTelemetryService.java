@@ -106,6 +106,7 @@ public class DroneTelemetryService {
                 .orElse(null);
         if (mission == null) {
             // Không còn chặng giao hàng: có thể drone đang bay về trạm sau khi thả hàng (F1-G19).
+            trackReturnFlight(droneCode, frame, now);
             if (returnFlight != null) {
                 returnFlight.onTelemetry(droneCode, frame);
             }
@@ -122,6 +123,38 @@ public class DroneTelemetryService {
         }
         recordTrack(order.getId(), mission.getId(), droneCode, stage, frame, now);
         publishPositionQuietly(order.getId(), droneCode, stage, frame, route, now);
+    }
+
+    /// F1-G21 — drone đang bay về trạm: lưu điểm vào đường bay của đơn vừa giao và phát vị trí cho bản đồ (khách,
+    /// KTV, admin vẽ drone bay về). Đơn DEMO lẫn đơn thật: drone có Pi gửi telemetry thì số đo là nguồn duy nhất.
+    private void trackReturnFlight(String droneCode, DroneTelemetryFrame frame, long now) {
+        if (!frame.hasPosition()) {
+            return;
+        }
+        DroneMission mission = missionRepository
+                .findFirstByDroneCodeAndReturnStatusInOrderByIdDesc(droneCode, DroneReturnFlightService.PENDING)
+                .orElse(null);
+        if (mission == null) {
+            return;
+        }
+        Double altitude = frame.position() == null ? null : frame.position().relativeAltM();
+        long ts = frame.observedAtMs() == null ? now : frame.observedAtMs();
+        trackRecorder.record(new DroneFlightTrackRecorder.Point(
+                mission.getOrderId(), mission.getId(), droneCode, DronePositionBroadcaster.RETURNING_STAGE,
+                frame.lat(), frame.lng(), altitude, frame.headingDeg(), frame.groundSpeedMs(), frame.batteryPercent(),
+                DroneFlightTrackRecorder.DRONE, ts));
+        Long last = lastPositionAtMs.get(droneCode);
+        if (last != null && now - last < POSITION_MIN_INTERVAL_MS) {
+            return;
+        }
+        lastPositionAtMs.put(droneCode, now);
+        try {
+            positionClient.publish(mission.getOrderId(), new DronePositionUpdate(
+                    DronePositionBroadcaster.RETURNING_STAGE.toLowerCase(), frame.lat(), frame.lng(),
+                    frame.headingDeg(), null, frame.groundSpeedMs(), frame.batteryPercent(), ts));
+        } catch (Exception ex) {
+            log.debug("Return position of drone {} not published: {}", droneCode, ex.getMessage());
+        }
     }
 
     /// Lưu điểm vào đường bay của đơn, kể cả khi notification-service lỗi.

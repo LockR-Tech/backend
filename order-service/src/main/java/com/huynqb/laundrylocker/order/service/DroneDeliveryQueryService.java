@@ -69,8 +69,8 @@ public class DroneDeliveryQueryService {
         if (userId == null || (!userId.equals(order.getUserId()) && !userId.equals(order.getReceiverUserId()))) {
             throw new BusinessException("ORDER_FORBIDDEN", "Order does not belong to user");
         }
-        // Mã lấy hàng chỉ dành cho người gửi: họ đọc cho KTV khi giao kiện. Chặng drone bay về là việc nội bộ
-        // của đội bay — khách không thấy.
+        // Mã lấy hàng chỉ dành cho người gửi: họ đọc cho KTV khi giao kiện. Chặng drone bay về (F1-G21): khách chỉ
+        // thấy drone đang bay về / đã về trạm để vẽ bản đồ, không thấy hạn, người xác nhận, pin.
         return buildAll(List.of(row(order)), userId.equals(order.getUserId()), false).get(0);
     }
 
@@ -308,7 +308,8 @@ public class DroneDeliveryQueryService {
         UserSummary customer = users.get(order.getUserId());
         UserSummary receiver = users.get(receiverUserId);
         List<DroneJourneyEventResponse> events = journeyEvents(history, users);
-        double[] position = currentPosition(order, mission, lockers.get(sourceId), lockers.get(destinationId));
+        double[] position = currentPosition(order, mission, lockers.get(sourceId), lockers.get(destinationId),
+                mission == null ? null : lockers.get(returnStationId(order, mission)));
 
         return new DroneDeliveryOrderResponse(
                 order.getId(), order.getOrderCode(), order.getUserId(), receiverUserId,
@@ -389,21 +390,52 @@ public class DroneDeliveryQueryService {
                 order.getPointsUsed(),
                 order.getPointsDiscount(),
                 loadingCheckView(mission, row.pickup(), users),
-                staffView ? returnView(mission, lockers, users) : null);
+                staffView ? returnView(order, mission, lockers, users) : customerReturnView(order, mission, lockers));
+    }
+
+    /// F1-G21 — khách thấy drone đang bay về / đã về trạm (để bản đồ vẽ chặng về), không thấy việc nội bộ của đội
+    /// bay: hạn về, quá hạn (vẫn là "đang bay về"), người xác nhận, pin, ghi chú. Chặng về đã đóng ⇒ không hiện.
+    private DroneReturnView customerReturnView(LockerOrder order, DroneMission mission, Lookup<LockerInfo> lockers) {
+        if (mission == null || mission.getReturnStatus() == null
+                || DroneReturnFlightService.CLOSED.equals(mission.getReturnStatus())) {
+            return null;
+        }
+        Long stationId = returnStationId(order, mission);
+        LockerInfo station = lockers.get(stationId);
+        boolean pending = DroneReturnFlightService.isPending(mission.getReturnStatus());
+        return new DroneReturnView(
+                pending ? DroneReturnFlightService.RETURNING : mission.getReturnStatus(),
+                false,
+                stationId,
+                station == null ? null : station.name(),
+                station == null ? null : station.latitude(),
+                station == null ? null : station.longitude(),
+                mission.getReturnStartedAt(),
+                null, null,
+                mission.getReturnedAt(),
+                null, null, null, null, null);
+    }
+
+    /// Trạm drone bay về; nhiệm vụ cũ chưa ghi thì là tủ gửi.
+    private static Long returnStationId(LockerOrder order, DroneMission mission) {
+        return mission.getReturnStationId() != null ? mission.getReturnStationId() : sourceLockerId(order, mission);
     }
 
     /// F1-G19 — chặng drone bay về trạm; null khi nhiệm vụ chưa thả hàng hoặc giao trước khi có bước này.
-    private DroneReturnView returnView(DroneMission mission, Lookup<LockerInfo> lockers, Lookup<UserSummary> users) {
+    private DroneReturnView returnView(
+            LockerOrder order, DroneMission mission, Lookup<LockerInfo> lockers, Lookup<UserSummary> users) {
         if (mission == null || mission.getReturnStatus() == null) {
             return null;
         }
-        LockerInfo station = lockers.get(mission.getReturnStationId());
+        LockerInfo station = lockers.get(returnStationId(order, mission));
         int timeout = rules.droneReturnTimeoutMinutes();
         return new DroneReturnView(
                 mission.getReturnStatus(),
-                DroneReturnFlightService.PENDING.contains(mission.getReturnStatus()),
+                DroneReturnFlightService.isPending(mission.getReturnStatus()),
                 mission.getReturnStationId(),
                 station == null ? null : station.name(),
+                station == null ? null : station.latitude(),
+                station == null ? null : station.longitude(),
                 mission.getReturnStartedAt(),
                 timeout <= 0 || mission.getReturnStartedAt() == null
                         ? null : mission.getReturnStartedAt().plusMinutes(timeout),
@@ -430,9 +462,11 @@ public class DroneDeliveryQueryService {
     /// Hành trình cho người nhận/người lấy hộ: chỉ các lần thật sự đổi chặng (bỏ dòng ghi chú cũ = mới),
     /// không có người thao tác và ghi chú nội bộ của đội bay. Toạ độ chỉ giữ khi kiện ở trạm, trên drone
     /// hoặc ở tủ — không lộ điểm lấy hàng của người gửi hay vị trí KTV. Thứ tự giữ như `newestFirst`.
+    /// Dòng chặng drone bay về không phải chặng của kiện (bản đồ đã vẽ drone bay về) ⇒ bỏ.
     static List<DroneJourneyEventResponse> stageChanges(List<OrderStatusHistory> newestFirst) {
         return newestFirst.stream()
                 .filter(h -> h.getNewStatus() != null && !Objects.equals(h.getOldStatus(), h.getNewStatus()))
+                .filter(h -> !DroneReturnFlightService.HISTORY_STAGE.equals(h.getNewStatus()))
                 .map(h -> new DroneJourneyEventResponse(
                         h.getId(), h.getOldStatus(), h.getNewStatus(), null, null, null, h.getCreatedAt(),
                         sharedLocation(h) ? h.getLatitude() : null, sharedLocation(h) ? h.getLongitude() : null,
@@ -544,17 +578,18 @@ public class DroneDeliveryQueryService {
     /// Vị trí drone hiện tại cho khách, admin và KTV — cùng số với luồng STOMP `/topic/deliveries/{id}/position`:
     /// drone thật còn gửi telemetry có GPS ⇒ toạ độ telemetry mới nhất; đơn DEMO đang bay ⇒ điểm nội suy đang phát;
     /// kiện đã vào ô ⇒ toạ độ tủ nhận. Chưa cất cánh, hoặc drone thật mất tín hiệu ⇒ null (không đoán).
-    private double[] currentPosition(LockerOrder order, DroneMission mission, LockerInfo source, LockerInfo destination) {
+    /// F1-G21 — sau khi thả hàng drone bay về trạm: telemetry nếu còn số đo, không thì ước theo thời gian
+    /// ({@link DronePositionBroadcaster#returnPoint}); đã xác nhận về ⇒ toạ độ trạm (drone đậu ở tủ gửi).
+    private double[] currentPosition(
+            LockerOrder order, DroneMission mission, LockerInfo source, LockerInfo destination, LockerInfo station) {
         if (mission == null) {
             return null;
         }
         String status = mission.getStatus();
         if (DroneMissionProgressService.IN_FLIGHT_STAGES.contains(status)) {
-            if (mission.getDroneCode() != null && telemetry.isLive(mission.getDroneCode())) {
-                DroneTelemetryFrame frame = telemetry.latest(mission.getDroneCode()).orElse(null);
-                if (frame != null && frame.hasPosition()) {
-                    return new double[] {frame.lat(), frame.lng()};
-                }
+            double[] live = livePosition(mission);
+            if (live != null) {
+                return live;
             }
             if ("DEMO".equalsIgnoreCase(order.getFulfillmentMode())) {
                 return DronePositionBroadcaster.interpolate(status, mission.getUpdatedAt(), LocalDateTime.now(),
@@ -562,7 +597,29 @@ public class DroneDeliveryQueryService {
             }
             return null;
         }
-        return "DEPOSITED".equals(status) ? coordinates(destination) : null;
+        if (!"DEPOSITED".equals(status)) {
+            return null;
+        }
+        if (mission.getReturnStatus() == null) {
+            return coordinates(destination);
+        }
+        if (DroneReturnFlightService.isPending(mission.getReturnStatus())) {
+            double[] live = livePosition(mission);
+            if (live != null) {
+                return live;
+            }
+        }
+        return DronePositionBroadcaster.returnPoint(order, mission, coordinates(destination), coordinates(station),
+                LocalDateTime.now(), rules.droneDemoStageDelayMs());
+    }
+
+    /// Toạ độ telemetry mới nhất khi drone còn gửi số đo có GPS.
+    private double[] livePosition(DroneMission mission) {
+        if (mission.getDroneCode() == null || !telemetry.isLive(mission.getDroneCode())) {
+            return null;
+        }
+        DroneTelemetryFrame frame = telemetry.latest(mission.getDroneCode()).orElse(null);
+        return frame != null && frame.hasPosition() ? new double[] {frame.lat(), frame.lng()} : null;
     }
 
     private static double[] coordinates(LockerInfo locker) {
@@ -571,8 +628,16 @@ public class DroneDeliveryQueryService {
                 : new double[] {locker.latitude(), locker.longitude()};
     }
 
+    /// Có luồng vị trí trực tiếp (STOMP) cho đơn này không: drone đang bay đi, hoặc đang bay về trạm (F1-G21) —
+    /// đơn DEMO do bộ giả lập phát, đơn thật khi drone còn gửi telemetry.
     private boolean liveTracking(LockerOrder order, DroneMission mission) {
-        if (mission == null || !DroneMissionProgressService.IN_FLIGHT_STAGES.contains(mission.getStatus())) {
+        if (mission == null) {
+            return false;
+        }
+        boolean flying = DroneMissionProgressService.IN_FLIGHT_STAGES.contains(mission.getStatus())
+                || ("DEPOSITED".equals(mission.getStatus())
+                        && DroneReturnFlightService.isPending(mission.getReturnStatus()));
+        if (!flying) {
             return false;
         }
         return "DEMO".equalsIgnoreCase(order.getFulfillmentMode()) || telemetry.isLive(mission.getDroneCode());

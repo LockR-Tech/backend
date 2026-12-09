@@ -111,6 +111,102 @@ public class DronePositionBroadcaster {
         };
     }
 
+    // ------------------------------------------------------------------ chặng bay về (F1-G21)
+
+    /// Tên chặng bay về trên luồng vị trí và đường bay đã lưu.
+    public static final String RETURNING_STAGE = "RETURNING";
+
+    /// Ước tính (không có số đo) không bao giờ đặt drone đúng vào trạm: chỉ xác nhận "đã về" mới đưa drone về đó.
+    static final double RETURN_ESTIMATE_CAP = 0.95;
+    /// Không biết thời gian chuyến bay đi thì ước theo quãng đường với tốc độ bay hành trình này.
+    static final double RETURN_FALLBACK_SPEED_MS = 8.0;
+    static final long RETURN_MIN_DURATION_MS = 60_000;
+
+    /// Bộ giả lập đơn DEMO: phát vị trí drone đang bay từ tủ nhận về trạm nhà (cùng nhịp với chặng bay đi).
+    public void broadcastReturn(LockerOrder order, DroneMission mission, LocalDateTime now, long stageDelayMs) {
+        try {
+            Long destinationId =
+                    order.getDestinationLockerId() != null ? order.getDestinationLockerId() : order.getLockerId();
+            Long stationId = mission.getReturnStationId() != null
+                    ? mission.getReturnStationId()
+                    : (mission.getSourceLockerId() != null ? mission.getSourceLockerId() : order.getSourceLockerId());
+            double[] from = coordinates(destinationId);
+            double[] station = coordinates(stationId);
+            double[] point = returnPoint(order, mission, from, station, now, stageDelayMs);
+            if (point == null) {
+                return;
+            }
+            long durationMs = returnDurationMs(order, mission, from, station, stageDelayMs);
+            long elapsedMs = mission.getReturnStartedAt() == null
+                    ? 0 : Duration.between(mission.getReturnStartedAt(), now).toMillis();
+            int eta = (int) Math.max(0, Math.ceil((durationMs - elapsedMs) / 60_000.0));
+            long ts = System.currentTimeMillis();
+            double heading = bearing(from, station);
+            trackRecorder.record(new DroneFlightTrackRecorder.Point(
+                    order.getId(), mission.getId(), mission.getDroneCode(), RETURNING_STAGE,
+                    point[0], point[1], null, heading, null, null,
+                    DroneFlightTrackRecorder.DRONE_SIMULATED, ts));
+            positionClient.publish(order.getId(), new DronePositionUpdate(
+                    RETURNING_STAGE.toLowerCase(), point[0], point[1], heading, eta, null, null, ts));
+        } catch (Exception ignored) {
+            // Bản đồ chỉ là phần hiển thị.
+        }
+    }
+
+    /**
+     * Vị trí drone trong chặng bay về khi không có số đo thật: điểm trên đoạn thẳng tủ nhận → trạm, theo thời gian
+     * đã bay về so với thời gian dự kiến của chặng ({@link #returnDurationMs}). Đã xác nhận về ⇒ đúng toạ độ trạm.
+     * null khi chặng bay về đã đóng (drone đổi trạng thái ở nơi khác) hoặc thiếu toạ độ.
+     */
+    static double[] returnPoint(
+            LockerOrder order, DroneMission mission, double[] from, double[] station, LocalDateTime now,
+            long stageDelayMs) {
+        if (mission == null || mission.getReturnStatus() == null || station == null) {
+            return null;
+        }
+        if (DroneReturnFlightService.RETURNED.equals(mission.getReturnStatus())) {
+            return station;
+        }
+        if (!DroneReturnFlightService.isPending(mission.getReturnStatus()) || from == null) {
+            return null;
+        }
+        long durationMs = returnDurationMs(order, mission, from, station, stageDelayMs);
+        long elapsedMs = mission.getReturnStartedAt() == null
+                ? 0 : Math.max(0, Duration.between(mission.getReturnStartedAt(), now).toMillis());
+        double progress = Math.min((double) elapsedMs / durationMs, RETURN_ESTIMATE_CAP);
+        return new double[] {
+            from[0] + (station[0] - from[0]) * progress,
+            from[1] + (station[1] - from[1]) * progress
+        };
+    }
+
+    /// Thời gian dự kiến của chặng bay về: đơn DEMO = ba nhịp chặng (khớp bộ giả lập tự xác nhận); đơn thật = thời
+    /// gian chuyến bay đi (phóng → đáp tủ nhận), không có thì quãng đường / tốc độ hành trình. Ít nhất 1 phút.
+    static long returnDurationMs(
+            LockerOrder order, DroneMission mission, double[] from, double[] station, long stageDelayMs) {
+        if (order != null && "DEMO".equalsIgnoreCase(order.getFulfillmentMode()) && stageDelayMs > 0) {
+            return Math.max(1, DroneReturnFlightService.DEMO_RETURN_STAGES * stageDelayMs);
+        }
+        LocalDateTime launched = mission.getLaunchingAt();
+        LocalDateTime landed = mission.getLandedAt() != null ? mission.getLandedAt() : mission.getDepositedAt();
+        if (launched != null && landed != null && landed.isAfter(launched)) {
+            return Math.max(RETURN_MIN_DURATION_MS, Duration.between(launched, landed).toMillis());
+        }
+        if (from != null && station != null) {
+            long byDistance = (long) (distanceM(from, station) / RETURN_FALLBACK_SPEED_MS * 1000);
+            return Math.max(RETURN_MIN_DURATION_MS, byDistance);
+        }
+        return RETURN_MIN_DURATION_MS;
+    }
+
+    static double distanceM(double[] a, double[] b) {
+        double dLat = Math.toRadians(b[0] - a[0]);
+        double dLng = Math.toRadians(b[1] - a[1]);
+        double h = Math.sin(dLat / 2) * Math.sin(dLat / 2)
+                + Math.cos(Math.toRadians(a[0])) * Math.cos(Math.toRadians(b[0])) * Math.sin(dLng / 2) * Math.sin(dLng / 2);
+        return 6_371_000 * 2 * Math.atan2(Math.sqrt(h), Math.sqrt(1 - h));
+    }
+
     double[] coordinates(Long lockerId) {
         if (lockerId == null) {
             return null;
@@ -130,7 +226,7 @@ public class DronePositionBroadcaster {
     }
 
     /// Hướng mũi drone, độ (0 = Bắc, thuận kim đồng hồ).
-    private static double bearing(double[] from, double[] to) {
+    static double bearing(double[] from, double[] to) {
         double lat1 = Math.toRadians(from[0]);
         double lat2 = Math.toRadians(to[0]);
         double deltaLng = Math.toRadians(to[1] - from[1]);

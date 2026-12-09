@@ -71,6 +71,22 @@ public class DroneDeliverySimulator {
                             + DroneMissionProgressService.stageLabel(DroneMissionProgressService.nextStage(mission.getStatus())));
             positionBroadcaster.broadcast(order, mission, now, stageDelayMs);
         }
+        broadcastReturnFlights(now, stageDelayMs);
+    }
+
+    /// F1-G21 — đơn DEMO đã thả hàng mà drone không có Pi gửi telemetry: phát vị trí drone đang bay về trạm để
+    /// bản đồ vẽ được chặng về (DroneReturnFlightService tự xác nhận "đã về" sau cùng khoảng thời gian).
+    /// Drone DEMO có Pi thật thì vị trí đến từ telemetry.
+    private void broadcastReturnFlights(LocalDateTime now, long stageDelayMs) {
+        for (DroneMission mission : missionRepository.findByReturnStatusIn(Set.of(DroneReturnFlightService.RETURNING))) {
+            if (mission.getDroneCode() != null && telemetryRegistry.latest(mission.getDroneCode()).isPresent()) {
+                continue;
+            }
+            LockerOrder order = orderRepository.findById(mission.getOrderId()).orElse(null);
+            if (order != null && "DEMO".equalsIgnoreCase(order.getFulfillmentMode())) {
+                positionBroadcaster.broadcastReturn(order, mission, now, stageDelayMs);
+            }
+        }
     }
 
     /// Đơn đã có phiên giao ArUco (camera đã nhận mã, nắp tủ đang/đã được điều khiển) thì kết quả do tủ thật quyết

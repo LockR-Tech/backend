@@ -128,8 +128,9 @@ class DroneReturnFlightServiceTest {
                 new DroneStatusTransitionRequest("IN_FLIGHT", "RETURNING", null));
         ArgumentCaptor<OrderStatusHistory> history = ArgumentCaptor.forClass(OrderStatusHistory.class);
         verify(historyRepository).save(history.capture());
-        // Dòng nhật ký giữ nguyên chặng ⇒ khách không thấy.
-        assertEquals(history.getValue().getOldStatus(), history.getValue().getNewStatus());
+        // Chặng đơn không đổi; chặng đích riêng để không lẫn với dòng "đã gửi mã nhận hàng" (F1-G21).
+        assertEquals("PARCEL_IN_LOCKER", history.getValue().getOldStatus());
+        assertEquals(DroneReturnFlightService.HISTORY_STAGE, history.getValue().getNewStatus());
         assertTrue(history.getValue().getNote().contains("Tủ FPT"));
         ArgumentCaptor<NotificationRequest> notice = ArgumentCaptor.forClass(NotificationRequest.class);
         verify(notificationClient).requestNotification(notice.capture());
