@@ -123,6 +123,15 @@ public class LockerController {
         return markFaultFor(id, body, userId, null, false);
     }
 
+    // F3-G26: iot-service báo cửa ô mở quá thời gian cho phép ⇒ báo KTV phụ trách tủ + người có đơn giữ ô.
+    @PostMapping("/internal/boxes/{id}/door-left-open")
+    public ApiResponse<Map<String, Object>> doorLeftOpen(
+            @PathVariable Long id, @RequestBody(required = false) Map<String, Object> body) {
+        Object seconds = body == null ? null : body.get("openSeconds");
+        Long openSeconds = seconds instanceof Number n ? n.longValue() : null;
+        return ApiResponse.ok(lockerService.notifyDoorLeftOpen(id, openSeconds));
+    }
+
     // Nguồn dữ liệu cho job đối soát ô ↔ đơn của order-service (Gap G4).
     @GetMapping("/internal/boxes")
     public ApiResponse<List<Map<String, Object>>> listBoxesInternal() {

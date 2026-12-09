@@ -63,6 +63,7 @@ Giá thuê theo mức đang áp dụng, xem tài liệu "Bảng giá và thời 
 - **Đang dùng**, **Đã đặt**: đang có người sử dụng.
 - **Drone**: ô chỉ nhận hàng drone, không cho thuê.
 - **Lỗi / bảo trì**, **Chờ kiểm tra**: tạm không dùng được.
+- **Cửa đang mở**: ô trống nhưng người dùng trước chưa đóng cửa; không chọn được cho tới khi cửa được đóng.
 
 Sơ đồ ô tự cập nhật khoảng **5 giây** một lần, nên ô vừa được đặt qua ứng dụng hoặc vừa trả sẽ đổi màu ngay trên kiosk. Ô bạn đang chọn mà người khác vừa đặt (hoặc ô vừa báo lỗi) thì kiosk bỏ chọn và báo "Ô … vừa không còn trống. Vui lòng chọn ô khác."
 
@@ -140,6 +141,10 @@ Chưa gia hạn trực tiếp trên kiosk được. Nút **Gia hạn thuê** ở
 - **Xóa** xoá hết, phím lùi xoá một ký tự, mũi tên lên để viết hoa, mũi tên xuống để ẩn bàn phím.
 - Ô email có phím gõ nhanh `@`, `.com`, `@gmail.com`.
 - **OK** gửi nội dung đang nhập.
+
+## Lấy hoặc bỏ đồ xong mà quên đóng cửa ô thì sao?
+
+Sau khi mở ô, nếu cảm biến báo cửa ô vẫn mở thì màn kết quả của kiosk dừng đếm ngược, hiện **"Vui lòng đóng cửa ô #…"** và kêu bíp cho tới khi cửa đóng; đóng xong kiosk báo "Đã đóng cửa ô" rồi tự về màn hình chờ sau vài giây. Cửa mở quá thời gian quản trị viên đặt (mặc định **2 phút**) thì hệ thống gửi thông báo **"Cửa ô chưa đóng"** cho kỹ thuật viên phụ trách tủ tới kiểm tra; nếu ô đang có đơn (đang thuê hoặc đang giữ hàng) thì người có đơn cũng nhận thông báo để quay lại đóng cửa. Ô trống mà cửa còn mở thì không được giao cho khách mới tới khi cửa đóng.
 
 ## Kiosk có tự đăng xuất không?
 

@@ -20,6 +20,9 @@ public final class DomainEventNames {
     public static final String LOCKER_REPORT_RESOLVED = "locker.report.resolved";
     /// Phiếu sự cố mới chờ KTV nhận — gửi KTV phụ trách tủ, hoặc mọi KTV tủ khi tủ chưa có người phụ trách.
     public static final String LOCKER_REPORT_ROUTED = "locker.report.routed";
+    /// Cửa ô mở quá thời gian cho phép (F3-G26) — báo KTV phụ trách tủ (hoặc mọi KTV tủ khi tủ chưa có
+    /// người phụ trách) và người có đơn đang giữ ô. Payload: userId, referenceId, referenceType, title, message.
+    public static final String LOCKER_DOOR_LEFT_OPEN = "locker.door.left-open";
     /// Admin giao việc cho một KTV cụ thể (một phiếu, hoặc quyền phụ trách một tủ).
     public static final String LOCKER_REPORT_ASSIGNED = "locker.report.assigned";
     /// Lịch kiểm tra định kỳ sắp/đã tới hạn — nhắc KTV phụ trách lịch.

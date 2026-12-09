@@ -656,6 +656,11 @@ public class LockerService {
             throw new BusinessException(
                     "DRONE_CELL_RESTRICTED", "This cell is reserved for drone deliveries only");
         }
+        if (doorOpenBoxIds(box.getLockerId()).contains(box.getId())) {
+            throw new BusinessException(
+                    "BOX_DOOR_OPEN", "Cửa ô #" + box.getBoxNumber() + " đang mở, vui lòng chọn ô khác",
+                    HttpStatus.CONFLICT);
+        }
         box.setStatus("RESERVED");
         box.setReservedUntil(LocalDateTime.now().plusHours(rules.reservedTtlHours()));
         LockerBox saved = boxRepository.save(box);
@@ -1063,9 +1068,11 @@ public class LockerService {
         List<LockerBox> boxes = boxRepository.findByLockerIdOrderByRowIndexAscColIndexAsc(lockerId);
         Map<Long, IotClient.BoxHardwareStatus> hwByBox = fetchHardwareStatuses(lockerId);
         List<CellResponse> cells = boxes.stream().map(b -> toCell(b, hwByBox.get(b.getId()))).toList();
+        Set<Long> doorOpen = doorOpenBoxIds(boxes, hwByBox);
         long available = acceptsNewOrders(locker)
                 ? boxes.stream()
                         .filter(b -> Boolean.TRUE.equals(b.getActive()) && "AVAILABLE".equalsIgnoreCase(b.getStatus()))
+                        .filter(b -> !doorOpen.contains(b.getId()))
                         .count()
                 : 0;
         long fault = boxes.stream().filter(b -> "FAULT".equalsIgnoreCase(b.getStatus())).count();
@@ -1208,9 +1215,9 @@ public class LockerService {
     public CellResponse findAvailableBox(Long lockerId, String size, String cellType) {
         assertLockerBookable(lockerId);
         String type = StringUtils.hasText(cellType) ? cellType.toUpperCase() : "STANDARD";
+        Set<Long> doorOpen = doorOpenBoxIds(lockerId);
         if (!StringUtils.hasText(size)) {
-            return boxRepository
-                    .findFirstByLockerIdAndStatusAndCellTypeAndActiveTrueOrderByBoxNumberAsc(lockerId, "AVAILABLE", type)
+            return firstAvailableBox(lockerId, type, null, doorOpen)
                     .map(this::toCell)
                     .orElseThrow(() -> new BusinessException("NO_AVAILABLE_BOX", "No available box matching criteria"));
         }
@@ -1219,14 +1226,29 @@ public class LockerService {
         String requested = size.toUpperCase();
         int startIndex = Math.max(0, SIZE_ORDER.indexOf(requested));
         for (int i = startIndex; i < SIZE_ORDER.size(); i++) {
-            var found =
-                    boxRepository.findFirstByLockerIdAndStatusAndCellTypeAndSizeAndActiveTrueOrderByBoxNumberAsc(
-                            lockerId, "AVAILABLE", type, SIZE_ORDER.get(i));
+            var found = firstAvailableBox(lockerId, type, SIZE_ORDER.get(i), doorOpen);
             if (found.isPresent()) {
                 return toCell(found.get());
             }
         }
         throw new BusinessException("NO_AVAILABLE_BOX", "No available box matching criteria");
+    }
+
+    /// Ô trống đầu tiên (theo số ô) đúng loại/cỡ, bỏ qua ô đang mở cửa (F3-G26). Không có ô nào mở cửa thì
+    /// dùng thẳng truy vấn cũ.
+    private Optional<LockerBox> firstAvailableBox(Long lockerId, String cellType, String size, Set<Long> doorOpen) {
+        if (doorOpen.isEmpty()) {
+            return size == null
+                    ? boxRepository.findFirstByLockerIdAndStatusAndCellTypeAndActiveTrueOrderByBoxNumberAsc(
+                            lockerId, "AVAILABLE", cellType)
+                    : boxRepository.findFirstByLockerIdAndStatusAndCellTypeAndSizeAndActiveTrueOrderByBoxNumberAsc(
+                            lockerId, "AVAILABLE", cellType, size);
+        }
+        return boxRepository.findByLockerIdAndStatusAndActiveTrue(lockerId, "AVAILABLE").stream()
+                .filter(b -> !doorOpen.contains(b.getId()))
+                .filter(b -> cellType.equalsIgnoreCase(b.getCellType()))
+                .filter(b -> size == null || size.equalsIgnoreCase(b.getSize()))
+                .min(Comparator.comparing(LockerBox::getBoxNumber, Comparator.nullsLast(Comparator.naturalOrder())));
     }
 
     @Transactional(readOnly = true)
@@ -1308,7 +1330,11 @@ public class LockerService {
         if (!bookable) {
             return List.of();
         }
-        return boxRepository.findByLockerIdAndStatusAndActiveTrue(lockerId, "AVAILABLE").stream().map(this::toSummary).toList();
+        Set<Long> doorOpen = doorOpenBoxIds(lockerId);
+        return boxRepository.findByLockerIdAndStatusAndActiveTrue(lockerId, "AVAILABLE").stream()
+                .filter(b -> !doorOpen.contains(b.getId()))
+                .map(this::toSummary)
+                .toList();
     }
 
     @Transactional
@@ -7254,7 +7280,10 @@ public class LockerService {
                             IotClient.BoxHardwareStatus hw = hwByBox.get(box.getId());
                             String hwState = hw == null ? null : hw.hwState();
                             boolean doorOpen = "OPEN".equalsIgnoreCase(hwState);
-                            boolean needsAttention = doorOpen && !"OCCUPIED".equalsIgnoreCase(box.getStatus());
+                            // F3-G26: ô có đồ mà cửa mở quá thời gian cho phép cũng cần KTV xem.
+                            boolean leftOpen = hw != null && hw.leftOpen();
+                            boolean needsAttention =
+                                    doorOpen && (!"OCCUPIED".equalsIgnoreCase(box.getStatus()) || leftOpen);
                             return new BoxHealthResponse(
                                     box.getId(),
                                     box.getBoxNumber(),
@@ -7263,13 +7292,16 @@ public class LockerService {
                                     hwState,
                                     hw == null ? null : hw.lastReportedAt(),
                                     doorOpen,
-                                    needsAttention);
+                                    needsAttention,
+                                    hw == null ? null : hw.openSince(),
+                                    leftOpen);
                         })
                 .toList();
     }
 
     /// Maintenance shift overview: every box across all lockers whose cabinet
-    /// reports the door physically OPEN while it isn't OCCUPIED (likely left ajar).
+    /// reports the door physically OPEN while it isn't OCCUPIED (likely left ajar),
+    /// plus OCCUPIED boxes whose door has stayed open past the allowed time (F3-G26).
     /// Hardware truth comes from iot-service (best-effort — returns empty if it's
     /// down). Enriched with locker location so the technician can navigate there.
     @Transactional(readOnly = true)
@@ -7290,8 +7322,8 @@ public class LockerService {
                 continue;
             }
             LockerBox box = boxRepository.findById(h.boxId()).orElse(null);
-            if (box == null || "OCCUPIED".equalsIgnoreCase(box.getStatus())) {
-                continue; // missing box, or door legitimately open while in use
+            if (box == null || ("OCCUPIED".equalsIgnoreCase(box.getStatus()) && !h.leftOpen())) {
+                continue; // missing box, or door briefly open while in use
             }
             LockerUnit locker = lockerRepository.findById(box.getLockerId()).orElse(null);
             out.add(
@@ -7307,9 +7339,85 @@ public class LockerService {
                             box.getCellType(),
                             box.getStatus(),
                             h.hwState(),
-                            h.lastReportedAt()));
+                            h.lastReportedAt(),
+                            h.openSince(),
+                            h.leftOpen()));
         }
         return out;
+    }
+
+    /// F3-G26: ô (không phải ô drone — nắp ô drone do lệnh nắp tự đóng mở) mà tủ báo cửa đang mở. Không giao
+    /// cho khách mới tới khi cửa đóng. Best-effort: iot-service không trả lời thì coi như không ô nào mở.
+    private Set<Long> doorOpenBoxIds(Long lockerId) {
+        Map<Long, IotClient.BoxHardwareStatus> hwByBox = fetchHardwareStatuses(lockerId);
+        if (hwByBox.isEmpty()) {
+            return Set.of();
+        }
+        return doorOpenBoxIds(boxRepository.findByLockerId(lockerId), hwByBox);
+    }
+
+    private static Set<Long> doorOpenBoxIds(List<LockerBox> boxes, Map<Long, IotClient.BoxHardwareStatus> hwByBox) {
+        if (hwByBox.isEmpty()) {
+            return Set.of();
+        }
+        Set<Long> ids = new java.util.HashSet<>();
+        for (LockerBox box : boxes) {
+            IotClient.BoxHardwareStatus hw = hwByBox.get(box.getId());
+            if (hw != null && hw.doorOpen() && !CellType.DRONE.equalsIgnoreCase(box.getCellType())) {
+                ids.add(box.getId());
+            }
+        }
+        return ids;
+    }
+
+    /// F3-G26: iot-service báo cửa ô mở quá thời gian cho phép ⇒ báo KTV phụ trách tủ (tủ chưa có người phụ
+    /// trách thì mọi KTV tủ) và người có đơn đang giữ ô (ô RESERVED/OCCUPIED). Ô drone bỏ qua: nắp ô drone do
+    /// luồng giao drone tự đóng mở, lỗi nắp đã có phiếu riêng. Trả số người được báo.
+    @Transactional(readOnly = true)
+    public Map<String, Object> notifyDoorLeftOpen(Long boxId, Long openSeconds) {
+        LockerBox box = boxRepository.findById(boxId).orElse(null);
+        if (box == null) {
+            return Map.of("notified", 0, "skipped", "BOX_NOT_FOUND");
+        }
+        if (CellType.DRONE.equalsIgnoreCase(box.getCellType())) {
+            return Map.of("notified", 0, "skipped", "DRONE_CELL");
+        }
+        LockerUnit locker = lockerRepository.findById(box.getLockerId()).orElse(null);
+        String lockerName = locker == null ? "#" + box.getLockerId() : locker.getName();
+        long minutes = Math.max(1, (openSeconds == null ? 0 : openSeconds) / 60);
+        boolean held = "OCCUPIED".equalsIgnoreCase(box.getStatus()) || "RESERVED".equalsIgnoreCase(box.getStatus());
+        String title = "Cửa ô chưa đóng";
+
+        List<Long> technicians = locker != null && locker.getAssignedTechnicianId() != null
+                ? List.of(locker.getAssignedTechnicianId())
+                : lockerTechnicianIds();
+        String staffMessage = "Cửa ô #" + box.getBoxNumber() + " tại tủ " + lockerName + " đã mở hơn " + minutes
+                + " phút" + ("OCCUPIED".equalsIgnoreCase(box.getStatus()) ? " (ô đang có đồ của khách)" : "")
+                + ". Vui lòng tới kiểm tra và đóng cửa.";
+        Set<Long> notified = new java.util.LinkedHashSet<>();
+        for (Long technicianId : technicians) {
+            if (technicianId != null && notified.add(technicianId)) {
+                publishStaffNotification(DomainEventNames.LOCKER_DOOR_LEFT_OPEN, technicianId, box.getLockerId(),
+                        "LOCKER", title, staffMessage);
+            }
+        }
+
+        if (held) {
+            ActiveBoxOrderDto order = null;
+            try {
+                var res = orderClient.getActiveOrderByBox(box.getId());
+                order = res == null ? null : res.data();
+            } catch (Exception ex) {
+                log.warn("Could not look up the order holding box {} left open: {}", box.getId(), ex.getMessage());
+            }
+            if (order != null && order.userId() != null && notified.add(order.userId())) {
+                String orderRef = StringUtils.hasText(order.orderCode()) ? " (đơn " + order.orderCode() + ")" : "";
+                publishStaffNotification(DomainEventNames.LOCKER_DOOR_LEFT_OPEN, order.userId(), order.orderId(),
+                        "ORDER", title, "Cửa ô #" + box.getBoxNumber() + " tại tủ " + lockerName + orderRef
+                                + " vẫn đang mở. Nếu bạn vừa lấy hoặc gửi đồ, vui lòng quay lại đóng cửa ô.");
+            }
+        }
+        return Map.of("notified", notified.size());
     }
 
     private Map<Long, IotClient.BoxHardwareStatus> fetchHardwareStatuses(Long lockerId) {

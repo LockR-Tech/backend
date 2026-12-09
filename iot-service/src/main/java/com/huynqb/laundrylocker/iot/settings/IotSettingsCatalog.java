@@ -19,6 +19,7 @@ public class IotSettingsCatalog implements SettingsCatalog {
     public static final String LOCKOUT_MINUTES = "app.iot.lockout.minutes";
     public static final String UNLOCK_WAIT_SECONDS = "app.iot.unlock-wait-seconds";
     public static final String DOOR_OPEN_TIMEOUT_SECONDS = "app.iot.door-open-timeout-seconds";
+    public static final String DOOR_LEFT_OPEN_ALERT_SECONDS = "app.iot.door-left-open-alert-seconds";
     public static final String KIOSK_CONFIRM_WINDOW_MINUTES = "app.iot.kiosk-confirm-window-minutes";
     public static final String TEST_OPEN_ENABLED = "app.iot.test-open.enabled";
     public static final String TEST_OPEN_USER_IDS = "app.iot.test-open.user-ids";
@@ -42,6 +43,11 @@ public class IotSettingsCatalog implements SettingsCatalog {
                         20, 5, 60, "giây"),
                 integer(DOOR_OPEN_TIMEOUT_SECONDS, UNLOCK, "Thời gian cửa ô mở chờ lấy/bỏ hàng",
                         "Thời gian cửa ô được mở, gửi xuống tủ cùng lệnh mở cửa.", 15, 5, 120, "giây"),
+                // Công khai: kiosk giữ màn "Vui lòng đóng cửa ô" tối đa chừng này rồi báo đã gọi KTV (F3-G26).
+                integer(DOOR_LEFT_OPEN_ALERT_SECONDS, UNLOCK, "Báo cửa ô quên đóng sau",
+                        "Cảm biến báo cửa ô mở liên tục quá khoảng này thì hệ thống gửi thông báo cho KTV phụ trách tủ, "
+                                + "và cho người có đơn đang giữ ô nếu ô đang có đơn. Mỗi lần mở cửa chỉ báo một lần.",
+                        120, 30, 3600, "giây").asPublic(),
                 integer(KIOSK_CONFIRM_WINDOW_MINUTES, UNLOCK, "Thời hạn xác nhận tại tủ sau khi mở ô",
                         "Xác nhận đã bỏ hàng / kết thúc thuê trên màn hình tủ chỉ được chấp nhận trong "
                                 + "khoảng này kể từ lần mở ô thành công gần nhất của đơn.",

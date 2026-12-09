@@ -39,6 +39,22 @@ class ServerTextTest {
                 + "Incident DPI-192-1, order ORD-20261124-N2DH35."), ticket);
     }
 
+    /// F3-G26: thông báo "cửa ô chưa đóng" cho KTV và khách, lỗi đặt ô đang mở cửa.
+    @Test
+    void doorLeftOpenTextsAreTranslated() {
+        assertEquals("Box door not closed", ServerText.toEnglish("Cửa ô chưa đóng"));
+        assertEquals("The door of box #3 at locker CAB-A has been open for more than 2 minutes "
+                        + "(the box holds a customer's items). Please go and check it and close the door.",
+                ServerText.toEnglish("Cửa ô #3 tại tủ CAB-A đã mở hơn 2 phút (ô đang có đồ của khách). "
+                        + "Vui lòng tới kiểm tra và đóng cửa."));
+        assertEquals("The door of box #3 at locker CAB-A (order ORD-1) is still open. "
+                        + "If you just picked up or dropped off items, please go back and close the box door.",
+                ServerText.toEnglish("Cửa ô #3 tại tủ CAB-A (đơn ORD-1) vẫn đang mở. "
+                        + "Nếu bạn vừa lấy hoặc gửi đồ, vui lòng quay lại đóng cửa ô."));
+        assertEquals("The door of box #4 is open, please choose another box",
+                ServerText.toEnglish("Cửa ô #4 đang mở, vui lòng chọn ô khác"));
+    }
+
     @Test
     void exactSentence() {
         assertEquals("Payment successful", ServerText.toEnglish("Thanh toán thành công"));

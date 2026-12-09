@@ -823,6 +823,7 @@ public class IotService {
         }
         hw.setHwState(request.status().toUpperCase());
         hw.setLastReportedAt(LocalDateTime.now());
+        trackDoorOpenSince(hw);
         boxHardwareStatusRepository.save(hw);
         publishRawDeviceStatus(
                 "box-" + request.boxId(), request.lockerId(), request.status().toUpperCase(), Map.of("boxId", request.boxId()));
@@ -843,8 +844,23 @@ public class IotService {
                         ? boxHardwareStatusRepository.findAllByOrderByLastReportedAtDesc()
                         : boxHardwareStatusRepository.findByLockerIdOrderByLastReportedAtDesc(lockerId);
         return rows.stream()
-                .map(hw -> new BoxHardwareStatusResponse(hw.getBoxId(), hw.getLockerId(), hw.getHwState(), hw.getLastReportedAt()))
+                .map(hw -> new BoxHardwareStatusResponse(
+                        hw.getBoxId(), hw.getLockerId(), hw.getHwState(), hw.getLastReportedAt(),
+                        hw.getOpenSince(), hw.getDoorAlertSentAt()))
                 .toList();
+    }
+
+    /// F3-G26: mốc "cửa mở từ lúc" chỉ đặt khi cửa chuyển sang OPEN — tủ báo OPEN lặp lại (đồng bộ, lệnh mở
+    /// lần nữa) không làm mốc trẻ lại. Cửa không còn OPEN ⇒ xoá mốc và cờ đã báo, lần mở sau báo lại từ đầu.
+    static void trackDoorOpenSince(BoxHardwareStatus hw) {
+        if ("OPEN".equals(hw.getHwState())) {
+            if (hw.getOpenSince() == null) {
+                hw.setOpenSince(hw.getLastReportedAt());
+            }
+            return;
+        }
+        hw.setOpenSince(null);
+        hw.setDoorAlertSentAt(null);
     }
 
     private void publishDeviceStatus(DeviceStatus device) {

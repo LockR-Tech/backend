@@ -33,6 +33,14 @@ public class BoxHardwareStatus {
     @Column(name = "updated_at", nullable = false)
     private LocalDateTime updatedAt;
 
+    /// F3-G26: lúc cửa chuyển sang OPEN (giữ nguyên qua các lần báo OPEN lặp lại), null khi cửa không mở.
+    @Column(name = "open_since")
+    private LocalDateTime openSince;
+
+    /// F3-G26: đã báo "cửa ô chưa đóng" cho lần mở này lúc nào (null = chưa báo); xoá khi cửa đóng.
+    @Column(name = "door_alert_sent_at")
+    private LocalDateTime doorAlertSentAt;
+
     @PrePersist
     void onCreate() {
         LocalDateTime now = LocalDateTime.now();

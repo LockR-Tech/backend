@@ -37,4 +37,9 @@ public interface LockerClient {
     /// Body giống `BoxFaultRequest` của locker-service (`reason`).
     @PostMapping("/internal/boxes/{id}/fault")
     ApiResponse<Map<String, Object>> markFault(@PathVariable Long id, @RequestBody Map<String, Object> body);
+
+    /// F3-G26: cửa ô mở quá thời gian cho phép ⇒ locker-service báo KTV phụ trách tủ và người có đơn đang
+    /// giữ ô. Body: `lockerId`, `openSince` (ISO), `openSeconds`.
+    @PostMapping("/internal/boxes/{id}/door-left-open")
+    ApiResponse<Map<String, Object>> doorLeftOpen(@PathVariable Long id, @RequestBody Map<String, Object> body);
 }

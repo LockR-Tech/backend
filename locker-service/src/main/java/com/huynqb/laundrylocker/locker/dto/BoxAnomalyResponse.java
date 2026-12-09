@@ -7,6 +7,9 @@ import java.time.LocalDateTime;
 /// anomaly. Surfaced across all lockers for the maintenance shift overview, with
 /// locker location so the technician can navigate there (same metadata shape as
 /// FaultCellResponse).
+///
+/// F3-G26: ô đang có đồ (OCCUPIED) mà cửa mở quá thời gian cho phép cũng vào danh sách — `leftOpen` = true,
+/// `openSince` = lúc cửa bắt đầu mở.
 public record BoxAnomalyResponse(
         Long lockerId,
         String lockerCode,
@@ -19,5 +22,7 @@ public record BoxAnomalyResponse(
         String cellType,
         String logicalStatus,
         String hwState,
-        LocalDateTime lastReportedAt) {
+        LocalDateTime lastReportedAt,
+        LocalDateTime openSince,
+        boolean leftOpen) {
 }

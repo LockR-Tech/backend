@@ -435,6 +435,7 @@ public class NotificationService {
             case DomainEventNames.LOCKER_REPORT_CLAIMED -> "Báo cáo đang được xử lý";
             case DomainEventNames.LOCKER_REPORT_RESOLVED -> "Báo cáo đã được xử lý xong";
             case DomainEventNames.LOCKER_REPORT_ROUTED -> "Phiếu sự cố mới cần xử lý";
+            case DomainEventNames.LOCKER_DOOR_LEFT_OPEN -> titleOr(payload, "Cửa ô chưa đóng");
             case DomainEventNames.LOCKER_REPORT_ASSIGNED -> "MAINTENANCE_SCHEDULE".equals(payload.get("referenceType"))
                     ? "Lịch kiểm tra mới"
                     : "LOCKER_REPORT_RATING".equals(payload.get("referenceType"))

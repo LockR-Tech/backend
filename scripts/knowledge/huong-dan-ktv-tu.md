@@ -231,8 +231,9 @@ Tài sản chỉ được khôi phục khi không còn phiếu mở nào khác g
 
 ## Cảnh báo cửa mở và tình trạng phần cứng ô đọc ở đâu?
 
-- Tab **Sự cố** có mục cảnh báo cửa mở: ô có cửa **đang mở** mà không có đồ trên mọi tủ, kèm nút chỉ đường.
-- Tab **Kiểm tra tủ** đặt trạng thái cửa từ cảm biến (đóng, đang mở, chưa có tín hiệu) cạnh trạng thái theo đơn; cửa mở mà ô không có đồ được báo "cần chú ý".
+- Tab **Sự cố** có mục cảnh báo cửa mở: ô có cửa **đang mở** mà không có đồ trên mọi tủ, và cả ô đang có đồ mà cửa mở quá thời gian cho phép (dòng "Cửa MỞ quá lâu · mở từ …"), kèm nút chỉ đường.
+- Cửa ô mở liên tục quá mốc **"Báo cửa ô quên đóng sau"** (quản trị viên chỉnh ở Cấu hình nghiệp vụ, mặc định 2 phút) thì KTV phụ trách tủ nhận thông báo **"Cửa ô chưa đóng"** — tủ chưa có người phụ trách thì mọi KTV tủ nhận; mỗi lần mở cửa chỉ báo một lần. Ô trống đang mở cửa không được giao cho khách mới tới khi cửa đóng. Ô drone không thuộc cảnh báo này (nắp do lệnh tự đóng mở).
+- Tab **Kiểm tra tủ** đặt trạng thái cửa từ cảm biến (đóng, đang mở, chưa có tín hiệu) cạnh trạng thái theo đơn; cửa mở mà ô không có đồ, hoặc ô có đồ mà cửa mở quá thời gian cho phép, được báo "cần chú ý".
 - Cảnh báo dựa trên lần báo gần nhất của tủ. Tủ đang mất kết nối thì số liệu là cũ.
 
 ## Quản lý thiết bị IoT của tủ trên app
