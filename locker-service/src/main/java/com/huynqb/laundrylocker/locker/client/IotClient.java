@@ -39,7 +39,20 @@ public interface IotClient {
     @GetMapping("/box-status")
     ApiResponse<List<BoxHardwareStatus>> boxStatus(@RequestParam(value = "lockerId", required = false) Long lockerId);
 
-    record BoxHardwareStatus(Long boxId, Long lockerId, String hwState, LocalDateTime lastReportedAt) {
+    /// F3-G26: `openSince` = lúc cửa bắt đầu mở (null khi cửa không mở); `doorAlertSentAt` khác null ⇒ cửa
+    /// đã mở quá thời gian cho phép và iot-service đã báo cho lần mở này.
+    record BoxHardwareStatus(
+            Long boxId, Long lockerId, String hwState, LocalDateTime lastReportedAt,
+            LocalDateTime openSince, LocalDateTime doorAlertSentAt) {
+
+        public boolean doorOpen() {
+            return "OPEN".equalsIgnoreCase(hwState);
+        }
+
+        /// Cửa đang mở quá thời gian cho phép (đã báo KTV) — kể cả ô đang có đồ.
+        public boolean leftOpen() {
+            return doorOpen() && doorAlertSentAt != null;
+        }
     }
 
     /// Toàn bộ bộ điều khiển tủ (kèm `lockerId`, `online`) — tính cờ `online` cho danh sách tủ bằng một lần gọi.

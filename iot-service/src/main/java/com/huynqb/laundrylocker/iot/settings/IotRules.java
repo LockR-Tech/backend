@@ -30,6 +30,10 @@ public class IotRules {
         return settings.getInt(DOOR_OPEN_TIMEOUT_SECONDS);
     }
 
+    public int doorLeftOpenAlertSeconds() {
+        return settings.getInt(DOOR_LEFT_OPEN_ALERT_SECONDS);
+    }
+
     public int kioskConfirmWindowMinutes() {
         return settings.getInt(KIOSK_CONFIRM_WINDOW_MINUTES);
     }

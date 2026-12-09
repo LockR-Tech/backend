@@ -58,6 +58,11 @@ public class RabbitConfig {
     }
 
     @Bean
+    Binding doorLeftOpenBinding(Queue notificationEventsQueue, TopicExchange laundryEventsExchange) {
+        return BindingBuilder.bind(notificationEventsQueue).to(laundryEventsExchange).with(DomainEventNames.LOCKER_DOOR_LEFT_OPEN);
+    }
+
+    @Bean
     Binding reportAssignedBinding(Queue notificationEventsQueue, TopicExchange laundryEventsExchange) {
         return BindingBuilder.bind(notificationEventsQueue).to(laundryEventsExchange).with(DomainEventNames.LOCKER_REPORT_ASSIGNED);
     }
