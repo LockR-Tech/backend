@@ -25,9 +25,10 @@ public class ActionAuditListener {
 
     /// Trạng thái ô đổi theo vòng đời đơn — không phải thao tác vận hành.
     private static final Set<String> ORDER_BOX_STATUSES = Set.of("AVAILABLE", "RESERVED", "OCCUPIED");
-    /// Trạng thái drone đổi theo chuyến bay.
-    private static final Set<String> FLIGHT_DRONE_STATUSES =
-            Set.of(DroneStatus.IDLE, DroneStatus.RESERVED, DroneStatus.CHARGING, DroneStatus.IN_FLIGHT);
+    /// Trạng thái drone đổi theo chuyến bay, kể cả chặng bay về trạm sau khi thả hàng (F1-G19).
+    private static final Set<String> FLIGHT_DRONE_STATUSES = Set.of(
+            DroneStatus.IDLE, DroneStatus.RESERVED, DroneStatus.CHARGING, DroneStatus.IN_FLIGHT,
+            DroneStatus.RETURNING);
     private static final Set<String> LOCKER_INFO_FIELDS =
             Set.of("code", "name", "address", "latitude", "longitude", "storeId", "description");
 
