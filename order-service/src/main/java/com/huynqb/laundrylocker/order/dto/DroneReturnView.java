@@ -2,14 +2,19 @@ package com.huynqb.laundrylocker.order.dto;
 
 import java.time.LocalDateTime;
 
-/// F1-G19 — chặng drone bay về trạm sau khi thả hàng. Chỉ đội bay và admin thấy (khách nhận {@code null}).
+/// F1-G19 — chặng drone bay về trạm sau khi thả hàng. Đội bay và admin thấy đủ; khách (F1-G21) chỉ thấy trạng thái,
+/// trạm, giờ bắt đầu / giờ về để bản đồ vẽ drone bay về — các field nội bộ để null.
 /// {@code status}: RETURNING (đang bay về) · OVERDUE (quá hạn, drone đã chuyển lỗi) · RETURNED (đã về) · CLOSED.
+/// Khách không thấy OVERDUE (vẫn là RETURNING) và không thấy chặng CLOSED.
 /// {@code confirmable}: còn chờ người xác nhận "Drone đã về trạm".
 public record DroneReturnView(
         String status,
         boolean confirmable,
         Long stationLockerId,
         String stationName,
+        /// Toạ độ trạm về — điểm cuối của chặng bay về trên bản đồ (thường là tủ gửi).
+        Double stationLatitude,
+        Double stationLongitude,
         LocalDateTime startedAt,
         /// Hạn phải về; null khi admin tắt giới hạn.
         LocalDateTime deadlineAt,

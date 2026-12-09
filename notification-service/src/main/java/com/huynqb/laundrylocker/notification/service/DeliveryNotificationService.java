@@ -76,6 +76,28 @@ public class DeliveryNotificationService {
             return body;
         }
 
+        /**
+         * Tiêu đề / nội dung cho người GỬI đơn tới người khác: ở các mốc tới tủ nhận, họ không phải người ra tủ
+         * nên không nhận câu "vui lòng ra nhận". Mốc khác dùng chung câu với người nhận.
+         */
+        String senderTitle() {
+            return switch (this) {
+                case APPROACHING -> "Drone sắp tới tủ nhận";
+                case ARRIVED -> "Drone đã tới tủ nhận";
+                case READY_FOR_PICKUP -> "Kiện đã vào tủ nhận";
+                default -> title;
+            };
+        }
+
+        String senderBody(String eta) {
+            return switch (this) {
+                case APPROACHING -> "Drone sắp tới tủ nhận, người nhận sẽ được gửi mã khi kiện vào ô";
+                case ARRIVED -> "Drone đã tới tủ nhận và đang thả kiện vào ô";
+                case READY_FOR_PICKUP -> "Kiện hàng đã vào ô tủ nhận, mã lấy hàng đã gửi cho người nhận";
+                default -> body(eta);
+            };
+        }
+
         static DeliveryStatus fromCode(String raw) {
             if (raw != null) {
                 for (DeliveryStatus s : values()) {
@@ -93,15 +115,19 @@ public class DeliveryNotificationService {
      */
     public NotificationResponse notifyDeliveryStatus(DeliveryStatusNotificationRequest request) {
         DeliveryStatus status = DeliveryStatus.fromCode(request.status());
-        String title = status.title();
-        String body = StringUtils.hasText(request.note())
-                ? status.body(request.eta()) + ". " + request.note().trim()
-                : status.body(request.eta());
+        boolean sender = request.forSender();
+        String title = sender ? status.senderTitle() : status.title();
+        String base = sender ? status.senderBody(request.eta()) : status.body(request.eta());
+        String body = StringUtils.hasText(request.note()) ? base + ". " + request.note().trim() : base;
 
         Map<String, String> data = new HashMap<>();
         data.put("orderId", String.valueOf(request.orderId()));
         data.put("status", status.code());
         data.put("message", body);
+        if (sender) {
+            // App dựa vào cờ này để không bật nhắc "ra nhận hàng" cho người gửi.
+            data.put("audience", DeliveryStatusNotificationRequest.SENDER);
+        }
         if (StringUtils.hasText(request.eta())) {
             data.put("eta", request.eta());
         }
