@@ -30,6 +30,7 @@ import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -94,11 +95,18 @@ class DroneMissionProgressServiceTest {
         assertTrue(inApp.getValue().message().matches("(?s).*lưu trữ 24 giờ, vui lòng lấy trước \\d{2}:\\d{2} ngày \\d{2}/\\d{2}/\\d{4}\\..*"));
         assertTrue(email.getValue().emailBody().contains("vui lòng lấy trước"));
 
-        // Người gửi và người nhận có tài khoản đều thấy hạn lấy trong thông báo chặng.
+        // Người nhận được nhắc lấy trước hạn; người gửi (gửi cho người khác) chỉ được báo hạn của người nhận.
         ArgumentCaptor<DeliveryStatusNotificationRequest> stage =
                 ArgumentCaptor.forClass(DeliveryStatusNotificationRequest.class);
         verify(notificationClient, times(2)).notifyDeliveryStatus(stage.capture());
-        stage.getAllValues().forEach(request -> assertTrue(request.note().contains("vui lòng lấy trước")));
+        DeliveryStatusNotificationRequest toReceiver = stage.getAllValues().get(0);
+        DeliveryStatusNotificationRequest toSender = stage.getAllValues().get(1);
+        assertEquals(55L, toReceiver.receiverUserId());
+        assertNull(toReceiver.audience());
+        assertTrue(toReceiver.note().contains("vui lòng lấy trước"));
+        assertEquals(44L, toSender.receiverUserId());
+        assertEquals(DeliveryStatusNotificationRequest.SENDER, toSender.audience());
+        assertTrue(toSender.note().startsWith("Người nhận cần lấy hàng trước"));
 
         ArgumentCaptor<OrderStatusHistory> history = ArgumentCaptor.forClass(OrderStatusHistory.class);
         verify(historyRepository, times(2)).save(history.capture());
@@ -108,6 +116,67 @@ class DroneMissionProgressServiceTest {
         assertEquals(
                 "Đã gửi mã nhận hàng cho người nhận qua thông báo trong app, email nh***@gmail.com.",
                 codeSent.getNote());
+    }
+
+    @Test
+    void approachingTellsOnlyTheReceiverToGetReadyAndTheSenderGetsANeutralNotice() {
+        LockerOrder order = order("STANDARD", "EN_ROUTE");
+        order.setReceiverUserId(55L);
+        when(orderRepository.findByIdForUpdate(21L)).thenReturn(Optional.of(order));
+        when(missionRepository.findByOrderId(21L)).thenReturn(Optional.of(mission("EN_ROUTE", 99L)));
+
+        service.advanceByOperator(21L, 99L);
+
+        ArgumentCaptor<DeliveryStatusNotificationRequest> stage =
+                ArgumentCaptor.forClass(DeliveryStatusNotificationRequest.class);
+        verify(notificationClient, times(2)).notifyDeliveryStatus(stage.capture());
+        assertEquals("approaching", stage.getAllValues().get(0).status());
+        assertNull(stage.getAllValues().get(0).audience());
+        assertEquals(DeliveryStatusNotificationRequest.SENDER, stage.getAllValues().get(1).audience());
+    }
+
+    @Test
+    void senderWhoPicksUpThemselvesIsTreatedAsTheReceiver() {
+        // Không ghi người nhận có tài khoản, số người nhận trùng số người gửi (khác định dạng) ⇒ người gửi tự ra lấy.
+        LockerOrder order = order("STANDARD", "EN_ROUTE");
+        order.setReceiverUserId(null);
+        order.setReceiverPhone("+84 912 345 678");
+        order.setSenderPhone("0912345678");
+        when(orderRepository.findByIdForUpdate(21L)).thenReturn(Optional.of(order));
+        when(missionRepository.findByOrderId(21L)).thenReturn(Optional.of(mission("EN_ROUTE", 99L)));
+
+        service.advanceByOperator(21L, 99L);
+
+        ArgumentCaptor<DeliveryStatusNotificationRequest> stage =
+                ArgumentCaptor.forClass(DeliveryStatusNotificationRequest.class);
+        verify(notificationClient).notifyDeliveryStatus(stage.capture());
+        assertEquals(44L, stage.getValue().receiverUserId());
+        assertNull(stage.getValue().audience());
+    }
+
+    @Test
+    void senderOfAGuestReceiverGetsTheSenderWording() {
+        LockerOrder order = order("STANDARD", "EN_ROUTE");
+        order.setReceiverUserId(null);
+        order.setReceiverPhone("0911222333");
+        when(userClient.getUser(44L)).thenReturn(ApiResponse.ok(
+                new UserSummary(44L, "gui@gmail.com", "0900000044", "Nguoi Gui", "ACTIVE")));
+        when(orderRepository.findByIdForUpdate(21L)).thenReturn(Optional.of(order));
+        when(missionRepository.findByOrderId(21L)).thenReturn(Optional.of(mission("EN_ROUTE", 99L)));
+
+        service.advanceByOperator(21L, 99L);
+
+        ArgumentCaptor<DeliveryStatusNotificationRequest> stage =
+                ArgumentCaptor.forClass(DeliveryStatusNotificationRequest.class);
+        verify(notificationClient).notifyDeliveryStatus(stage.capture());
+        assertEquals(DeliveryStatusNotificationRequest.SENDER, stage.getValue().audience());
+    }
+
+    @Test
+    void phoneNumbersAreComparedWithoutFormatting() {
+        assertEquals("0912345678", DroneMissionProgressService.normalizePhone("+84 912-345 678"));
+        assertEquals("0912345678", DroneMissionProgressService.normalizePhone("0912 345 678"));
+        assertEquals("", DroneMissionProgressService.normalizePhone(null));
     }
 
     @Test

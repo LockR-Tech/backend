@@ -269,26 +269,76 @@ public class DroneMissionProgressService {
         }
     }
 
-    /// Báo chặng cho người nhận có tài khoản, và cho người gửi nếu là người khác.
+    /// Báo chặng cho người nhận có tài khoản, và cho người gửi nếu là người khác. Người gửi đơn cho người khác
+    /// không ra tủ lấy hàng ⇒ nhận câu trung tính (không "vui lòng ra nhận"); người gửi tự nhận thì như người nhận.
     private void notifyStageQuietly(LockerOrder order, String stage) {
         Long receiver = order.getReceiverUserId();
         Long sender = order.getUserId();
         if (receiver != null) {
-            notifyStage(order, receiver, stage);
+            notifyStage(order, receiver, stage, false);
         }
         if (sender != null && !sender.equals(receiver)) {
-            notifyStage(order, sender, stage);
+            notifyStage(order, sender, stage, !senderReceivesSelf(order));
         }
     }
 
-    private void notifyStage(LockerOrder order, Long userId, String stage) {
+    private void notifyStage(LockerOrder order, Long userId, String stage, boolean toSender) {
+        String note = null;
+        if ("READY_FOR_PICKUP".equals(stage)) {
+            note = toSender ? senderStorageNotice(order) : storageNotice(order);
+        }
         try {
             notificationClient.notifyDeliveryStatus(new DeliveryStatusNotificationRequest(
-                    order.getId(), userId, stage.toLowerCase(), etaFor(stage),
-                    "READY_FOR_PICKUP".equals(stage) ? storageNotice(order) : null));
+                    order.getId(), userId, stage.toLowerCase(), etaFor(stage), note,
+                    toSender ? DeliveryStatusNotificationRequest.SENDER : null));
         } catch (Exception ignored) {
             // Stage progression remains authoritative if notification-service is down.
         }
+    }
+
+    /**
+     * Người đặt đơn cũng là người ra tủ lấy hàng: đơn không ghi người nhận có tài khoản, và số người nhận trống
+     * hoặc trùng số người gửi. Khớp {@code droneBookerReceivesSelf} trên app.
+     */
+    boolean senderReceivesSelf(LockerOrder order) {
+        Long receiver = order.getReceiverUserId();
+        if (receiver != null) {
+            return receiver.equals(order.getUserId());
+        }
+        String receiverPhone = normalizePhone(order.getReceiverPhone());
+        if (receiverPhone.isEmpty()) {
+            return true;
+        }
+        return receiverPhone.equals(normalizePhone(senderPhoneQuietly(order)));
+    }
+
+    private String senderPhoneQuietly(LockerOrder order) {
+        if (StringUtils.hasText(order.getSenderPhone())) {
+            return order.getSenderPhone();
+        }
+        if (order.getUserId() == null || userClient == null) {
+            return null;
+        }
+        try {
+            var account = userClient.getUser(order.getUserId());
+            return account == null || account.data() == null ? null : account.data().phoneNumber();
+        } catch (Exception ignored) {
+            return null;
+        }
+    }
+
+    /// `+84 912-345 678` và `0912345678` là cùng một số.
+    static String normalizePhone(String phone) {
+        String digits = phone == null ? "" : phone.replaceAll("\\D", "");
+        if (digits.startsWith("84") && digits.length() > 9) {
+            digits = "0" + digits.substring(2);
+        }
+        return digits;
+    }
+
+    /// Câu hạn lấy hàng cho người gửi: người nhận mới là người phải lấy.
+    private String senderStorageNotice(LockerOrder order) {
+        return "Người nhận cần lấy hàng trước " + deadlineText(order) + ".";
     }
 
     /// "Đơn hàng được lưu trữ 24 giờ, vui lòng lấy trước 14:30 ngày 01/11/2026." — mọi kênh báo cùng một câu.
