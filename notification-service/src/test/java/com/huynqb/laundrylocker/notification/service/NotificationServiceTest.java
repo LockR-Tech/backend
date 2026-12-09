@@ -255,6 +255,20 @@ class NotificationServiceTest {
     }
 
     @Test
+    @DisplayName("F1-G22 — đơn đổi trạng thái: người nhận (khác người đặt) cũng nhận tin trên kênh riêng")
+    void orderStatusChangeAlsoReachesReceiver() {
+        service.consumeDomainEvent(DomainEvent.of(DomainEventNames.ORDER_STATUS_CHANGED, "order-service",
+                Map.of("orderId", 21L, "userId", 7L, "receiverUserId", 9L, "status", "COMPLETED")));
+        service.consumeDomainEvent(DomainEvent.of(DomainEventNames.ORDER_STATUS_CHANGED, "order-service",
+                Map.of("orderId", 22L, "userId", 7L, "receiverUserId", 7L, "status", "COMPLETED")));
+
+        verify(webSocketNotificationService, times(2)).sendOrderUpdate(eq(7L), anyMap());
+        verify(webSocketNotificationService).sendOrderUpdateToUser(eq(9L), anyMap());
+        verify(webSocketNotificationService, never()).sendOrderUpdateToUser(eq(7L), anyMap());
+        verify(notificationRepository, never()).save(any(NotificationMessage.class));
+    }
+
+    @Test
     @DisplayName("giao dịch không gắn đơn (nạp ví cũ, đã gỡ): không tạo thông báo nào")
     void paymentWithoutOrderIsNotNotified() {
         service.consumeDomainEvent(DomainEvent.of(DomainEventNames.PAYMENT_COMPLETED, "payment-service",

@@ -62,6 +62,11 @@ public class WebSocketNotificationService {
             }
         }
 
+        sendOrderUpdateToUser(userId, orderUpdate);
+    }
+
+    /// Tin đơn đổi chỉ gửi vào kênh riêng `/user/queue/orders` của một người (vd người nhận của đơn) — F1-G22.
+    public void sendOrderUpdateToUser(Long userId, Object orderUpdate) {
         if (userId != null) {
             try {
                 messagingTemplate.convertAndSendToUser(

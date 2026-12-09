@@ -90,7 +90,8 @@ Kỹ thuật viên có thể báo không lấy được hàng khi không gặp n
 ## Theo dõi đơn drone ở đâu?
 
 - Mở đơn trong mục Đơn hàng rồi bấm **Theo dõi giao drone**. Màn hình tự cập nhật khi đơn đổi chặng; kéo xuống để tải lại.
-- **Theo dõi trên bản đồ** hiện vị trí drone khi đang bay, quãng còn lại, thời gian dự kiến và tốc độ. Mất tín hiệu thì app ghi giờ của vị trí cuối.
+- **Theo dõi trên bản đồ** hiện vị trí drone từ lúc khởi phóng tới khi drone bay về trạm, quãng còn lại, thời gian dự kiến và tốc độ. Giao xong, drone đổi màu cam và bay về trạm theo nét cam; về tới nơi thì bản đồ ghi **Drone đã về trạm**. Mất tín hiệu thì app ghi giờ của vị trí cuối.
+- Chỉ người nhận (hoặc người đặt tự nhận hàng) được mời ra tủ lấy hàng. Người gửi cho người khác thấy **Kiện đã vào tủ nhận**, mã lấy hàng đã gửi cho người nhận; quá hạn thì chỉ được báo người nhận chưa lấy.
 - Tiêu đề có chữ "(mô phỏng)" nghĩa là đơn thử nghiệm, vị trí do hệ thống nội suy.
 - **Tiến trình giao hàng** ghi giờ đạt từng chặng; phần nhật ký ghi mọi sự kiện, gồm cả việc đã gửi mã cho người nhận qua kênh nào.
 - Chỉ người đặt và người nhận xem được hành trình của đơn. Người nhận có tài khoản Lock.R trùng email hoặc số điện thoại sẽ thấy đơn ở **Hàng chờ nhận**.

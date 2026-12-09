@@ -135,6 +135,8 @@ class DroneReturnFlightServiceTest {
         ArgumentCaptor<NotificationRequest> notice = ArgumentCaptor.forClass(NotificationRequest.class);
         verify(notificationClient).requestNotification(notice.capture());
         assertEquals(TECHNICIAN_ID, notice.getValue().userId());
+        // F1-G22 — loại riêng để hộp thư KTV drone không lọc mất.
+        assertEquals("DRONE_RETURN_FLIGHT", notice.getValue().type());
     }
 
     @Test
@@ -332,6 +334,34 @@ class DroneReturnFlightServiceTest {
         assertEquals("SIMULATOR", mission.getReturnConfirmSource());
         verify(lockerDroneClient).transitionDroneStatus(DRONE_ID,
                 new DroneStatusTransitionRequest("RETURNING", "IDLE", null, true, null, null));
+    }
+
+    /// F1-G22 — Pi của drone DEMO đã gửi telemetry một lần (thử trong nhà) rồi tắt: chặng về vẫn do bộ giả lập
+    /// xác nhận. Trước đây "đã từng gửi" không bao giờ hết hạn ⇒ drone kẹt RETURNING tới quá hạn ⇒ FAULT oan.
+    @Test
+    void demoOrderWhosePiWentOfflineStillReturnsBySimulator() {
+        order.setFulfillmentMode("DEMO");
+        telemetryRegistry.accept("DRN-01", mock(DroneTelemetryFrame.class), System.currentTimeMillis() - 10 * 60_000L);
+        when(missionRepository.findByReturnStatusIn(any())).thenReturn(List.of(mission));
+        returning(LocalDateTime.now().minusSeconds(46));
+
+        service.sweep(LocalDateTime.now());
+
+        assertEquals("RETURNED", mission.getReturnStatus());
+        assertEquals("SIMULATOR", mission.getReturnConfirmSource());
+    }
+
+    /// Pi còn gửi telemetry (drone DEMO thử thật trong nhà): KTV xác nhận như đơn thật, bộ giả lập không tự về.
+    @Test
+    void demoOrderWithActivePiWaitsForTechnician() {
+        order.setFulfillmentMode("DEMO");
+        telemetryRegistry.accept("DRN-01", mock(DroneTelemetryFrame.class), System.currentTimeMillis());
+        when(missionRepository.findByReturnStatusIn(any())).thenReturn(List.of(mission));
+        returning(LocalDateTime.now().minusSeconds(46));
+
+        service.sweep(LocalDateTime.now());
+
+        assertEquals("RETURNING", mission.getReturnStatus());
     }
 
     @Test

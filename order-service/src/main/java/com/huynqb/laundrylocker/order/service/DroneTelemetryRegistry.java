@@ -62,6 +62,20 @@ public class DroneTelemetryRegistry {
         return entry != null && nowMs - entry.receivedAtMs() <= windowMs;
     }
 
+    /// F1-G22 — Pi drone coi là "đang được dùng" (drone DEMO thử trong nhà có Pi thật) khi còn gửi telemetry trong
+    /// khoảng này. Trước đây chỉ hỏi "đã từng gửi" ({@link #latest}, không bao giờ hết hạn từ lúc service khởi
+    /// động): Pi bật một lần rồi tắt là mọi đơn DEMO sau đó của drone ấy không được giả lập bay về, kẹt ở 95 %
+    /// quãng về rồi quá hạn ⇒ drone "Gặp sự cố" oan.
+    public static final long PI_ACTIVE_WINDOW_MS = 120_000;
+
+    public boolean isPiActive(String droneCode) {
+        return isPiOnline(droneCode, PI_ACTIVE_WINDOW_MS);
+    }
+
+    boolean isPiActive(String droneCode, long nowMs) {
+        return isPiOnline(droneCode, PI_ACTIVE_WINDOW_MS, nowMs);
+    }
+
     public Optional<DroneTelemetryFrame> latest(String droneCode) {
         Entry entry = droneCode == null ? null : latest.get(droneCode);
         return entry == null ? Optional.empty() : Optional.of(entry.frame());

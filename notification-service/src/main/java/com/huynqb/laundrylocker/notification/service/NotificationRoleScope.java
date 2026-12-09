@@ -37,6 +37,7 @@ public final class NotificationRoleScope {
         }
         if (kind.startsWith("drone.report.")
                 || kind.startsWith("drone.schedule.")
+                || kind.startsWith("drone.return.")
                 || "drone.order.created".equals(kind)
                 || "DRONE_REPORT".equals(refType)) {
             return false;
@@ -70,8 +71,10 @@ public final class NotificationRoleScope {
         if (isReporterCustomerOverride(kind)) {
             return false;
         }
+        // F1-G22 — `DRONE_RETURN_FLIGHT`: drone đang bay về / quá hạn / đã về trạm, báo KTV đã phóng chuyến.
         if (kind.startsWith("drone.report.")
                 || kind.startsWith("drone.schedule.")
+                || kind.startsWith("drone.return.")
                 || "drone.order.created".equals(kind)
                 || "DRONE_REPORT".equals(refType)) {
             return true;

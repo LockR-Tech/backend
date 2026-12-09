@@ -336,10 +336,11 @@ public class DroneReturnFlightService {
     }
 
     /// Đơn DEMO mà drone không có Pi gửi telemetry: không ai bay thật, bộ giả lập tự đưa drone về.
-    /// Drone DEMO có Pi thật (thử trong nhà) thì KTV xác nhận như đơn thật.
+    /// Drone DEMO có Pi thật đang gửi telemetry (thử trong nhà) thì KTV xác nhận như đơn thật. F1-G22: hỏi Pi CÒN
+    /// gửi không ({@link DroneTelemetryRegistry#isPiActive}), không phải "đã từng gửi kể từ khi service chạy".
     private boolean simulatedReturn(LockerOrder order, DroneMission mission) {
         return "DEMO".equalsIgnoreCase(order.getFulfillmentMode())
-                && (mission.getDroneCode() == null || telemetryRegistry.latest(mission.getDroneCode()).isEmpty());
+                && (mission.getDroneCode() == null || !telemetryRegistry.isPiActive(mission.getDroneCode()));
     }
 
     private void markOverdue(LockerOrder order, DroneMission mission, int timeout) {
@@ -465,13 +466,17 @@ public class DroneReturnFlightService {
         historyRepository.save(history);
     }
 
+    /// F1-G22 — loại riêng của chặng bay về: hộp thư KTV drone lọc theo loại, mà loại cũ
+    /// `DRONE_DELIVERY_STATUS_CHANGED` thuộc nhóm của khách nên KTV chỉ thấy push, không thấy trong app.
+    static final String NOTIFICATION_TYPE = "DRONE_RETURN_FLIGHT";
+
     private void notifyQuietly(Long userId, String title, String message, LockerOrder order) {
         if (userId == null) {
             return;
         }
         try {
             notificationClient.requestNotification(new NotificationRequest(
-                    userId, title, message, "DRONE_DELIVERY_STATUS_CHANGED", order.getId(), "ORDER"));
+                    userId, title, message, NOTIFICATION_TYPE, order.getId(), "ORDER"));
         } catch (RuntimeException ignored) {
             // Trạng thái nhiệm vụ là nguồn sự thật; thông báo chỉ là kênh báo nhanh.
         }
