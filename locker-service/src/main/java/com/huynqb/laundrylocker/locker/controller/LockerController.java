@@ -943,7 +943,8 @@ public class LockerController {
                 request.status(),
                 request.reason(),
                 request.shouldCreateFaultReport(),
-                request.actorUserId()));
+                request.actorUserId(),
+                request.batteryPercent()));
     }
 
     @PostMapping("/internal/drone-incidents/tickets")

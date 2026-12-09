@@ -458,6 +458,63 @@ class LockerServiceDroneFleetTest {
         verify(reportRepository, never()).save(any(LockerReport.class));
     }
 
+    // ─── F1-G19: drone bay về trạm ───
+
+    @Test
+    void droneDropsParcelThenFliesHomeAndIsReleasedWithMeasuredBattery() {
+        DroneUnit drone = droneUnit(7L, 42L, DroneStatus.IN_FLIGHT, 70);
+        when(droneUnitRepository.findByIdForUpdate(7L)).thenReturn(Optional.of(drone));
+
+        service.transitionDroneStatusInternal(7L, DroneStatus.IN_FLIGHT, DroneStatus.RETURNING, null);
+        assertEquals(DroneStatus.RETURNING, drone.getStatus());
+
+        DroneUnitResponse released = service.transitionDroneStatusInternal(
+                7L, DroneStatus.RETURNING, DroneStatus.CHARGING, null, true, 42L, 18);
+
+        assertEquals(DroneStatus.CHARGING, released.status());
+        assertEquals(18, drone.getBatteryPercent());
+    }
+
+    @Test
+    void returningDroneCannotTakeANewMissionOrJumpBackInFlight() {
+        DroneUnit drone = droneUnit(7L, 42L, DroneStatus.RETURNING, 70);
+        when(droneUnitRepository.findByIdForUpdate(7L)).thenReturn(Optional.of(drone));
+
+        assertThrows(BusinessException.class, () -> service.transitionDroneStatusInternal(
+                7L, DroneStatus.RETURNING, DroneStatus.RESERVED, "Reserved for order ORD-22"));
+        assertThrows(BusinessException.class, () -> service.transitionDroneStatusInternal(
+                7L, DroneStatus.RETURNING, DroneStatus.IN_FLIGHT, null));
+        assertThrows(BusinessException.class, () -> service.transitionDroneStatusInternal(
+                7L, DroneStatus.RETURNING, DroneStatus.IDLE, null, true, 42L, 140));
+        assertEquals(DroneStatus.RETURNING, drone.getStatus());
+        verify(droneUnitRepository, never()).save(any());
+    }
+
+    @Test
+    void onlyAnInFlightDroneCanStartFlyingHome() {
+        when(droneUnitRepository.findByIdForUpdate(7L))
+                .thenReturn(Optional.of(droneUnit(7L, 42L, DroneStatus.IDLE, 70)));
+
+        assertThrows(BusinessException.class, () -> service.transitionDroneStatusInternal(
+                7L, DroneStatus.IDLE, DroneStatus.RETURNING, null));
+    }
+
+    @Test
+    void returningDroneCannotBeReleasedByHandFromTheFleetScreen() {
+        when(droneUnitRepository.findById(1L))
+                .thenReturn(Optional.of(droneUnit(1L, 42L, DroneStatus.RETURNING, 80)));
+
+        BusinessException ex = assertThrows(BusinessException.class,
+                () -> service.updateDroneStatusAsAdmin(1L, DroneStatus.IDLE, null, 7L));
+        BusinessException manual = assertThrows(BusinessException.class,
+                () -> service.updateDroneStatus(1L, DroneStatus.RETURNING, null, 42L));
+
+        assertEquals("DRONE_RETURNING", ex.getCode());
+        assertEquals(org.springframework.http.HttpStatus.CONFLICT, ex.getStatus());
+        assertEquals("DRONE_STATUS_WORKFLOW_MANAGED", manual.getCode());
+        verify(droneUnitRepository, never()).save(any());
+    }
+
     // ─── Quy tắc đổi trạng thái tay ───
 
     @Test
