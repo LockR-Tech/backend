@@ -232,7 +232,7 @@ Tài sản chỉ được khôi phục khi không còn phiếu mở nào khác g
 ## Cảnh báo cửa mở và tình trạng phần cứng ô đọc ở đâu?
 
 - Tab **Sự cố** có mục cảnh báo cửa mở: ô có cửa **đang mở** mà không có đồ trên mọi tủ, và cả ô đang có đồ mà cửa mở quá thời gian cho phép (dòng "Cửa MỞ quá lâu · mở từ …"), kèm nút chỉ đường.
-- Cửa ô mở liên tục quá mốc **"Báo cửa ô quên đóng sau"** (quản trị viên chỉnh ở Cấu hình nghiệp vụ, mặc định 2 phút) thì KTV phụ trách tủ nhận thông báo **"Cửa ô chưa đóng"** — tủ chưa có người phụ trách thì mọi KTV tủ nhận; mỗi lần mở cửa chỉ báo một lần. Ô trống đang mở cửa không được giao cho khách mới tới khi cửa đóng. Ô drone không thuộc cảnh báo này (nắp do lệnh tự đóng mở).
+- Cửa ô mở liên tục quá mốc **"Báo cửa ô quên đóng sau"** (quản trị viên chỉnh ở Cấu hình nghiệp vụ, mặc định 2 phút) thì hệ thống tự tạo phiếu sự cố **"Cửa ô #… quên đóng"** — xem mục "Phiếu Cửa ô quên đóng xử lý thế nào?". Mỗi lần mở cửa chỉ báo một lần. Ô trống đang mở cửa không được giao cho khách mới. Ô drone không thuộc cảnh báo này (nắp do lệnh tự đóng mở).
 - Tab **Kiểm tra tủ** đặt trạng thái cửa từ cảm biến (đóng, đang mở, chưa có tín hiệu) cạnh trạng thái theo đơn; cửa mở mà ô không có đồ, hoặc ô có đồ mà cửa mở quá thời gian cho phép, được báo "cần chú ý".
 - Cảnh báo dựa trên lần báo gần nhất của tủ. Tủ đang mất kết nối thì số liệu là cũ.
 
@@ -281,6 +281,15 @@ Báo lỗi hoặc chọn Không áp dụng phải ghi lý do. Xoá hết ảnh c
 - Nút gửi ghi số mục còn thiếu; phần **Còn thiếu để gửi duyệt** liệt kê cụ thể.
 - Các bước tự động chỉ đạt khi tủ thật sự báo về: bộ điều khiển online, cài sơ đồ ô xong, cấu hình phần cứng đã được tủ nhận, mọi ô mở thử thành công, nắp mở rồi đóng thành công.
 - App báo chưa đọc được dữ liệu tủ: các bước tự động đang hiện kết quả cũ, kéo xuống để thử lại; khi đó chưa gửi duyệt được.
+
+## Phiếu "Cửa ô quên đóng" xử lý thế nào?
+
+- Hệ thống tự tạo phiếu **"Cửa ô #… quên đóng"** khi cửa ô mở liên tục quá mốc **"Báo cửa ô quên đóng sau"** (mặc định 2 phút). Người báo là hệ thống.
+- Tủ có KTV phụ trách: phiếu giao thẳng cho người đó (nằm ở **Việc của tôi**), thông báo **"Cửa ô chưa đóng"** kèm mã phiếu. Tủ chưa có người phụ trách: phiếu chờ mọi KTV tủ nhận ở tab **Sự cố**. Quản trị viên cũng nhận thông báo và theo dõi tiến độ phiếu như mọi phiếu sự cố khác.
+- Ô trống chuyển sang **chờ kiểm tra**, không giao cho khách mới. Ô đang có đồ thì khách vẫn lấy đồ bình thường; khách lấy xong ô cũng chuyển sang chờ kiểm tra.
+- Cách xử lý: tới tủ, đóng khít cửa, kiểm tra ô rồi mở phiếu và bấm **"Xác nhận & Hoàn tất sửa chữa"**. Ảnh nghiệm thu **không bắt buộc** với loại phiếu này. Hoàn tất xong ô hoạt động lại bình thường.
+- Cảm biến còn báo cửa mở thì không hoàn tất được. Cửa đã đóng mà cảm biến vẫn báo mở là cảm biến hỏng: bấm **Báo hỏng ô** để xử lý theo quy trình sửa chữa.
+- Ô đã có phiếu đang mở mà cửa lại mở quá lâu thì hệ thống không tạo phiếu thứ hai, chỉ ghi thêm một dòng nhật ký vào phiếu đó và nhắc người đang giữ phiếu.
 
 ## Phiếu "Mang đồ quá hạn về kho" là gì?
 

@@ -144,7 +144,7 @@ Chưa gia hạn trực tiếp trên kiosk được. Nút **Gia hạn thuê** ở
 
 ## Lấy hoặc bỏ đồ xong mà quên đóng cửa ô thì sao?
 
-Sau khi mở ô, nếu cảm biến báo cửa ô vẫn mở thì màn kết quả của kiosk dừng đếm ngược, hiện **"Vui lòng đóng cửa ô #…"** và kêu bíp cho tới khi cửa đóng; đóng xong kiosk báo "Đã đóng cửa ô" rồi tự về màn hình chờ sau vài giây. Cửa mở quá thời gian quản trị viên đặt (mặc định **2 phút**) thì hệ thống gửi thông báo **"Cửa ô chưa đóng"** cho kỹ thuật viên phụ trách tủ tới kiểm tra; nếu ô đang có đơn (đang thuê hoặc đang giữ hàng) thì người có đơn cũng nhận thông báo để quay lại đóng cửa. Ô trống mà cửa còn mở thì không được giao cho khách mới tới khi cửa đóng.
+Sau khi mở ô, nếu cảm biến báo cửa ô vẫn mở thì màn kết quả của kiosk dừng đếm ngược, hiện **"Vui lòng đóng cửa ô #…"** và kêu bíp cho tới khi cửa đóng; đóng xong kiosk báo "Đã đóng cửa ô" rồi tự về màn hình chờ sau vài giây. Cửa mở quá thời gian quản trị viên đặt (mặc định **2 phút**) thì hệ thống tự tạo phiếu sự cố **"Cửa ô #… quên đóng"** giao cho kỹ thuật viên phụ trách tủ và báo quản trị viên; nếu ô đang có đơn (đang thuê hoặc đang giữ hàng) thì người có đơn cũng nhận thông báo **"Cửa ô chưa đóng"** để quay lại đóng cửa. Ô trống mà cửa còn mở thì không được giao cho khách mới; khi đã có phiếu, ô chuyển sang **chờ kiểm tra** và chỉ hoạt động lại sau khi kỹ thuật viên tới đóng cửa, kiểm tra và hoàn tất phiếu. Ô đang có đồ thì khách vẫn lấy đồ bình thường; lấy xong ô cũng chờ kỹ thuật viên hoàn tất phiếu.
 
 ## Kiosk có tự đăng xuất không?
 

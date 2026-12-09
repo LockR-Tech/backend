@@ -155,6 +155,8 @@ public class LockerService {
     public static final String TICKET_TYPE_LOCKER_MAINTENANCE = "LOCKER_MAINTENANCE";
     /// Phiếu "mang đồ quá hạn về kho": order-service giao khi đơn quá hạn lấy hàng quá lâu.
     public static final String TICKET_TYPE_STORAGE_RETRIEVAL = "STORAGE_RETRIEVAL";
+    /// F3-G27 — phiếu "Cửa ô quên đóng": hệ thống tự mở khi cửa ô mở quá mốc "Báo cửa ô quên đóng sau".
+    public static final String TICKET_TYPE_DOOR_LEFT_OPEN = "DOOR_LEFT_OPEN";
 
     @Transactional
     public LockerResponse createLocker(LockerRequest request) {
@@ -699,8 +701,11 @@ public class LockerService {
         List<LockerBox> expired = boxRepository.findByStatusAndReservedUntilBeforeAndCellTypeNot(
                 "RESERVED", LocalDateTime.now(), CellType.DRONE);
         for (LockerBox box : expired) {
-            box.setStatus("AVAILABLE");
             box.setReservedUntil(null);
+            if (holdForOpenDoorTicket(box)) {
+                continue;
+            }
+            box.setStatus("AVAILABLE");
             LockerBox saved = boxRepository.save(box);
             syncBoxStateQuietly(saved, "AVAILABLE");
             log.warn("Released box {} stuck RESERVED past TTL (backstop sweep)", box.getId());
@@ -739,11 +744,40 @@ public class LockerService {
             }
             return toSummary(box);
         }
-        box.setStatus("AVAILABLE");
         box.setReservedUntil(null);
+        if (holdForOpenDoorTicket(box)) {
+            return toSummary(box);
+        }
+        box.setStatus("AVAILABLE");
         LockerBox saved = boxRepository.save(box);
         syncBoxStateQuietly(saved, "AVAILABLE");
         return toSummary(saved);
+    }
+
+    /// F3-G27: đơn trả ô (khách lấy hết đồ, huỷ giữ chỗ) trong khi ô còn phiếu "Cửa ô quên đóng" mở ⇒ ô chờ KTV
+    /// kiểm tra (PENDING_CHECK) thay vì về AVAILABLE; KTV hoàn tất phiếu thì ô hoạt động lại. Trả true nếu đã giữ.
+    private boolean holdForOpenDoorTicket(LockerBox box) {
+        LockerReport open = reportRepository
+                .findFirstByBoxIdAndStatusInOrderByCreatedAtDesc(box.getId(), OPEN_REPORT_STATUSES)
+                .filter(LockerService::isDoorLeftOpenTicket)
+                .orElse(null);
+        if (open == null) {
+            return false;
+        }
+        holdBoxForDoorTicket(box, open);
+        return true;
+    }
+
+    private void holdBoxForDoorTicket(LockerBox box, LockerReport ticket) {
+        box.setStatus(PENDING_CHECK);
+        box.setPreFaultStatus(null);
+        box.setFaultReason("Cửa ô quên đóng — chờ KTV kiểm tra (RPT-" + ticket.getId() + ")");
+        boxRepository.save(box);
+        announceBoxHold(box, box.getFaultReason());
+    }
+
+    static boolean isDoorLeftOpenTicket(LockerReport report) {
+        return report != null && TICKET_TYPE_DOOR_LEFT_OPEN.equalsIgnoreCase(report.getTicketType());
     }
 
     @Transactional
@@ -918,7 +952,8 @@ public class LockerService {
         int synced = 0;
         Set<Long> seen = new HashSet<>();
         for (LockerReport report : reportRepository.findByStatusInOrderByCreatedAtDesc(OPEN_REPORT_STATUSES)) {
-            if (report.getBoxId() == null) {
+            // Phiếu "Cửa ô quên đóng" (F3-G27) không chặn khách lấy đồ, không dừng phí của đơn trong ô.
+            if (report.getBoxId() == null || isDoorLeftOpenTicket(report)) {
                 continue;
             }
             // Ô đã được KTV sửa tại chỗ / tự gỡ giữ ô (phiếu còn mở chờ nghiệm thu) thì đơn đã lấy đồ được.
@@ -2459,8 +2494,14 @@ public class LockerService {
                         HttpStatus.FORBIDDEN);
             }
         }
+        boolean doorTicket = isDoorLeftOpenTicket(report);
+        if (doorTicket && !admin) {
+            assertDoorClosedForTicket(report);
+        }
         attachResolutionEvidence(report, userId, admin, request);
-        if (rules.requireResolutionPhoto() && !admin && !attachmentService.hasStage(report.getId(), AttachmentStage.RESOLUTION)) {
+        // F3-G27: phiếu "Cửa ô quên đóng" chỉ cần KTV đóng cửa và kiểm tra ô — ảnh nghiệm thu không bắt buộc.
+        if (rules.requireResolutionPhoto() && !admin && !doorTicket
+                && !attachmentService.hasStage(report.getId(), AttachmentStage.RESOLUTION)) {
             throw new BusinessException(
                     "RESOLUTION_PHOTO_REQUIRED", "Cần ít nhất một ảnh nghiệm thu trước khi hoàn tất phiếu");
         }
@@ -2509,6 +2550,27 @@ public class LockerService {
                     HttpStatus.CONFLICT);
         }
         closeReport(report, actorUserId, null, admin);
+    }
+
+    /// F3-G27: KTV hoàn tất phiếu "Cửa ô quên đóng" khi cảm biến còn báo cửa mở ⇒ từ chối, tránh bấm hoàn tất từ
+    /// xa mà chưa tới đóng cửa. Ô đã được báo hỏng (FAULT — vd. cảm biến hỏng) hoặc không đọc được cảm biến thì
+    /// cho qua. Admin đóng phiếu từ web không bị chặn.
+    private void assertDoorClosedForTicket(LockerReport report) {
+        if (report.getBoxId() == null) {
+            return;
+        }
+        LockerBox box = boxRepository.findById(report.getBoxId()).orElse(null);
+        if (box == null || "FAULT".equalsIgnoreCase(box.getStatus())) {
+            return;
+        }
+        IotClient.BoxHardwareStatus hw = fetchHardwareStatuses(box.getLockerId()).get(box.getId());
+        if (hw != null && hw.doorOpen()) {
+            throw new BusinessException(
+                    "BOX_DOOR_STILL_OPEN",
+                    "Cửa ô #" + box.getBoxNumber() + " vẫn đang mở theo cảm biến — đóng khít cửa rồi bấm hoàn tất. "
+                            + "Cửa đã đóng mà cảm biến vẫn báo mở thì báo hỏng ô để sửa cảm biến.",
+                    HttpStatus.CONFLICT);
+        }
     }
 
     private void assertNotResolved(LockerReport report) {
@@ -7413,10 +7475,18 @@ public class LockerService {
         return ids;
     }
 
-    /// F3-G26: iot-service báo cửa ô mở quá thời gian cho phép ⇒ báo KTV phụ trách tủ (tủ chưa có người phụ
-    /// trách thì mọi KTV tủ) và người có đơn đang giữ ô (ô RESERVED/OCCUPIED). Ô drone bỏ qua: nắp ô drone do
-    /// luồng giao drone tự đóng mở, lỗi nắp đã có phiếu riêng. Trả số người được báo.
-    @Transactional(readOnly = true)
+    /// F3-G26 / F3-G27: iot-service báo cửa ô mở quá mốc "Báo cửa ô quên đóng sau" (mỗi lần mở cửa một lần).
+    ///
+    /// - Ô chưa có phiếu mở ⇒ tự mở phiếu "Cửa ô quên đóng" (`DOOR_LEFT_OPEN`, người báo = hệ thống), giao thẳng KTV
+    ///   phụ trách tủ (tủ chưa có người phụ trách ⇒ phiếu chờ mọi KTV tủ nhận); báo KTV và mọi admin. Ô trống chuyển
+    ///   sang chờ KTV kiểm tra (PENDING_CHECK) nên không giao cho khách mới; ô đang giữ đồ / giữ chỗ không đổi trạng
+    ///   thái (khách vẫn lấy đồ được), đơn trả ô thì ô mới bị giữ (`holdForOpenDoorTicket`). KTV hoàn tất phiếu
+    ///   (ảnh không bắt buộc) ⇒ ô hoạt động lại.
+    /// - Ô đã có phiếu mở ⇒ ghi thêm một dòng nhật ký vào phiếu đó và nhắc người đang giữ phiếu, không mở phiếu thứ hai.
+    /// - Người có đơn đang giữ ô (RESERVED/OCCUPIED) vẫn được nhắc quay lại đóng cửa như F3-G26.
+    ///
+    /// Ô drone bỏ qua: nắp ô drone do luồng giao drone tự đóng mở, lỗi nắp đã có phiếu riêng.
+    @Transactional
     public Map<String, Object> notifyDoorLeftOpen(Long boxId, Long openSeconds) {
         LockerBox box = boxRepository.findById(boxId).orElse(null);
         if (box == null) {
@@ -7428,39 +7498,126 @@ public class LockerService {
         LockerUnit locker = lockerRepository.findById(box.getLockerId()).orElse(null);
         String lockerName = locker == null ? "#" + box.getLockerId() : locker.getName();
         long minutes = Math.max(1, (openSeconds == null ? 0 : openSeconds) / 60);
-        boolean held = "OCCUPIED".equalsIgnoreCase(box.getStatus()) || "RESERVED".equalsIgnoreCase(box.getStatus());
+        boolean occupied = "OCCUPIED".equalsIgnoreCase(box.getStatus());
+        boolean held = occupied || "RESERVED".equalsIgnoreCase(box.getStatus());
         String title = "Cửa ô chưa đóng";
-
-        List<Long> technicians = locker != null && locker.getAssignedTechnicianId() != null
-                ? List.of(locker.getAssignedTechnicianId())
-                : lockerTechnicianIds();
-        String staffMessage = "Cửa ô #" + box.getBoxNumber() + " tại tủ " + lockerName + " đã mở hơn " + minutes
-                + " phút" + ("OCCUPIED".equalsIgnoreCase(box.getStatus()) ? " (ô đang có đồ của khách)" : "")
-                + ". Vui lòng tới kiểm tra và đóng cửa.";
+        ActiveBoxOrderDto order = held ? activeOrderOfLeftOpenBox(box.getId()) : null;
         Set<Long> notified = new java.util.LinkedHashSet<>();
-        for (Long technicianId : technicians) {
-            if (technicianId != null && notified.add(technicianId)) {
-                publishStaffNotification(DomainEventNames.LOCKER_DOOR_LEFT_OPEN, technicianId, box.getLockerId(),
-                        "LOCKER", title, staffMessage);
+        Long reportId;
+
+        Optional<LockerReport> open =
+                reportRepository.findFirstByBoxIdAndStatusInOrderByCreatedAtDesc(box.getId(), OPEN_REPORT_STATUSES);
+        if (open.isPresent()) {
+            LockerReport existing = open.get();
+            reportId = existing.getId();
+            // iot-service gọi lại (lỗi mạng sau khi phiếu đã tạo) ⇒ không ghi / báo trùng.
+            if (isDoorLeftOpenTicket(existing) && existing.getCreatedAt() != null
+                    && existing.getCreatedAt().isAfter(LocalDateTime.now().minusMinutes(1))) {
+                return Map.of("notified", 0, "reportId", reportId, "skipped", "DUPLICATE");
+            }
+            RepairLog entry = new RepairLog();
+            entry.setReportId(existing.getId());
+            entry.setNote("[CỬA QUÊN ĐÓNG] Cửa ô #" + box.getBoxNumber() + " mở hơn " + minutes + " phút chưa đóng.");
+            repairLogRepository.save(entry);
+            List<Long> holders = existing.getAssignedToUserId() != null
+                    ? List.of(existing.getAssignedToUserId())
+                    : existing.getRoutedToUserId() != null ? List.of(existing.getRoutedToUserId()) : lockerTechnicianIds();
+            String message = "Cửa ô #" + box.getBoxNumber() + " tại tủ " + lockerName + " đã mở hơn " + minutes
+                    + " phút chưa đóng (phiếu RPT-" + existing.getId() + "). Vui lòng tới kiểm tra và đóng cửa.";
+            for (Long technicianId : holders) {
+                if (technicianId != null && notified.add(technicianId)) {
+                    publishStaffNotification(DomainEventNames.LOCKER_DOOR_LEFT_OPEN, technicianId, existing.getId(),
+                            "LOCKER_REPORT", title, message);
+                }
+            }
+        } else {
+            LockerReport ticket = createDoorLeftOpenTicket(box, locker, lockerName, minutes, occupied, order);
+            reportId = ticket.getId();
+            boolean assigned = ticket.getAssignedToUserId() != null;
+            List<Long> technicians = assigned ? List.of(ticket.getAssignedToUserId()) : lockerTechnicianIds();
+            String where = "Cửa ô #" + box.getBoxNumber() + " tại tủ " + lockerName + " đã mở hơn " + minutes
+                    + " phút chưa đóng." + (occupied ? " Ô đang có đồ của khách." : "");
+            String staffMessage = assigned
+                    ? "Phiếu RPT-" + ticket.getId() + " đã giao cho bạn. " + where
+                            + " Tới đóng cửa, kiểm tra ô rồi bấm hoàn tất phiếu (ảnh không bắt buộc)."
+                    : "Phiếu RPT-" + ticket.getId() + " đang chờ KTV nhận. " + where
+                            + " Nhận phiếu, tới đóng cửa, kiểm tra ô rồi bấm hoàn tất phiếu.";
+            for (Long technicianId : technicians) {
+                if (technicianId != null && notified.add(technicianId)) {
+                    publishStaffNotification(DomainEventNames.LOCKER_DOOR_LEFT_OPEN, technicianId, ticket.getId(),
+                            "LOCKER_REPORT", title, staffMessage);
+                }
+            }
+            String adminMessage = where + " Đã tạo phiếu RPT-" + ticket.getId()
+                    + (assigned ? ", giao KTV phụ trách tủ." : ", chờ KTV tủ nhận vì tủ chưa có KTV phụ trách.");
+            for (Long adminId : technicianIds("ADMIN")) {
+                if (adminId != null && notified.add(adminId)) {
+                    publishStaffNotification(DomainEventNames.LOCKER_DOOR_LEFT_OPEN, adminId, ticket.getId(),
+                            "LOCKER_REPORT", title, adminMessage);
+                }
             }
         }
 
-        if (held) {
-            ActiveBoxOrderDto order = null;
-            try {
-                var res = orderClient.getActiveOrderByBox(box.getId());
-                order = res == null ? null : res.data();
-            } catch (Exception ex) {
-                log.warn("Could not look up the order holding box {} left open: {}", box.getId(), ex.getMessage());
-            }
-            if (order != null && order.userId() != null && notified.add(order.userId())) {
-                String orderRef = StringUtils.hasText(order.orderCode()) ? " (đơn " + order.orderCode() + ")" : "";
-                publishStaffNotification(DomainEventNames.LOCKER_DOOR_LEFT_OPEN, order.userId(), order.orderId(),
-                        "ORDER", title, "Cửa ô #" + box.getBoxNumber() + " tại tủ " + lockerName + orderRef
-                                + " vẫn đang mở. Nếu bạn vừa lấy hoặc gửi đồ, vui lòng quay lại đóng cửa ô.");
-            }
+        if (order != null && order.userId() != null && notified.add(order.userId())) {
+            String orderRef = StringUtils.hasText(order.orderCode()) ? " (đơn " + order.orderCode() + ")" : "";
+            publishStaffNotification(DomainEventNames.LOCKER_DOOR_LEFT_OPEN, order.userId(), order.orderId(),
+                    "ORDER", title, "Cửa ô #" + box.getBoxNumber() + " tại tủ " + lockerName + orderRef
+                            + " vẫn đang mở. Nếu bạn vừa lấy hoặc gửi đồ, vui lòng quay lại đóng cửa ô.");
         }
-        return Map.of("notified", notified.size());
+        Map<String, Object> result = new HashMap<>();
+        result.put("notified", notified.size());
+        result.put("reportId", reportId);
+        return result;
+    }
+
+    private ActiveBoxOrderDto activeOrderOfLeftOpenBox(Long boxId) {
+        try {
+            var res = orderClient.getActiveOrderByBox(boxId);
+            return res == null ? null : res.data();
+        } catch (Exception ex) {
+            log.warn("Could not look up the order holding box {} left open: {}", boxId, ex.getMessage());
+            return null;
+        }
+    }
+
+    /// Phiếu "Cửa ô quên đóng" do hệ thống mở (người báo = 0). Không gắn `orderId`: phiếu này không mở sự cố trên
+    /// đơn (khách vẫn lấy đồ, phí không dừng) — mã đơn chỉ ghi trong mô tả.
+    private LockerReport createDoorLeftOpenTicket(
+            LockerBox box, LockerUnit locker, String lockerName, long minutes, boolean occupied,
+            ActiveBoxOrderDto order) {
+        boolean available = "AVAILABLE".equalsIgnoreCase(box.getStatus());
+        LockerReport report = new LockerReport();
+        report.setLockerId(box.getLockerId());
+        report.setCategory(ReportCategory.BOX);
+        report.setBoxId(box.getId());
+        report.setTicketType(TICKET_TYPE_DOOR_LEFT_OPEN);
+        report.setUserId(0L);
+        report.setTitle("Cửa ô #" + box.getBoxNumber() + " quên đóng");
+        StringBuilder description = new StringBuilder("Cửa ô #").append(box.getBoxNumber())
+                .append(" tại tủ ").append(lockerName).append(" đã mở hơn ").append(minutes).append(" phút chưa đóng. ");
+        if (occupied) {
+            description.append(order != null && StringUtils.hasText(order.orderCode())
+                    ? "Ô đang có đồ của khách (đơn " + order.orderCode() + "). "
+                    : "Ô đang có đồ của khách. ");
+        }
+        description.append("Tới tủ đóng cửa, kiểm tra ô rồi bấm hoàn tất phiếu, ảnh không bắt buộc. ");
+        description.append(!occupied && !"RESERVED".equalsIgnoreCase(box.getStatus())
+                ? "Ô tạm ngưng giao cho khách tới khi phiếu hoàn tất."
+                : "Khách vẫn lấy đồ ở ô này bình thường. Khách trả ô thì ô tạm ngưng giao cho khách mới tới khi phiếu hoàn tất.");
+        report.setDescription(description.toString());
+        Long technicianId = locker == null ? null : locker.getAssignedTechnicianId();
+        if (technicianId != null) {
+            report.setAssignedToUserId(technicianId);
+            report.setAssignedAt(LocalDateTime.now());
+            report.setStatus("IN_PROGRESS");
+        }
+        report.setRoutedToUserId(technicianId);
+        LockerReport saved = reportRepository.save(report);
+        audit(reportEntry("REPORT_CREATED", saved).change(null, saved.getStatus()).note(saved.getTitle()), null, "SYSTEM");
+        if (available && Boolean.TRUE.equals(box.getActive())) {
+            holdBoxForDoorTicket(box, saved);
+        }
+        return saved;
     }
 
     private Map<Long, IotClient.BoxHardwareStatus> fetchHardwareStatuses(Long lockerId) {
