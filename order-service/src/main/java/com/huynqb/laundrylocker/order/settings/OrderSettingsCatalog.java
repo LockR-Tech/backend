@@ -380,8 +380,12 @@ public class OrderSettingsCatalog implements SettingsCatalog {
                 integer(TELEMETRY_APPROACH_DISTANCE, DRONE_LINK, "Drone đang tiếp cận khi còn cách",
                         "Còn cách tủ nhận dưới mức này thì chuyển chặng sang 'Đang tiếp cận' "
                                 + "(tuyến ngắn thì lấy ⅓ chiều dài tuyến).", 150, 10, 5000, "mét"),
-                integer(TELEMETRY_ARRIVAL_RADIUS, DRONE_LINK, "Drone đã tới tủ nhận trong bán kính",
-                        "Drone đã đáp và cách tủ nhận không quá mức này thì coi là đã tới.", 30, 2, 500, "mét"),
+                // F1-G24 — 0,3–3 m (trước 2–500 m, mặc định 30 m: quá rộng để coi là đã đáp đúng tủ).
+                decimal(TELEMETRY_ARRIVAL_RADIUS, DRONE_LINK, "Drone đáp đúng tủ trong bán kính",
+                        "Drone báo đã đáp (theo GPS) và cách tủ không quá mức này thì: ở tủ nhận ⇒ chuyển chặng "
+                                + "'Đã tới tủ nhận'; ở trạm về ⇒ tự xác nhận drone đã về (KTV vẫn bấm tay được). "
+                                + "GPS thường lệch 2–3 m: đặt nhỏ hơn thì thường phải xác nhận tay.",
+                        "3", "0.3", "3", "mét"),
 
                 // === MÔ PHỎNG & THỬ NGHIỆM DRONE (DEMO) ===
                 bool(DRONE_DEMO_INDOOR_ARUCO_ENABLED, DRONE_DEMO, "Bật mô phỏng giao hàng bằng nhận diện ArUco trong phòng",

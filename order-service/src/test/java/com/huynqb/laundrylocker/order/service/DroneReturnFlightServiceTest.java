@@ -512,6 +512,33 @@ class DroneReturnFlightServiceTest {
         assertEquals(55, mission.getReturnBatteryPercent());
     }
 
+    /// F1-G24 — bán kính mặc định 3 m: đáp cách trạm ~5 m thì không tự xác nhận, KTV bấm tay.
+    @Test
+    void telemetryLandingFiveMetresAwayIsNotConfirmedByDefault() {
+        returning(LocalDateTime.now());
+        when(missionRepository.findFirstByDroneCodeAndReturnStatusInOrderByIdDesc(eq("DRN-01"), any()))
+                .thenReturn(Optional.of(mission));
+
+        service.onTelemetry("DRN-01", frame(10.84115, 106.8098, 55));
+
+        assertEquals("RETURNING", mission.getReturnStatus());
+    }
+
+    /// F1-G24 — admin đặt 0,3 m: đáp lệch ~2,5 m không tự xác nhận nữa.
+    @Test
+    void adminCanTightenStationRadiusToThirtyCentimetres() {
+        service = service(Map.of("app.drone.telemetry.arrival-radius-m", "0.3"));
+        returning(LocalDateTime.now());
+        when(missionRepository.findFirstByDroneCodeAndReturnStatusInOrderByIdDesc(eq("DRN-01"), any()))
+                .thenReturn(Optional.of(mission));
+
+        service.onTelemetry("DRN-01", frame(10.84112, 106.80981, 55));
+        assertEquals("RETURNING", mission.getReturnStatus());
+
+        service.onTelemetry("DRN-01", frame(10.8411, 106.8098, 55));
+        assertEquals("RETURNED", mission.getReturnStatus());
+    }
+
     @Test
     void telemetryLandingFarFromStationIsIgnored() {
         returning(LocalDateTime.now());
