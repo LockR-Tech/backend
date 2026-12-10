@@ -16,7 +16,7 @@ Giá và thời hạn theo mức đang áp dụng, xem tài liệu "Bảng giá 
 
 ## Cần ứng dụng hay dùng tại tủ cũng được?
 
-Dùng được cả hai. Tại kiosk: nhận hàng bằng mã, thuê ô, mở lại/kết thúc thuê, báo sự cố. Cần ứng dụng: gửi hàng cho người khác, giao drone, gia hạn, trả phí quá giờ, theo dõi đơn, chia sẻ mã, hoàn tiền, điểm thưởng, hỏi trợ lý. Ứng dụng chạy trên điện thoại; bản web cũng dùng được nhưng không mở ô bằng Bluetooth.
+Dùng được cả hai. Tại kiosk: nhận hàng bằng mã, thuê ô, gửi hàng cho người khác, mở lại/kết thúc thuê, báo sự cố. Cần ứng dụng: giao drone, gia hạn, trả phí quá giờ, theo dõi đơn, chia sẻ mã, hoàn tiền, điểm thưởng, hỏi trợ lý. Ứng dụng chạy trên điện thoại; bản web cũng dùng được nhưng không mở ô bằng Bluetooth.
 
 ## Tìm tủ hoặc điểm gửi gần tôi thế nào?
 

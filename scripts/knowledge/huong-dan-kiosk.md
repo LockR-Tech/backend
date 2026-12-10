@@ -1,13 +1,13 @@
 # Hướng dẫn dùng màn hình kiosk tại tủ
 
-Kiosk là màn hình cảm ứng gắn trên tủ Lock.R. Tại kiosk bạn mở được ô bằng mã, thuê ô cất đồ và báo sự cố mà không cần điện thoại hay ứng dụng.
+Kiosk là màn hình cảm ứng gắn trên tủ Lock.R. Tại kiosk bạn mở được ô bằng mã, thuê ô cất đồ, gửi hàng cho người khác và báo sự cố mà không cần điện thoại hay ứng dụng.
 
 ## Màn hình kiosk làm được những gì?
 
 Ở màn hình chờ có ba việc:
 
 - **Mở Tủ / Nhận Đồ**: nhập mã PIN hoặc mã QR để lấy hàng, bỏ hàng (đơn gửi đã tạo trên ứng dụng) hoặc mở lại ô đang thuê. Không cần đăng nhập.
-- **Gửi Đồ / Thuê Tủ**: thuê một ô trống để cất đồ ngay tại tủ. Cần đăng nhập bằng mã OTP.
+- **Gửi Đồ / Thuê Tủ**: thuê một ô trống để cất đồ, hoặc gửi hàng cho người khác, ngay tại tủ. Cần đăng nhập bằng mã OTP.
 - **Báo sự cố**: báo ô hoặc cả tủ bị lỗi. Cần đăng nhập để kỹ thuật viên liên hệ lại.
 
 Màn hình cũng hiện tên, địa chỉ tủ, số ô **Trống** và nút **VI** / **EN** để đổi ngôn ngữ.
@@ -18,13 +18,30 @@ Màn hình cũng hiện tên, địa chỉ tủ, số ô **Trống** và nút **
 
 - Nhận hàng bằng mã lấy hàng (từ email hoặc người gửi nhắn).
 - Thuê ô cất đồ: đăng nhập bằng mã OTP qua số điện thoại hoặc email, chưa có tài khoản thì được tạo nhanh, thanh toán chuyển khoản VietQR.
+- Gửi hàng cho người khác: cũng đăng nhập như thuê ô, nhập số điện thoại và email người nhận, trả tiền rồi bỏ hàng vào ô.
 - Mở lại ô đang thuê, kết thúc thuê, báo sự cố.
 
-Những việc cần ứng dụng: **gửi hàng cho người khác**, giao bằng drone, **gia hạn thuê**, trả phí quá giờ, theo dõi đơn, yêu cầu hoàn tiền. Đăng nhập ứng dụng bằng đúng số điện thoại hoặc email đã dùng ở kiosk để thấy đơn.
+Những việc cần ứng dụng: giao bằng drone, **gia hạn thuê**, trả phí quá giờ, theo dõi đơn, yêu cầu hoàn tiền. Đăng nhập ứng dụng bằng đúng số điện thoại hoặc email đã dùng ở kiosk để thấy đơn.
 
 ## Gửi hàng cho người khác ngay tại kiosk được không?
 
-Chưa được. Mục **Gửi Đồ / Thuê Tủ** trên kiosk dùng để **thuê ô cất đồ** của chính bạn. Muốn gửi hàng cho người khác, hãy tạo đơn **Gửi hàng** trên ứng dụng Lock.R (nhập thông tin người nhận và thanh toán), sau đó tới tủ, chạm **Mở Tủ / Nhận Đồ**, nhập mã gửi hàng để mở ô, đặt hàng, đóng cửa và bấm **Đã bỏ hàng xong**.
+Được. Tạo đơn gửi ngay tại tủ, không cần ứng dụng:
+
+1. Chạm **Gửi Đồ / Thuê Tủ** và đăng nhập bằng mã OTP (số điện thoại hoặc email).
+2. Trên sơ đồ tủ, chạm một ô **Trống** loại **ô tiêu chuẩn** rồi bấm **Tiếp tục đặt tủ**. Gửi hàng chỉ dùng ô tiêu chuẩn; chọn ô lớn (XL) thì không tạo được đơn gửi.
+3. Ở đầu màn thông tin đơn, chọn **Gửi hàng cho người khác** (mặc định là **Thuê ô cất đồ**).
+4. Nhập **Số điện thoại người nhận** (10 số, bắt đầu bằng 0) và **Email người nhận** — cả hai bắt buộc; **Tên người nhận** tuỳ chọn. Người nhận chưa có tài khoản Lock.R vẫn nhận được mã qua email.
+5. Chọn **Thời gian giữ hàng**: phí gửi đã gồm một số giờ giữ hàng tính từ lúc bỏ hàng, mốc dài hơn tính thêm như thuê ô tiêu chuẩn; giá hiện trên từng mốc. Nhập **Mã giảm giá** nếu có rồi bấm **Tạo đơn gửi hàng**.
+6. Quét mã VietQR, giữ nguyên số tiền và nội dung. Tiền về, kiosk tự mở ô.
+7. Đặt hàng vào ô, đóng cửa rồi bấm **Đã bỏ hàng xong**. Lock.R gửi mã lấy hàng cho người nhận qua email ngay lúc này.
+
+Kiosk chỉ hiện **Mã bỏ hàng (dùng một lần)** để mở lại ô nếu bạn chưa kịp bỏ hàng; xác nhận xong mã này hết hiệu lực. Người gửi **không xem được mã lấy hàng** — màn hoàn tất chỉ hiện mã đơn và email người nhận (che một phần). Bấm **Để sau** thì xác nhận bỏ hàng sau trên ứng dụng; người nhận chỉ nhận mã khi bạn đã xác nhận.
+
+Vẫn có thể tạo đơn **Gửi hàng** trên ứng dụng Lock.R rồi tới tủ, chạm **Mở Tủ / Nhận Đồ**, nhập mã bỏ hàng để mở ô, đặt hàng, đóng cửa và bấm **Đã bỏ hàng xong**.
+
+## Gửi hàng cho chính mình tại kiosk được không?
+
+Không. Số điện thoại hoặc email người nhận trùng tài khoản đang đăng nhập thì kiosk báo "là tài khoản của chính bạn" và khoá nút **Tạo đơn gửi hàng**; máy chủ cũng kiểm lại theo tài khoản (ví dụ đăng nhập bằng số điện thoại nhưng gõ email của mình). Muốn cất đồ rồi tự lấy, bấm **Chuyển sang Thuê ô**: mã mở ô dùng nhiều lần trong suốt thời gian thuê.
 
 ## Đăng nhập trên kiosk bằng số điện thoại thế nào?
 

@@ -66,7 +66,7 @@ Lưu ý khi gia hạn:
 
 ## Gửi hàng cho chính mình được không?
 
-- Không. Gửi hàng là gửi cho người khác: email hoặc số điện thoại người nhận là tài khoản của chính bạn thì ứng dụng báo lỗi khi tạo đơn.
+- Không. Gửi hàng là gửi cho người khác: email hoặc số điện thoại người nhận là tài khoản của chính bạn thì ứng dụng hoặc kiosk báo lỗi khi tạo đơn.
 - Đổi email người nhận sang email tài khoản của bạn cũng bị từ chối.
 - Muốn cất đồ rồi tự lấy, hãy dùng **Thuê ô**: mã mở ô dùng nhiều lần trong suốt thời gian thuê.
 
