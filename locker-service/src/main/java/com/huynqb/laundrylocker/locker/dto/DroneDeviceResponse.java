@@ -24,7 +24,15 @@ public record DroneDeviceResponse(
         LocalDateTime lastSeenAt,
         Boolean online,
         LocalDateTime createdAt,
-        LocalDateTime updatedAt) {
+        LocalDateTime updatedAt,
+        /// F1-G25 — vị trí cuối cùng drone tự báo (giữ cả khi Pi mất kết nối, xem positionUpdatedAt), không lưu độ cao.
+        Double lastLatitude,
+        Double lastLongitude,
+        LocalDateTime positionUpdatedAt,
+        /// Tốc độ mặt đất (m/s) lúc báo gần nhất; null khi mất kết nối autopilot.
+        BigDecimal groundSpeedMs,
+        /// AUTOPILOT | VOLTAGE_ESTIMATE | null.
+        String batteryPercentSource) {
 
     /// Cửa sổ phát hiện trực tuyến cho máy tính nhúng drone (companion computer heartbeat):
     /// Pi gửi telemetry mỗi 1-3s; đặt 60s để không chập chờn khi broker MQTT rớt keepalive ngắn

@@ -697,6 +697,51 @@ class LockerServiceDroneFleetTest {
         assertEquals("DRONE_LOG_NOTE_REQUIRED", ex.getCode());
     }
 
+    /// F1-G25 — drone đứng yên vẫn báo vị trí, tốc độ, nguồn % pin; mất GPS thì giữ vị trí cũ, mất autopilot thì xoá tốc độ.
+    @Test
+    void telemetryKeepsLastKnownPositionSpeedAndBatterySource() {
+        DroneUnit unit = droneUnit(1L, 42L, DroneStatus.IDLE, 80);
+        DroneDevice device = new DroneDevice();
+        device.setId(100L);
+        device.setMacAddress("B8:27:EB:12:34:56");
+        device.setDroneId(1L);
+        device.setLastSeenAt(LocalDateTime.now());
+        when(droneUnitRepository.findByCodeAndActiveTrue("DRONE-01")).thenReturn(Optional.of(unit));
+        when(droneUnitRepository.save(any(DroneUnit.class))).thenAnswer(i -> i.getArgument(0));
+        when(droneDeviceRepository.findByDroneId(1L)).thenReturn(Optional.of(device));
+        when(droneDeviceRepository.save(any(DroneDevice.class))).thenAnswer(i -> i.getArgument(0));
+
+        service.recordDroneTelemetry(new com.huynqb.laundrylocker.locker.dto.DroneTelemetryRequest(
+                "DRONE-01", 50, new java.math.BigDecimal("15.36"), null, "B8:27:EB:12:34:56", null, null,
+                "connected", "STABILIZE", false, "ON_GROUND", 3, 12, null, null,
+                10.8412345, 106.8098765, 0.234, "VOLTAGE_ESTIMATE"));
+
+        assertEquals(10.8412345, device.getLastLatitude());
+        assertEquals(106.8098765, device.getLastLongitude());
+        assertNotNull(device.getPositionUpdatedAt());
+        assertEquals(new java.math.BigDecimal("0.23"), device.getGroundSpeedMs());
+        assertEquals("VOLTAGE_ESTIMATE", device.getBatteryPercentSource());
+        assertEquals(50, unit.getBatteryPercent());
+
+        // GPS rớt (không có toạ độ) rồi Pi mất autopilot: vị trí cuối vẫn giữ, tốc độ và nguồn pin bị xoá.
+        service.recordDroneTelemetry(new com.huynqb.laundrylocker.locker.dto.DroneTelemetryRequest(
+                "DRONE-01", null, null, null, "B8:27:EB:12:34:56", null, null,
+                "DISCONNECTED", null, null, null, null, null, null, null,
+                null, null, null, null));
+
+        assertEquals(10.8412345, device.getLastLatitude());
+        assertNull(device.getGroundSpeedMs());
+        assertNull(device.getBatteryPercentSource());
+    }
+
+    @Test
+    void zeroZeroOrOutOfRangeCoordinatesAreNotStored() {
+        assertFalse(LockerService.validCoordinates(0.0, 0.0));
+        assertFalse(LockerService.validCoordinates(91.0, 106.0));
+        assertFalse(LockerService.validCoordinates(10.8, null));
+        assertTrue(LockerService.validCoordinates(10.8, 106.8));
+    }
+
     @Test
     void assignDroneDeviceAppendsOperationLogAndIotLog() {
         DroneDevice device = new DroneDevice();

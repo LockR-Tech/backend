@@ -243,6 +243,42 @@ class DroneTelemetryServiceTest {
         verify(lockerDroneClient, times(1)).reportTelemetry(argThat(r -> DRONE.equals(r.code()) && Integer.valueOf(76).equals(r.batteryPercent())));
     }
 
+    /// F1-G25 — drone đứng yên ở trạm (không có chuyến) vẫn báo vị trí, tốc độ, pin ước tính theo điện áp; không gửi độ cao.
+    @Test
+    void idleDroneReportsPositionSpeedAndEstimatedBattery() {
+        mission.setStatus("READY_TO_LAUNCH");
+        clock += 1_000;
+        DroneTelemetryFrame idle = new DroneTelemetryFrame(
+                1, DRONE, clock, Instant.ofEpochMilli(clock).toString(),
+                new DroneTelemetryFrame.Link("connected", 300L),
+                new DroneTelemetryFrame.Position(SOURCE[0], SOURCE[1], 0.1, 90.0, 100L, false),
+                new DroneTelemetryFrame.Gps(3, 12, 100L, false),
+                new DroneTelemetryFrame.Battery(50, 15.36, 0.4, 100L, false, "VOLTAGE_ESTIMATE"),
+                new DroneTelemetryFrame.Velocity(0.2, 0.0, 100L, false),
+                new DroneTelemetryFrame.Flight("STABILIZE", false, "STANDBY", 300L, false),
+                new DroneTelemetryFrame.Landed("ON_GROUND", 100L, false));
+
+        service.ingest(DRONE, idle);
+
+        verify(lockerDroneClient).reportTelemetry(argThat(r -> DRONE.equals(r.code())
+                && Integer.valueOf(50).equals(r.batteryPercent())
+                && "VOLTAGE_ESTIMATE".equals(r.batteryPercentSource())
+                && Double.valueOf(SOURCE[0]).equals(r.latitude())
+                && Double.valueOf(SOURCE[1]).equals(r.longitude())
+                && Double.valueOf(0.2).equals(r.groundSpeedMs())));
+    }
+
+    @Test
+    void withoutA3dFixThePositionIsNotReported() {
+        mission.setStatus("READY_TO_LAUNCH");
+
+        service.ingest(DRONE, frame("ON_GROUND", SOURCE[0], SOURCE[1], 2, 0.0, 15.0));
+
+        // GPS mới khoá 2D: toạ độ chưa tin được ⇒ không ghi đè vị trí cũ. Pi bản cũ không gửi percentSource ⇒ null.
+        verify(lockerDroneClient).reportTelemetry(argThat(r -> r.latitude() == null && r.longitude() == null
+                && Integer.valueOf(76).equals(r.batteryPercent()) && r.batteryPercentSource() == null));
+    }
+
     @Test
     void publicCameraTunnelUrlIsPreferredWhenSyncingToLockerService() {
         clock += 1_000;
