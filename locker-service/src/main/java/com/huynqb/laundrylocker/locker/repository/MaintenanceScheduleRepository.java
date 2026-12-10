@@ -16,6 +16,9 @@ public interface MaintenanceScheduleRepository extends JpaRepository<Maintenance
     /// Toàn bộ lịch chưa bị xoá mềm (bao gồm cả lịch đã kết thúc tự nhiên).
     List<MaintenanceSchedule> findByDeletedAtIsNullOrderByNextDueAtAsc();
 
+    /// Lịch Admin đã xoá mềm — vẫn hiện ở nhóm "Đã kết thúc" (kèm lý do xoá) và trong lịch sử của KTV phụ trách.
+    List<MaintenanceSchedule> findByDeletedAtIsNotNullOrderByDeletedAtDesc();
+
     List<MaintenanceSchedule> findByPendingReportId(Long pendingReportId);
 
     /// Lịch chưa xoá của một tủ / một drone — đồng bộ KTV phụ trách lịch theo KTV phụ trách thiết bị.

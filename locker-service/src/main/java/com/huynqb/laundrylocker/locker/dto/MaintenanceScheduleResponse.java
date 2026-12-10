@@ -65,7 +65,12 @@ public record MaintenanceScheduleResponse(
         // Khi viewerRole = SUBSTITUTE: lượt giao thay của chính người xem (ACTIVE | COMPLETED) và hạn của kỳ đó
         Long substitutionId,
         String substitutionStatus,
-        LocalDateTime substitutionCycleDueAt) {
+        LocalDateTime substitutionCycleDueAt,
+        // Lịch đã bị Admin xoá (xoá mềm): luôn ở trạng thái ENDED, kèm thời điểm, người xoá và lý do
+        Boolean deleted,
+        LocalDateTime deletedAt,
+        String deletedReason,
+        String deletedByName) {
 
     public MaintenanceScheduleResponse(
             Long id,
@@ -84,7 +89,8 @@ public record MaintenanceScheduleResponse(
                 lastDoneAt, nextDueAt, active, due, null, null, "NORMAL", null, null, null, null, null, null,
                 List.of(), null, null, null, null, null, Boolean.TRUE.equals(active) ? (Boolean.TRUE.equals(due) ? "ONGOING" : "UPCOMING") : "ENDED",
                 false, null, false, null, nextDueAt, false,
-                false, false, 0, null, null, null, null, "ADMIN", null, null, null);
+                false, false, 0, null, null, null, null, "ADMIN", null, null, null,
+                false, null, null, null);
     }
 
     public MaintenanceScheduleResponse(
@@ -112,7 +118,8 @@ public record MaintenanceScheduleResponse(
                 priority, description, checklist, storeId, address, null, null, List.of(), null, null, null, null,
                 null, Boolean.TRUE.equals(active) ? (Boolean.TRUE.equals(due) ? "ONGOING" : "UPCOMING") : "ENDED",
                 false, null, false, null, nextDueAt, false,
-                false, false, 0, null, null, null, null, "ADMIN", null, null, null);
+                false, false, 0, null, null, null, null, "ADMIN", null, null, null,
+                false, null, null, null);
     }
 }
 

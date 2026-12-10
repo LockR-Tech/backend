@@ -1183,7 +1183,7 @@ class LockerServiceInspectionTest {
     }
 
     @Test
-    void adminCanSoftDeleteEndedScheduleAndCannotDeleteTwice() {
+    void endedScheduleCannotBeDeleted() {
         MaintenanceSchedule endedSchedule = new MaintenanceSchedule();
         endedSchedule.setId(602L);
         endedSchedule.setLockerId(LOCKER_ID);
@@ -1197,16 +1197,55 @@ class LockerServiceInspectionTest {
         when(scheduleRepository.findById(602L)).thenReturn(Optional.of(endedSchedule));
         when(inspectionLogRepository.findFirstByScheduleIdOrderByCreatedAtDesc(602L)).thenReturn(Optional.empty());
 
-        // Xoá lịch đã kết thúc thành công
-        assertDoesNotThrow(() -> service.deleteSchedule(602L, 1L, "Dọn dẹp lịch đã kết thúc"));
-        assertNotNull(endedSchedule.getDeletedAt());
-        assertEquals(1L, endedSchedule.getDeletedBy());
-        assertEquals("Dọn dẹp lịch đã kết thúc", endedSchedule.getDeletedReason());
+        assertEquals("SCHEDULE_ENDED_NOT_DELETABLE",
+                assertThrows(BusinessException.class,
+                        () -> service.deleteSchedule(602L, 1L, "Dọn dẹp lịch đã kết thúc")).getCode());
+        assertNull(endedSchedule.getDeletedAt());
+    }
+
+    @Test
+    void deletedScheduleShowsAsEndedWithReasonAndCannotBeDeletedTwice() {
+        MaintenanceSchedule schedule = new MaintenanceSchedule();
+        schedule.setId(603L);
+        schedule.setLockerId(LOCKER_ID);
+        schedule.setAssignedTechnicianId(TECH);
+        schedule.setTitle("Lịch đang chạy");
+        schedule.setIntervalDays(30);
+        schedule.setActive(true);
+        schedule.setStartDate(LocalDateTime.now().minusDays(5));
+        schedule.setNextDueAt(LocalDateTime.now().minusDays(2));
+        schedule.setEndDate(LocalDateTime.now().plusDays(60));
+
+        when(scheduleRepository.findById(603L)).thenReturn(Optional.of(schedule));
+        when(inspectionLogRepository.findFirstByScheduleIdOrderByCreatedAtDesc(603L)).thenReturn(Optional.empty());
+
+        assertDoesNotThrow(() -> service.deleteSchedule(603L, 1L, "Thiết bị ngừng vận hành"));
+        assertNotNull(schedule.getDeletedAt());
+        assertEquals(1L, schedule.getDeletedBy());
+        assertEquals("Thiết bị ngừng vận hành", schedule.getDeletedReason());
+
+        // Lịch đã xoá hiện ở nhóm "Đã kết thúc" kèm lý do, không đến hạn / quá hạn nữa
+        when(scheduleRepository.findByDeletedAtIsNotNullOrderByDeletedAtDesc()).thenReturn(List.of(schedule));
+        var page = service.listSchedulesPaged("LOCKER", "ENDED", null, null, 0, 10);
+        assertEquals(1, page.endedCount());
+        assertEquals(1, page.deletedCount());
+        var dto = page.content().get(0);
+        assertEquals("ENDED", dto.lifecycleStatus());
+        assertTrue(Boolean.TRUE.equals(dto.deleted()));
+        assertEquals("Thiết bị ngừng vận hành", dto.deletedReason());
+        assertFalse(Boolean.TRUE.equals(dto.due()));
+        assertFalse(Boolean.TRUE.equals(dto.overdue()));
+        assertEquals(0, page.dueOrOverdueCount());
+
+        // KTV phụ trách vẫn thấy lịch trong danh sách của mình (nhóm Đã kết thúc)
+        var mine = service.listSchedules(TECH, "LOCKER", "ENDED", null, null);
+        assertEquals(1, mine.size());
+        assertTrue(Boolean.TRUE.equals(mine.get(0).deleted()));
 
         // Xoá lại lần 2 bị chặn
         assertEquals("SCHEDULE_INACTIVE",
                 assertThrows(BusinessException.class,
-                        () -> service.deleteSchedule(602L, 1L, "Xoá lại")).getCode());
+                        () -> service.deleteSchedule(603L, 1L, "Xoá lại")).getCode());
     }
 
     @Test

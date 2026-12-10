@@ -20,5 +20,7 @@ public record PagedMaintenanceSchedulesResponse(
         long technicianTotalCount,
         // Card "Đến hạn hôm nay / Quá hạn" và số lịch quá hạn (được giao KTV thay thế)
         long dueOrOverdueCount,
-        long overdueCount) {
+        long overdueCount,
+        // Trong nhóm "Đã kết thúc": số lịch Admin đã xoá (phần còn lại là lịch hết hạn tự nhiên)
+        long deletedCount) {
 }
