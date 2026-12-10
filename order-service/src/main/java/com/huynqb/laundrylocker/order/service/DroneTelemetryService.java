@@ -301,8 +301,12 @@ public class DroneTelemetryService {
             Integer fixType = frame.gps() != null && frame.gps().fixType() != null ? frame.gps().fixType() : Integer.valueOf(0);
             Integer satellites = frame.gps() != null && frame.gps().satellites() != null ? frame.gps().satellites() : Integer.valueOf(0);
 
+            // F1-G25 — vị trí lúc drone đứng yên cũng được lưu (admin xem drone đang ở đâu); không gửi độ cao.
+            boolean located = frame.hasPosition();
             lockerDroneClient.reportTelemetry(new DroneTelemetryReport(
-                    droneCode, battery, voltage, current, mac, ip, fw, mavlink, mode, armed, landed, fixType, satellites, camStatus, camUrl
+                    droneCode, battery, voltage, current, mac, ip, fw, mavlink, mode, armed, landed, fixType, satellites, camStatus, camUrl,
+                    located ? frame.lat() : null, located ? frame.lng() : null, frame.groundSpeedMs(),
+                    frame.batteryPercentSource()
             ));
         } catch (Exception ex) {
             log.debug("Telemetry of drone {} not synced: {}", droneCode, ex.getMessage());

@@ -2,14 +2,22 @@ package com.huynqb.laundrylocker.order.service;
 
 import com.huynqb.laundrylocker.order.model.DroneMission;
 import com.huynqb.laundrylocker.order.model.LockerOrder;
+import com.huynqb.laundrylocker.order.client.DronePositionClient;
+import com.huynqb.laundrylocker.order.dto.admin.LockerInfo;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 
 import java.time.LocalDateTime;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 /// F1-G21 — vị trí drone trong chặng bay về trạm khi không có số đo thật.
 class DroneReturnPositionTest {
@@ -113,6 +121,34 @@ class DroneReturnPositionTest {
                 DronePositionBroadcaster.returnDurationMs(order("STANDARD"), mission, RECEIVER, STATION, STAGE_DELAY_MS));
     }
 
+    /// F1-G25 — điểm bay DEMO ghi pin lúc cất cánh (trước để "—"), không ghi độ cao / tốc độ: tốc độ giả làm
+    /// bản đồ tính sai giờ đến vì chuyến DEMO nén vào vài nhịp 15 giây.
+    @Test
+    void demoTrackPointCarriesLaunchBatteryButNoSpeed() {
+        AdminReferenceResolver references = mock(AdminReferenceResolver.class);
+        DronePositionClient positionClient = mock(DronePositionClient.class);
+        DroneFlightTrackRecorder recorder = mock(DroneFlightTrackRecorder.class);
+        when(references.lockers(any())).thenReturn(AdminReferenceResolver.Lookup.of(Map.of(
+                1L, new LockerInfo(1L, 1L, "LK-1", "A", "ACTIVE", "addr", STATION[0], STATION[1], true, null, 8, 4),
+                5L, new LockerInfo(5L, 1L, "LK-5", "B", "ACTIVE", "addr", RECEIVER[0], RECEIVER[1], true, null, 8, 4))));
+        LockerOrder order = order("DEMO");
+        order.setSourceLockerId(1L);
+        order.setDestinationLockerId(5L);
+        DroneMission mission = new DroneMission();
+        mission.setId(9L);
+        mission.setDroneCode("DRONE-S550-07");
+        mission.setStatus("EN_ROUTE");
+        mission.setUpdatedAt(NOW);
+        mission.setBatteryPercentAtLaunch(87);
+
+        new DronePositionBroadcaster(references, positionClient, recorder).broadcast(order, mission, NOW, STAGE_DELAY_MS);
+
+        ArgumentCaptor<DroneFlightTrackRecorder.Point> point = ArgumentCaptor.forClass(DroneFlightTrackRecorder.Point.class);
+        verify(recorder).record(point.capture());
+        assertEquals(87, point.getValue().batteryPercent());
+        assertNull(point.getValue().speedMps());
+        assertNull(point.getValue().altitudeM());
+    }
     @Test
     void pendingCheckAcceptsMissionsWithoutReturnLeg() {
         assertTrue(DroneReturnFlightService.isPending("RETURNING"));

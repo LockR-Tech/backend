@@ -6172,7 +6172,21 @@ public class LockerService {
         if (request.currentA() != null) {
             device.setCurrentA(request.currentA());
         }
+        // F1-G25 — nguồn % pin đi cùng con số; vị trí chỉ ghi khi có toạ độ hợp lệ, giữ vị trí cũ khi mất GPS.
+        if (request.batteryPercent() != null) {
+            device.setBatteryPercentSource(request.batteryPercentSource());
+        }
+        if (validCoordinates(request.latitude(), request.longitude())) {
+            device.setLastLatitude(request.latitude());
+            device.setLastLongitude(request.longitude());
+            device.setPositionUpdatedAt(LocalDateTime.now());
+        }
+        if (request.groundSpeedMs() != null && request.groundSpeedMs() >= 0 && request.groundSpeedMs() < 1000) {
+            device.setGroundSpeedMs(BigDecimal.valueOf(request.groundSpeedMs()).setScale(2, java.math.RoundingMode.HALF_UP));
+        }
         if ("DISCONNECTED".equalsIgnoreCase(request.mavlinkStatus()) || "HEARTBEAT_LOST".equalsIgnoreCase(request.mavlinkStatus())) {
+            device.setBatteryPercentSource(null);
+            device.setGroundSpeedMs(null);
             device.setArmed(null);
             device.setFlightMode(null);
             device.setLandedState(null);
@@ -6515,8 +6529,20 @@ public class LockerService {
                 device.getLastSeenAt(),
                 DroneDeviceResponse.isOnline(device.getLastSeenAt()),
                 device.getCreatedAt(),
-                device.getUpdatedAt()
+                device.getUpdatedAt(),
+                device.getLastLatitude(),
+                device.getLastLongitude(),
+                device.getPositionUpdatedAt(),
+                device.getGroundSpeedMs(),
+                device.getBatteryPercentSource()
         );
+    }
+
+    /// Toạ độ drone dùng được: trong phạm vi Trái Đất và không phải (0, 0) — điểm autopilot gửi khi chưa định vị.
+    static boolean validCoordinates(Double lat, Double lng) {
+        return lat != null && lng != null
+                && lat >= -90 && lat <= 90 && lng >= -180 && lng <= 180
+                && !(lat == 0 && lng == 0);
     }
 
     private void requireDroneWithoutActiveMission(DroneUnit unit, String action) {

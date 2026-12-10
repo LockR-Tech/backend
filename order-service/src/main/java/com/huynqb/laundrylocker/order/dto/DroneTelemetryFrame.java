@@ -50,8 +50,13 @@ public record DroneTelemetryFrame(
     public record Gps(Integer fixType, Integer satellites, Long ageMs, Boolean stale) {
     }
 
+    /// `percentSource` (F1-G25): AUTOPILOT = Pixhawk tự báo · VOLTAGE_ESTIMATE = Pi ước tính theo điện áp · null.
     @JsonIgnoreProperties(ignoreUnknown = true)
-    public record Battery(Integer percent, Double voltageV, Double currentA, Long ageMs, Boolean stale) {
+    public record Battery(Integer percent, Double voltageV, Double currentA, Long ageMs, Boolean stale,
+                          String percentSource) {
+        public Battery(Integer percent, Double voltageV, Double currentA, Long ageMs, Boolean stale) {
+            this(percent, voltageV, currentA, ageMs, stale, null);
+        }
     }
 
     @JsonIgnoreProperties(ignoreUnknown = true)
@@ -152,6 +157,11 @@ public record DroneTelemetryFrame(
             return null;
         }
         return battery.percent() < 0 || battery.percent() > 100 ? null : battery.percent();
+    }
+
+    /// Nguồn của {@link #batteryPercent()}; null khi không có con số dùng được.
+    public String batteryPercentSource() {
+        return batteryPercent() == null ? null : battery.percentSource();
     }
 
     private static boolean fresh(Boolean stale) {

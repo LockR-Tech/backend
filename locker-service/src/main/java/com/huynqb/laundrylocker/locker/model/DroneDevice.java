@@ -69,6 +69,24 @@ public class DroneDevice {
     @Column(name = "current_a", precision = 5, scale = 2)
     private BigDecimal currentA;
 
+    /// F1-G25 — AUTOPILOT (Pixhawk báo) | VOLTAGE_ESTIMATE (Pi ước tính theo điện áp).
+    @Column(name = "battery_percent_source", length = 30)
+    private String batteryPercentSource;
+
+    /// F1-G25 — vị trí GPS cuối cùng drone tự báo (cả lúc đứng yên ở trạm). Không lưu độ cao.
+    @Column(name = "last_latitude")
+    private Double lastLatitude;
+
+    @Column(name = "last_longitude")
+    private Double lastLongitude;
+
+    @Column(name = "position_updated_at")
+    private LocalDateTime positionUpdatedAt;
+
+    /// Tốc độ mặt đất (m/s) lúc báo gần nhất.
+    @Column(name = "ground_speed_ms", precision = 6, scale = 2)
+    private BigDecimal groundSpeedMs;
+
     /// LIVE, OFFLINE
     @Column(name = "camera_status", length = 30)
     private String cameraStatus = "OFFLINE";

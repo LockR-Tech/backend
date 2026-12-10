@@ -52,9 +52,10 @@ public class DronePositionBroadcaster {
         try {
             DronePositionUpdate position = positionOf(order, mission, now, stageDelayMs);
             if (position != null) {
+                // F1-G25 — DEMO không có số đo độ cao / tốc độ; chỉ ghi pin (lúc cất cánh).
                 trackRecorder.record(new DroneFlightTrackRecorder.Point(
                         order.getId(), mission.getId(), mission.getDroneCode(), mission.getStatus(),
-                        position.lat(), position.lng(), null, position.heading(), null, null,
+                        position.lat(), position.lng(), null, position.heading(), position.speed(), position.battery(),
                         DroneFlightTrackRecorder.DRONE_SIMULATED, position.ts()));
                 positionClient.publish(order.getId(), position);
             }
@@ -84,8 +85,10 @@ public class DronePositionBroadcaster {
                 point[1],
                 bearing(source, destination),
                 etaMinutes(mission.getStatus()),
+                // Không gửi tốc độ: chuyến DEMO nén vào vài nhịp 15 giây, tốc độ giả làm bản đồ tính sai giờ đến.
                 null,
-                null,
+                // F1-G25 — pin DEMO = pin drone lúc cất cánh (không có số đo dọc đường).
+                mission.getBatteryPercentAtLaunch(),
                 System.currentTimeMillis());
     }
 
@@ -142,12 +145,13 @@ public class DronePositionBroadcaster {
             int eta = (int) Math.max(0, Math.ceil((durationMs - elapsedMs) / 60_000.0));
             long ts = System.currentTimeMillis();
             double heading = bearing(from, station);
+            Integer battery = mission.getBatteryPercentAtLaunch();
             trackRecorder.record(new DroneFlightTrackRecorder.Point(
                     order.getId(), mission.getId(), mission.getDroneCode(), RETURNING_STAGE,
-                    point[0], point[1], null, heading, null, null,
+                    point[0], point[1], null, heading, null, battery,
                     DroneFlightTrackRecorder.DRONE_SIMULATED, ts));
             positionClient.publish(order.getId(), new DronePositionUpdate(
-                    RETURNING_STAGE.toLowerCase(), point[0], point[1], heading, eta, null, null, ts));
+                    RETURNING_STAGE.toLowerCase(), point[0], point[1], heading, eta, null, battery, ts));
         } catch (Exception ignored) {
             // Bản đồ chỉ là phần hiển thị.
         }
@@ -198,6 +202,7 @@ public class DronePositionBroadcaster {
         }
         return RETURN_MIN_DURATION_MS;
     }
+
 
     static double distanceM(double[] a, double[] b) {
         double dLat = Math.toRadians(b[0] - a[0]);

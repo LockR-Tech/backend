@@ -24,5 +24,19 @@ public record DroneTelemetryRequest(
         Integer gpsFixType,
         Integer gpsSatellites,
         String cameraStatus,
-        String cameraStreamUrl) {
+        String cameraStreamUrl,
+        /// F1-G25 — vị trí GPS mới nhất (chỉ khi GPS khoá 3D), tốc độ mặt đất, nguồn % pin
+        /// (AUTOPILOT = Pixhawk báo · VOLTAGE_ESTIMATE = Pi ước tính theo điện áp).
+        Double latitude,
+        Double longitude,
+        Double groundSpeedMs,
+        String batteryPercentSource) {
+
+    public DroneTelemetryRequest(
+            String code, Integer batteryPercent, BigDecimal voltageV, BigDecimal currentA, String macAddress,
+            String ipAddress, String firmwareVersion, String mavlinkStatus, String flightMode, Boolean armed,
+            String landedState, Integer gpsFixType, Integer gpsSatellites, String cameraStatus, String cameraStreamUrl) {
+        this(code, batteryPercent, voltageV, currentA, macAddress, ipAddress, firmwareVersion, mavlinkStatus, flightMode,
+                armed, landedState, gpsFixType, gpsSatellites, cameraStatus, cameraStreamUrl, null, null, null, null);
+    }
 }
