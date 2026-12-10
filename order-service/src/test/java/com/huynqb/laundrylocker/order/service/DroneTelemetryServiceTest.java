@@ -159,7 +159,11 @@ class DroneTelemetryServiceTest {
         service.ingest(DRONE, frame("LANDING", 10.8499, 106.8100, 3, 0.5, 14.8));  // đang hạ, chưa chạm đất
         assertEquals("APPROACHING", mission.getStatus());
 
+        // F1-G24 — bán kính "đáp đúng tủ" mặc định 3 m: đáp lệch ~11 m chưa tính là đã tới (trước đây 30 m thì có).
         service.ingest(DRONE, frame("ON_GROUND", 10.8499, 106.8100, 3, 0.0, 14.8));
+        assertEquals("APPROACHING", mission.getStatus());
+
+        service.ingest(DRONE, frame("ON_GROUND", 10.84999, 106.8100, 3, 0.0, 14.8));   // ~1 m
         assertEquals("ARRIVED", mission.getStatus());
     }
 

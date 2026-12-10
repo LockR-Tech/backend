@@ -50,9 +50,10 @@ import java.util.stream.Collectors;
  *   <li>KTV đã phóng nhiệm vụ bấm "Drone đã về trạm" và nhập mức pin (pin thấp ⇒ CHARGING, đủ ⇒ IDLE);</li>
  *   <li>KTV tủ phụ trách trạm về (tủ nhà của drone) xác nhận thay trên app KTV tủ (F1-G23);</li>
  *   <li>admin xác nhận thay (KTV hết ca, mất liên lạc);</li>
- *   <li>drone thật gửi telemetry: đã đáp trong bán kính bãi đáp của trạm nhà (đơn STANDARD);</li>
- *   <li>đơn DEMO không có Pi gửi telemetry: bộ giả lập "bay về" sau ba nhịp chặng.</li>
+ *   <li>drone thật gửi telemetry: đã đáp trong bán kính bãi đáp của trạm nhà (đơn STANDARD).</li>
  * </ul>
+ * F1-G24 — đơn DEMO cũng phải có người bấm như đơn thật: bộ giả lập chỉ vẽ drone bay về trên bản đồ, không còn tự
+ * xác nhận "đã về" (trước đây nhật ký ghi "Hệ thống" làm người xem tưởng KTV đã bấm).
  * Quá {@code drone-return-timeout-minutes} chưa ai xác nhận ⇒ drone {@code RETURNING → FAULT} kèm phiếu sự cố,
  * báo admin + KTV; vẫn xác nhận "đã về" được sau đó (drone giữ FAULT tới khi phiếu được xử lý).
  *
@@ -80,11 +81,12 @@ public class DroneReturnFlightService {
     public static final String SOURCE_TECHNICIAN = "TECHNICIAN";
     public static final String SOURCE_ADMIN = "ADMIN";
     public static final String SOURCE_TELEMETRY = "TELEMETRY";
+    /// Bộ giả lập DEMO tự xác nhận — chỉ còn ở dữ liệu cũ (trước F1-G24), giữ để hiển thị đúng.
     public static final String SOURCE_SIMULATOR = "SIMULATOR";
     /// F1-G23 — KTV tủ phụ trách trạm về xác nhận (không phải KTV drone đã phóng chuyến).
     public static final String SOURCE_STATION_TECHNICIAN = "STATION_TECHNICIAN";
 
-    /// Bộ giả lập DEMO: drone "bay về" mất bằng ba nhịp chặng bay.
+    /// Bản đồ đơn DEMO: drone "bay về" mất bằng ba nhịp chặng bay (chỉ để vẽ, không tự xác nhận — F1-G24).
     static final int DEMO_RETURN_STAGES = 3;
 
     private final DroneMissionRepository missionRepository;
@@ -93,7 +95,6 @@ public class DroneReturnFlightService {
     private final LockerDroneClient lockerDroneClient;
     private final NotificationClient notificationClient;
     private final AdminReferenceResolver references;
-    private final DroneTelemetryRegistry telemetryRegistry;
     private final OrderRules rules;
     private final TransactionTemplate transactions;
 
@@ -110,7 +111,6 @@ public class DroneReturnFlightService {
             LockerDroneClient lockerDroneClient,
             NotificationClient notificationClient,
             AdminReferenceResolver references,
-            DroneTelemetryRegistry telemetryRegistry,
             OrderRules rules,
             TransactionTemplate transactions) {
         this.missionRepository = missionRepository;
@@ -119,7 +119,6 @@ public class DroneReturnFlightService {
         this.lockerDroneClient = lockerDroneClient;
         this.notificationClient = notificationClient;
         this.references = references;
-        this.telemetryRegistry = telemetryRegistry;
         this.rules = rules;
         this.transactions = transactions;
     }
@@ -362,7 +361,7 @@ public class DroneReturnFlightService {
     // ------------------------------------------------------------------ job định kỳ
 
     /**
-     * Mỗi phút: đơn DEMO "bay về" xong thì tự xác nhận; quá hạn thì báo động; drone đã bị đổi ở nơi khác thì
+     * Mỗi 30 giây: quá hạn chưa ai xác nhận thì báo động (đơn DEMO như đơn thật — F1-G24); drone đã bị đổi ở nơi khác thì
      * đóng chặng bay về; lượt chuyển RETURNING bị lỡ lúc thả hàng thì làm lại.
      */
     @Scheduled(fixedDelayString = "${app.drone.return.sweep-delay-ms:30000}",
@@ -405,22 +404,10 @@ public class DroneReturnFlightService {
             return;
         }
         Duration elapsed = Duration.between(mission.getReturnStartedAt(), now);
-        if (simulatedReturn(order, mission) && elapsed.toMillis() >= DEMO_RETURN_STAGES * rules.droneDemoStageDelayMs()) {
-            confirm(mission, null, SOURCE_SIMULATOR, null, null);
-            return;
-        }
         int timeout = rules.droneReturnTimeoutMinutes();
         if (timeout > 0 && elapsed.toMinutes() >= timeout) {
             markOverdue(order, mission, timeout);
         }
-    }
-
-    /// Đơn DEMO mà drone không có Pi gửi telemetry: không ai bay thật, bộ giả lập tự đưa drone về.
-    /// Drone DEMO có Pi thật đang gửi telemetry (thử trong nhà) thì KTV xác nhận như đơn thật. F1-G22: hỏi Pi CÒN
-    /// gửi không ({@link DroneTelemetryRegistry#isPiActive}), không phải "đã từng gửi kể từ khi service chạy".
-    private boolean simulatedReturn(LockerOrder order, DroneMission mission) {
-        return "DEMO".equalsIgnoreCase(order.getFulfillmentMode())
-                && (mission.getDroneCode() == null || !telemetryRegistry.isPiActive(mission.getDroneCode()));
     }
 
     private void markOverdue(LockerOrder order, DroneMission mission, int timeout) {
@@ -529,7 +516,8 @@ public class DroneReturnFlightService {
             case SOURCE_STATION_TECHNICIAN -> "KTV tủ ở trạm xác nhận";
             case SOURCE_ADMIN -> "admin xác nhận";
             case SOURCE_TELEMETRY -> "telemetry tự xác nhận";
-            case SOURCE_SIMULATOR -> "mô phỏng";
+            // Dữ liệu cũ (trước F1-G24): ghi rõ không có người bấm, để không bị đọc nhầm là KTV đã xác nhận.
+            case SOURCE_SIMULATOR -> "đơn DEMO — hệ thống mô phỏng tự xác nhận, không phải KTV bấm";
             default -> "hệ thống";
         };
     }

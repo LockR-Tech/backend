@@ -151,4 +151,5 @@ app:
       # Ngưỡng suy ra chặng bay từ vị trí (mét).
       departed-distance-m: ${APP_DRONE_TELEMETRY_DEPARTED_DISTANCE_M:30}
       approach-distance-m: ${APP_DRONE_TELEMETRY_APPROACH_DISTANCE_M:150}
-      arrival-radius-m: ${APP_DRONE_TELEMETRY_ARRIVAL_RADIUS_M:30}
+      # Đáp đúng tủ (tủ nhận / trạm về): 0,3–3 m, admin sửa ở Cài đặt (F1-G24).
+      arrival-radius-m: ${APP_DRONE_TELEMETRY_ARRIVAL_RADIUS_M:3}
