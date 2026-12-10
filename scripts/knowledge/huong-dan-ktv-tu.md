@@ -4,7 +4,7 @@
 
 Tài liệu dành cho kỹ thuật viên tủ (KTV tủ) và quản trị viên. Trang KTV tủ trên app có sáu tab: **Kiểm tra tủ**, **Sự cố**, **Việc của tôi**, **Định kỳ**, **Thiết bị IoT** và **Thu hồi kiện**; nút **Lắp đặt tủ** ở đầu trang.
 
-- **Kiểm tra tủ**: xem sơ đồ ô, cảm biến cửa, bãi đáp drone; báo hỏng, ngưng dùng, vệ sinh, mở khẩn cấp.
+- **Kiểm tra tủ**: xem sơ đồ ô, cảm biến cửa, bãi đáp drone; báo hỏng, ngưng dùng, vệ sinh, mở khẩn cấp; xác nhận drone đã về trạm tủ mình phụ trách.
 - **Sự cố**: mọi phiếu sự cố Kiosk, cảnh báo cửa mở, ô đang lỗi; bấm **Nhận việc** để nhận phiếu.
 - **Việc của tôi**: phiếu bạn đang xử lý, mức SLA và đánh giá của khách.
 - **Định kỳ**: lịch kiểm tra của các tủ bạn phụ trách, kỳ được giao kiểm tra thay và phiếu bảo trì 1 lần.
@@ -310,6 +310,14 @@ Báo lỗi hoặc chọn Không áp dụng phải ghi lý do. Xoá hết ảnh c
 
 Khu vực nguy hiểm thì không mạo hiểm, chọn kết quả không an toàn.
 
+## Drone bay về trạm tủ tôi phụ trách thì xác nhận thế nào?
+
+- Tủ bạn phụ trách là trạm nhà của drone: drone giao xong và đang bay về thì đầu tab **Kiểm tra tủ** hiện mục **Drone đang bay về trạm của bạn**, mỗi chuyến một thẻ: mã drone, mã đơn, hạn về và KTV drone đã phóng chuyến. Bạn cũng nhận thông báo; bấm vào sẽ mở tab này.
+- Drone đáp ở bãi đáp thì đọc % pin trên drone, bấm **Drone đã về trạm**, nhập số pin (bắt buộc, 0–100) và ghi chú nếu cần. Pin bằng hoặc dưới ngưỡng nhận đơn (mặc định 20 %) thì drone chuyển **Đang sạc**, còn lại **Sẵn sàng**.
+- KTV drone đã phóng chuyến cũng xác nhận được; ai bấm trước thì chuyến được ghi nhận, người kia nhận thông báo. Bấm sau thì app báo chuyến đã được xác nhận.
+- Quá hạn về (mặc định 30 phút từ lúc thả hàng) mà chưa ai xác nhận: thẻ chuyển đỏ, drone chuyển **Lỗi** kèm phiếu sự cố và bạn được báo. Drone về sau đó vẫn bấm **Drone đã về trạm** để ghi nhận; drone giữ **Lỗi** tới khi phiếu hoàn tất.
+- Chỉ KTV tủ được giao phụ trách tủ đó mới thấy và bấm được; tủ chưa có người phụ trách thì KTV drone hoặc admin xác nhận.
+
 ## KTV tủ nhận những thông báo nào?
 
 - Phiếu sự cố mới đang chờ nhận (chỉ khi bạn trong ca).
@@ -318,6 +326,7 @@ Khu vực nguy hiểm thì không mạo hiểm, chọn kết quả không an to�
 - Kỳ kiểm tra quá hạn được admin giao **kiểm tra thay**: người được giao, KTV phụ trách tủ và người bị thu hồi kỳ đều được báo.
 - Hồ sơ lắp đặt mới, được duyệt, bị trả lại hoặc bị huỷ.
 - Nhiệm vụ thu hồi kiện và trạm nhận kiện.
+- Drone đang bay về trạm tủ bạn phụ trách, hoặc quá hạn chưa về.
 
 ## Thao tác nào của KTV được ghi nhật ký?
 

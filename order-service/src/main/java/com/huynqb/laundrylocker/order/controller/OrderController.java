@@ -728,6 +728,26 @@ public class OrderController {
                 droneDeliveryQueryService.getForTechnician(orderId, userId));
     }
 
+    /// F1-G23 — KTV tủ: drone đang bay về (hoặc quá hạn chưa về) các trạm mình phụ trách, chờ "Drone đã về trạm".
+    @GetMapping("/api/locker-technician/drone-orders/returning")
+    public ApiResponse<List<com.huynqb.laundrylocker.order.dto.StationDroneReturnView>> stationDroneReturns(
+            @RequestHeader("X-User-Id") Long userId) {
+        return ApiResponse.ok(droneReturnFlightService.pendingAtStationsOf(userId));
+    }
+
+    /// F1-G23 — KTV tủ phụ trách trạm về xác nhận drone đã đáp, kèm mức pin; trả danh sách còn chờ của KTV đó.
+    @PostMapping("/api/locker-technician/drone-orders/{orderId}/return-confirmation")
+    public ApiResponse<List<com.huynqb.laundrylocker.order.dto.StationDroneReturnView>>
+            confirmDroneReturnByStationTechnician(
+                    @PathVariable Long orderId,
+                    @Valid @RequestBody ConfirmDroneReturnRequest request,
+                    @RequestHeader("X-User-Id") Long userId) {
+        droneReturnFlightService.confirmByStationTechnician(
+                orderId, userId, request.batteryPercent(), request.note());
+        return ApiResponse.ok(
+                "DRONE_RETURN_CONFIRMED", "Drone return confirmed", droneReturnFlightService.pendingAtStationsOf(userId));
+    }
+
     /// F1-G19 — admin xác nhận thay khi KTV hết ca hoặc không liên lạc được.
     @PostMapping("/api/admin/drone-orders/{orderId}/return-confirmation")
     public ApiResponse<DroneDeliveryOrderResponse> confirmDroneReturnByAdmin(

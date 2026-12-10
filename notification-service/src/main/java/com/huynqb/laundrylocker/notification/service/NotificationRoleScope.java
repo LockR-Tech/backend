@@ -11,6 +11,9 @@ public final class NotificationRoleScope {
     private NotificationRoleScope() {
     }
 
+    /// `DRONE_RETURN_STATION` sau khi chuẩn hoá: thông báo chặng bay về gửi KTV tủ phụ trách trạm.
+    private static final String STATION_RETURN_KIND = "drone.return.station";
+
     public static boolean matchesRole(String type, String referenceType, String role) {
         if (!StringUtils.hasText(role)) {
             return true;
@@ -34,6 +37,10 @@ public final class NotificationRoleScope {
     private static boolean isLockerTechnicianNotification(String kind, String refType) {
         if (isReporterCustomerOverride(kind)) {
             return false;
+        }
+        // F1-G23 — `DRONE_RETURN_STATION`: drone đang bay về / quá hạn về trạm (tủ) mà KTV tủ này phụ trách.
+        if (STATION_RETURN_KIND.equals(kind)) {
+            return true;
         }
         if (kind.startsWith("drone.report.")
                 || kind.startsWith("drone.schedule.")
@@ -72,9 +79,10 @@ public final class NotificationRoleScope {
             return false;
         }
         // F1-G22 — `DRONE_RETURN_FLIGHT`: drone đang bay về / quá hạn / đã về trạm, báo KTV đã phóng chuyến.
+        // Trừ bản gửi KTV tủ ở trạm (F1-G23).
         if (kind.startsWith("drone.report.")
                 || kind.startsWith("drone.schedule.")
-                || kind.startsWith("drone.return.")
+                || (kind.startsWith("drone.return.") && !STATION_RETURN_KIND.equals(kind))
                 || "drone.order.created".equals(kind)
                 || "DRONE_REPORT".equals(refType)) {
             return true;

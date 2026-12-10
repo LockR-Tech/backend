@@ -167,5 +167,7 @@
   {"question": "Trợ lý có xem được đơn của tôi không?", "roles": ["CUSTOMER"], "expectedDocumentTitle": "Hỏi đáp nhanh cho khách hàng Lock.R", "mustRefuse": false},
   {"question": "Hỏi trợ lý được phiếu sự cố tôi đang giữ không?", "roles": ["LOCKER_TECHNICIAN"], "expectedDocumentTitle": "Hỏi đáp nhanh cho kỹ thuật viên tủ", "mustRefuse": false},
   {"question": "Trợ lý tra được đơn drone tôi đang làm không?", "roles": ["DRONE_TECHNICIAN"], "expectedDocumentTitle": "Hỏi đáp nhanh cho kỹ thuật viên drone", "mustRefuse": false},
-  {"question": "Admin hỏi trợ lý trên web ở đâu?", "roles": ["ADMIN"], "expectedDocumentTitle": "Hỏi đáp nhanh cho quản trị viên", "mustRefuse": false}
+  {"question": "Admin hỏi trợ lý trên web ở đâu?", "roles": ["ADMIN"], "expectedDocumentTitle": "Hỏi đáp nhanh cho quản trị viên", "mustRefuse": false},
+  {"question": "Drone bay về trạm tủ tôi phụ trách thì tôi xác nhận đã về thế nào?", "roles": ["LOCKER_TECHNICIAN"], "expectedDocumentTitle": "Quy trình vận hành và bảo trì tủ cho kỹ thuật viên", "mustRefuse": false},
+  {"question": "Đơn drone để quá hạn lâu bị chuyển về quầy thì tôi nhận lại ở đâu?", "roles": ["CUSTOMER"], "expectedDocumentTitle": "Giao hàng bằng drone cho khách hàng", "mustRefuse": false}
 ]

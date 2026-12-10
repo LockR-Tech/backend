@@ -60,8 +60,8 @@ Tài liệu nội bộ cho **Quản trị viên (ADMIN)**: đội drone, theo d�
 ## Drone bay về trạm sau khi giao và xác nhận thay KTV
 
 - Hàng vào ô xong, drone chuyển **Đang bay về trạm**. Đơn vẫn nằm ở nhóm **Đang thực hiện** với khối **Drone bay về trạm**: giờ thả hàng, trạm nhà, hạn về.
-- KTV đã phóng chuyến bấm **Drone đã về trạm** trên app kèm % pin; drone gửi tín hiệu đáp trong bãi trạm nhà thì hệ thống tự xác nhận.
-- KTV hết ca hoặc không liên lạc được: nhập % pin, ghi chú rồi bấm **Xác nhận drone đã về trạm** ngay trong khối đó. Pin bằng hoặc dưới ngưỡng nhận đơn thì drone chuyển **Đang sạc**, còn lại **Sẵn sàng**.
+- KTV đã phóng chuyến, hoặc **KTV tủ phụ trách trạm nhà** (tab **Kiểm tra tủ** trên app KTV tủ), bấm **Drone đã về trạm** kèm % pin; drone gửi tín hiệu đáp trong bãi trạm nhà thì hệ thống tự xác nhận. Dòng đã về ghi rõ nguồn: "KTV xác nhận", "KTV tủ ở trạm xác nhận", "admin xác nhận"…
+- Không liên lạc được ai: nhập % pin, ghi chú rồi bấm **Xác nhận drone đã về trạm** ngay trong khối đó. Pin bằng hoặc dưới ngưỡng nhận đơn thì drone chuyển **Đang sạc**, còn lại **Sẵn sàng**.
 - Quá hạn về (**Flight control** › `app.order.drone-return-timeout-minutes`, mặc định 30 phút, 0 = tắt) thì drone chuyển **Lỗi** kèm phiếu sự cố, admin và KTV được báo. Xác nhận đã về sau đó chỉ để ghi nhận; drone giữ **Lỗi** tới khi phiếu hoàn tất.
 
 ## Đơn drone bị chặn hoặc không giao được thì xử lý thế nào
