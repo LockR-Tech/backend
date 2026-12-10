@@ -65,7 +65,6 @@ class DroneReturnFlightServiceTest {
     @Mock private AdminReferenceResolver references;
     @Mock private PlatformTransactionManager transactionManager;
 
-    private final DroneTelemetryRegistry telemetryRegistry = new DroneTelemetryRegistry(15);
     private LockerOrder order;
     private DroneMission mission;
     private DroneReturnFlightService service;
@@ -101,7 +100,7 @@ class DroneReturnFlightServiceTest {
 
     private DroneReturnFlightService service(Map<String, ?> settings) {
         return new DroneReturnFlightService(missionRepository, orderRepository, historyRepository, lockerDroneClient,
-                notificationClient, references, telemetryRegistry, TestOrderRules.of(settings),
+                notificationClient, references, TestOrderRules.of(settings),
                 new TransactionTemplate(transactionManager));
     }
 
@@ -436,31 +435,53 @@ class DroneReturnFlightServiceTest {
         assertEquals("RETURNING", mission.getReturnStatus());
     }
 
+    /// F1-G24 — đơn DEMO cũng phải có người bấm "Drone đã về trạm": bộ giả lập chỉ vẽ drone bay về, không tự xác nhận.
     @Test
-    void demoOrderWithoutPiReturnsBySimulatorAfterThreeStages() {
+    void demoOrderWaitsForTechnicianLikeRealOrder() {
         order.setFulfillmentMode("DEMO");
         when(missionRepository.findByReturnStatusIn(any())).thenReturn(List.of(mission));
-        returning(LocalDateTime.now().minusSeconds(30));
+        returning(LocalDateTime.now().minusMinutes(10));
+
         service.sweep(LocalDateTime.now());
+
         assertEquals("RETURNING", mission.getReturnStatus());
-
-        returning(LocalDateTime.now().minusSeconds(46));
-        service.sweep(LocalDateTime.now());
-
-        assertEquals("RETURNED", mission.getReturnStatus());
-        assertEquals("SIMULATOR", mission.getReturnConfirmSource());
-        assertNull(mission.getReturnedByUserId());
-        verify(lockerDroneClient).transitionDroneStatus(DRONE_ID,
-                new DroneStatusTransitionRequest("RETURNING", "IDLE", null, true, null, null));
-        // F1-G24 — nhật ký ghi rõ không có người bấm, không bị đọc nhầm là KTV đã xác nhận.
-        ArgumentCaptor<OrderStatusHistory> history = ArgumentCaptor.forClass(OrderStatusHistory.class);
-        verify(historyRepository).save(history.capture());
-        assertTrue(history.getValue().getNote().contains("hệ thống mô phỏng tự xác nhận, không phải KTV bấm"));
+        assertNull(mission.getReturnConfirmSource());
+        verify(lockerDroneClient, never()).transitionDroneStatus(eq(DRONE_ID), any());
+        verify(historyRepository, never()).save(any());
     }
 
-    /// F1-G24 — đơn DEMO không có Pi: KTV được báo trước là hệ thống sẽ tự xác nhận nếu chưa ai bấm.
+    /// F1-G24 — đơn DEMO quá 30 phút chưa ai bấm ⇒ drone FAULT kèm phiếu sự cố, như đơn thật.
     @Test
-    void demoStartWarnsTechnicianThatSimulatorWillConfirm() {
+    void demoOrderOverdueFaultsDroneWithIncident() {
+        order.setFulfillmentMode("DEMO");
+        when(missionRepository.findByReturnStatusIn(any())).thenReturn(List.of(mission));
+        returning(LocalDateTime.now().minusMinutes(31));
+
+        service.sweep(LocalDateTime.now());
+
+        assertEquals("OVERDUE", mission.getReturnStatus());
+        ArgumentCaptor<DroneStatusTransitionRequest> request = ArgumentCaptor.forClass(DroneStatusTransitionRequest.class);
+        verify(lockerDroneClient).transitionDroneStatus(eq(DRONE_ID), request.capture());
+        assertEquals("FAULT", request.getValue().status());
+        assertTrue(request.getValue().createFaultReport());
+    }
+
+    /// F1-G24 — KTV đã phóng chuyến xác nhận được đơn DEMO như đơn thật.
+    @Test
+    void technicianConfirmsDemoOrder() {
+        order.setFulfillmentMode("DEMO");
+        returning(LocalDateTime.now().minusMinutes(2));
+
+        service.confirmByTechnician(ORDER_ID, TECHNICIAN_ID, 70, null);
+
+        assertEquals("RETURNED", mission.getReturnStatus());
+        assertEquals("TECHNICIAN", mission.getReturnConfirmSource());
+        assertEquals(TECHNICIAN_ID, mission.getReturnedByUserId());
+    }
+
+    /// F1-G24 — thông báo lúc bắt đầu bay về của đơn DEMO không hứa hệ thống tự xác nhận.
+    @Test
+    void demoStartAsksTechnicianToConfirm() {
         order.setFulfillmentMode("DEMO");
         drone("IN_FLIGHT");
 
@@ -468,46 +489,14 @@ class DroneReturnFlightServiceTest {
 
         ArgumentCaptor<NotificationRequest> notice = ArgumentCaptor.forClass(NotificationRequest.class);
         verify(notificationClient).requestNotification(notice.capture());
-        assertTrue(notice.getValue().message().contains("hệ thống tự xác nhận sau 45 giây"));
-    }
-
-    @Test
-    void realStartDoesNotMentionSimulator() {
-        drone("IN_FLIGHT");
-
-        service.start(order, mission);
-
-        ArgumentCaptor<NotificationRequest> notice = ArgumentCaptor.forClass(NotificationRequest.class);
-        verify(notificationClient).requestNotification(notice.capture());
+        assertTrue(notice.getValue().message().contains("Drone đã về trạm"));
         assertTrue(!notice.getValue().message().contains("tự xác nhận"));
     }
 
-    /// F1-G22 — Pi của drone DEMO đã gửi telemetry một lần (thử trong nhà) rồi tắt: chặng về vẫn do bộ giả lập
-    /// xác nhận. Trước đây "đã từng gửi" không bao giờ hết hạn ⇒ drone kẹt RETURNING tới quá hạn ⇒ FAULT oan.
+    /// Dữ liệu cũ (trước F1-G24) do bộ giả lập xác nhận: nhãn ghi rõ không có người bấm.
     @Test
-    void demoOrderWhosePiWentOfflineStillReturnsBySimulator() {
-        order.setFulfillmentMode("DEMO");
-        telemetryRegistry.accept("DRN-01", mock(DroneTelemetryFrame.class), System.currentTimeMillis() - 10 * 60_000L);
-        when(missionRepository.findByReturnStatusIn(any())).thenReturn(List.of(mission));
-        returning(LocalDateTime.now().minusSeconds(46));
-
-        service.sweep(LocalDateTime.now());
-
-        assertEquals("RETURNED", mission.getReturnStatus());
-        assertEquals("SIMULATOR", mission.getReturnConfirmSource());
-    }
-
-    /// Pi còn gửi telemetry (drone DEMO thử thật trong nhà): KTV xác nhận như đơn thật, bộ giả lập không tự về.
-    @Test
-    void demoOrderWithActivePiWaitsForTechnician() {
-        order.setFulfillmentMode("DEMO");
-        telemetryRegistry.accept("DRN-01", mock(DroneTelemetryFrame.class), System.currentTimeMillis());
-        when(missionRepository.findByReturnStatusIn(any())).thenReturn(List.of(mission));
-        returning(LocalDateTime.now().minusSeconds(46));
-
-        service.sweep(LocalDateTime.now());
-
-        assertEquals("RETURNING", mission.getReturnStatus());
+    void simulatorSourceLabelSaysNobodyPressed() {
+        assertTrue(DroneReturnFlightService.sourceLabel("SIMULATOR").contains("không phải KTV bấm"));
     }
 
     @Test

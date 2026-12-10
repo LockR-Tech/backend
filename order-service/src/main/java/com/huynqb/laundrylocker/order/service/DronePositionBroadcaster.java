@@ -180,7 +180,7 @@ public class DronePositionBroadcaster {
         };
     }
 
-    /// Thời gian dự kiến của chặng bay về: đơn DEMO = ba nhịp chặng (khớp bộ giả lập tự xác nhận); đơn thật = thời
+    /// Thời gian dự kiến của chặng bay về: đơn DEMO = ba nhịp chặng (bộ giả lập, chờ KTV xác nhận); đơn thật = thời
     /// gian chuyến bay đi (phóng → đáp tủ nhận), không có thì quãng đường / tốc độ hành trình. Ít nhất 1 phút.
     static long returnDurationMs(
             LockerOrder order, DroneMission mission, double[] from, double[] station, long stageDelayMs) {
