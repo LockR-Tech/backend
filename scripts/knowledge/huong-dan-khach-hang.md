@@ -40,7 +40,9 @@ Lock.R là hệ thống tủ khoá thông minh với ba dịch vụ: **Gửi hà
 2. Nhập **số điện thoại** và **email người nhận** (bắt buộc), tên và lời nhắn tuỳ chọn. Áp mã giảm giá hoặc điểm thưởng nếu có.
 3. Bấm **Tạo đơn & lấy PIN bỏ hàng** rồi thanh toán VietQR. Ô được giữ trong lúc chờ; quá thời gian chờ thanh toán đơn tự huỷ và ô được trả lại.
 4. Tới tủ, bấm **Mở ô để bỏ hàng** trong ứng dụng hoặc nhập PIN bỏ hàng trên kiosk. Đặt hàng vào, đóng kín cửa.
-5. Bấm **Tôi đã bỏ hàng vào ô** trong ứng dụng, hoặc **Đã bỏ hàng xong** trên kiosk. Hệ thống chỉ cho xác nhận khi ô đã thực sự được mở.
+5. Bấm **Tôi đã bỏ hàng vào ô** trong ứng dụng, hoặc **Đã bỏ hàng xong** trên kiosk. Hệ thống chỉ cho xác nhận khi ô đã thực sự được mở: trong ứng dụng nút này **mờ** cho tới khi ô đã được mở bằng mã gửi (nút **Mở ô để bỏ hàng** hoặc PIN trên kiosk).
+
+Màn hình đơn trong ứng dụng **tự cập nhật** khi trạng thái đổi: xác nhận ở kiosk thì ứng dụng tự chuyển sang "Đã bỏ hàng & bàn giao"; người nhận lấy hàng xong thì đơn hiện **Hoàn tất** và không còn nút mở ô hay PIN. Không cần thoát ra vào lại.
 
 ## Sau khi bỏ hàng thì người nhận lấy mã mở tủ ở đâu?
 
