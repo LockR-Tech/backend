@@ -35,7 +35,9 @@ Những việc cần ứng dụng: giao bằng drone, **gia hạn thuê**, trả
 6. Quét mã VietQR, giữ nguyên số tiền và nội dung. Tiền về, kiosk tự mở ô.
 7. Đặt hàng vào ô, đóng cửa rồi bấm **Đã bỏ hàng xong**. Lock.R gửi mã lấy hàng cho người nhận qua email ngay lúc này.
 
-Kiosk chỉ hiện **Mã bỏ hàng (dùng một lần)** để mở lại ô nếu bạn chưa kịp bỏ hàng; xác nhận xong mã này hết hiệu lực. Người gửi **không xem được mã lấy hàng** — màn hoàn tất chỉ hiện mã đơn và email người nhận (che một phần). Bấm **Để sau** thì xác nhận bỏ hàng sau trên ứng dụng; người nhận chỉ nhận mã khi bạn đã xác nhận.
+Kiosk **không hiện mã nào** cho người gửi: ô tự mở sau khi trả tiền nên không cần mã bỏ hàng. Người gửi **không xem được mã lấy hàng** — màn hoàn tất chỉ hiện mã đơn và email người nhận (che một phần). Người nhận **chỉ nhận được mã khi bạn bấm Đã bỏ hàng xong**: bấm **Để sau** hoặc bỏ đi để màn tự về thì phải xác nhận bỏ hàng trên ứng dụng (mở đơn trong **Đơn của tôi**), lúc đó Lock.R mới gửi mã.
+
+Người nhận chưa thấy thư: nhắc họ xem mục Spam / Quảng cáo. Người gửi mở đơn trong ứng dụng, bấm **Gửi lại thông tin cho người nhận** (sửa được email nếu nhập sai) để gửi lại mã.
 
 Vẫn có thể tạo đơn **Gửi hàng** trên ứng dụng Lock.R rồi tới tủ, chạm **Mở Tủ / Nhận Đồ**, nhập mã bỏ hàng để mở ô, đặt hàng, đóng cửa và bấm **Đã bỏ hàng xong**.
 
