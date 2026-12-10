@@ -149,12 +149,17 @@ public class DroneReturnFlightService {
                     mission.getDroneUnitId(), order.getId(), ex.getMessage());
         }
         String station = stationName(stationId);
+        // F1-G24 — đơn DEMO không có Pi: báo trước là hệ thống sẽ tự xác nhận nếu chưa ai bấm.
+        String simulatedHint = simulatedReturn(order, mission)
+                ? " · đơn DEMO không có drone thật: chưa ai bấm \"Drone đã về trạm\" thì hệ thống tự xác nhận sau "
+                        + demoReturnSeconds() + " giây"
+                : "";
         addHistory(order, null, "Drone " + droneLabel(mission) + " đã thả hàng, đang bay về trạm " + station);
         OrderActionAudit.recordOrder(actionLog, "DRONE_RETURN_STARTED", order, "IN_FLIGHT", RETURNING,
-                "Bay về trạm " + station, null);
+                "Bay về trạm " + station + simulatedHint, null);
         notifyQuietly(mission.getAssignedByUserId(), "Drone đang bay về trạm",
                 "Đơn " + order.getOrderCode() + ": drone " + droneLabel(mission) + " đã thả hàng và đang bay về trạm "
-                        + station + ". Khi drone đáp, mở đơn và bấm \"Drone đã về trạm\".", order);
+                        + station + ". Khi drone đáp, mở đơn và bấm \"Drone đã về trạm\"." + simulatedHint, order);
         notifyStationTechnicianQuietly(mission, "Drone đang bay về trạm " + station,
                 "Drone " + droneLabel(mission) + " (đơn " + order.getOrderCode() + ") đã thả hàng và đang bay về trạm "
                         + station + ". Khi drone đáp, mở tab \"Kiểm tra tủ\" trên app KTV tủ và bấm \"Drone đã về trạm\".",
@@ -423,6 +428,11 @@ public class DroneReturnFlightService {
                 && (mission.getDroneCode() == null || !telemetryRegistry.isPiActive(mission.getDroneCode()));
     }
 
+    /// Số giây bộ mô phỏng chờ trước khi tự xác nhận drone đã về (làm tròn lên).
+    private long demoReturnSeconds() {
+        return (DEMO_RETURN_STAGES * rules.droneDemoStageDelayMs() + 999) / 1000;
+    }
+
     private void markOverdue(LockerOrder order, DroneMission mission, int timeout) {
         String reason = "Drone " + droneLabel(mission) + " chưa về trạm " + stationName(mission.getReturnStationId())
                 + " sau " + timeout + " phút kể từ khi thả hàng đơn " + order.getOrderCode();
@@ -529,7 +539,8 @@ public class DroneReturnFlightService {
             case SOURCE_STATION_TECHNICIAN -> "KTV tủ ở trạm xác nhận";
             case SOURCE_ADMIN -> "admin xác nhận";
             case SOURCE_TELEMETRY -> "telemetry tự xác nhận";
-            case SOURCE_SIMULATOR -> "mô phỏng";
+            // F1-G24 — ghi rõ không có người bấm, để nhật ký không bị đọc nhầm là KTV đã xác nhận.
+            case SOURCE_SIMULATOR -> "đơn DEMO — hệ thống mô phỏng tự xác nhận, không phải KTV bấm";
             default -> "hệ thống";
         };
     }

@@ -449,8 +449,37 @@ class DroneReturnFlightServiceTest {
 
         assertEquals("RETURNED", mission.getReturnStatus());
         assertEquals("SIMULATOR", mission.getReturnConfirmSource());
+        assertNull(mission.getReturnedByUserId());
         verify(lockerDroneClient).transitionDroneStatus(DRONE_ID,
                 new DroneStatusTransitionRequest("RETURNING", "IDLE", null, true, null, null));
+        // F1-G24 — nhật ký ghi rõ không có người bấm, không bị đọc nhầm là KTV đã xác nhận.
+        ArgumentCaptor<OrderStatusHistory> history = ArgumentCaptor.forClass(OrderStatusHistory.class);
+        verify(historyRepository).save(history.capture());
+        assertTrue(history.getValue().getNote().contains("hệ thống mô phỏng tự xác nhận, không phải KTV bấm"));
+    }
+
+    /// F1-G24 — đơn DEMO không có Pi: KTV được báo trước là hệ thống sẽ tự xác nhận nếu chưa ai bấm.
+    @Test
+    void demoStartWarnsTechnicianThatSimulatorWillConfirm() {
+        order.setFulfillmentMode("DEMO");
+        drone("IN_FLIGHT");
+
+        service.start(order, mission);
+
+        ArgumentCaptor<NotificationRequest> notice = ArgumentCaptor.forClass(NotificationRequest.class);
+        verify(notificationClient).requestNotification(notice.capture());
+        assertTrue(notice.getValue().message().contains("hệ thống tự xác nhận sau 45 giây"));
+    }
+
+    @Test
+    void realStartDoesNotMentionSimulator() {
+        drone("IN_FLIGHT");
+
+        service.start(order, mission);
+
+        ArgumentCaptor<NotificationRequest> notice = ArgumentCaptor.forClass(NotificationRequest.class);
+        verify(notificationClient).requestNotification(notice.capture());
+        assertTrue(!notice.getValue().message().contains("tự xác nhận"));
     }
 
     /// F1-G22 — Pi của drone DEMO đã gửi telemetry một lần (thử trong nhà) rồi tắt: chặng về vẫn do bộ giả lập
