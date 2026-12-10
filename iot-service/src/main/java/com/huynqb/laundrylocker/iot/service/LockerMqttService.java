@@ -67,6 +67,8 @@ public class LockerMqttService {
     private final IotRules rules;
     /// `slotIndex = boxNumber − 1` tra từ sơ đồ tủ của locker-service.
     private final CabinetLayoutLookup layoutLookup;
+    /// Trạng thái cửa / kết quả lệnh / heartbeat chỉ nhận từ bộ điều khiển đã gán cho tủ (khớp MAC).
+    private final CabinetControllerGuard controllerGuard;
     private MqttClient client;
     private final ConcurrentHashMap<String, CompletableFuture<JsonNode>> pendingCommands = new ConcurrentHashMap<>();
     /// Mã lệnh iot-service đã gửi (kèm lúc gửi), giữ ít phút để nhận ra cả kết quả đến muộn của chính lệnh đó.
@@ -187,6 +189,11 @@ public class LockerMqttService {
             log.debug("Received message on {}: {}", topic, payload);
             JsonNode data = objectMapper.readTree(payload);
             if (topic.startsWith("cabinet/") && topic.endsWith("/result")) {
+                // Kết quả từ bộ điều khiển khác (VD máy giả lập trả lời thay tủ) không được hoàn tất lệnh:
+                // nếu không, "mở thành công" giả có thể tới trước kết quả thật của Pi.
+                if (!fromAssignedController(topic, data)) {
+                    return;
+                }
                 boolean own = completeCommand(data);
                 if (!own && !"ACCEPTED".equalsIgnoreCase(text(data, "status"))) {
                     inbound.execute(() -> onCommandResult(topic, data));
@@ -262,10 +269,12 @@ public class LockerMqttService {
         try {
             String[] segments = topic.split("/");
             if (segments.length == 3 && "cabinet".equals(segments[0]) && "heartbeat".equals(segments[2])) {
-                onHeartbeat(segments[1], data);
+                onHeartbeat(topic, segments[1], data);
             } else if (segments.length == 5 && "cabinet".equals(segments[0])
                     && "locker".equals(segments[2]) && "status".equals(segments[4])) {
-                onBoxStatus(parseLongOrNull(segments[1]), data);
+                if (fromAssignedController(topic, data)) {
+                    onBoxStatus(parseLongOrNull(segments[1]), data);
+                }
             } else if (segments.length == 4 && "cabinet".equals(segments[0])
                     && "event".equals(segments[2]) && "control".equals(segments[3])) {
                 onControlEvent(parseLongOrNull(segments[1]), data);
@@ -299,9 +308,16 @@ public class LockerMqttService {
     }
 
     /// `cabinet/{lockerId}/heartbeat` — thiết bị định danh bằng MAC trong payload; bản cũ/giả lập
-    /// không có MAC thì lấy đoạn `{lockerId}` của topic.
-    private void onHeartbeat(String topicLockerId, JsonNode data) {
+    /// không có MAC thì lấy đoạn `{lockerId}` của topic. Tủ đã gán bộ điều khiển thì heartbeat của nguồn
+    /// khác không giữ tủ "Hoạt động" (thiết bị có MAC vẫn được ghi nhận là còn sống).
+    private void onHeartbeat(String topic, String topicLockerId, JsonNode data) {
         String mac = text(data, "macAddress");
+        if (!fromAssignedController(topic, data)) {
+            if (mac != null) {
+                applicationContext.getBean(GatewayProvisioningService.class).touch(mac);
+            }
+            return;
+        }
         String deviceId = mac != null ? mac : topicLockerId;
         String status = data.hasNonNull("status") ? data.get("status").asText() : "ONLINE";
         applicationContext.getBean(IotService.class)
@@ -325,6 +341,13 @@ public class LockerMqttService {
         String hwState = data.hasNonNull("hwState") ? data.get("hwState").asText() : "UNKNOWN";
         applicationContext.getBean(IotService.class)
                 .updateBoxStatus(new BoxStatusUpdateRequest(boxId, hwState, lockerId));
+    }
+
+    /// `cabinet/{lockerId}/…` — bản tin có MAC của bộ điều khiển admin đã gán cho tủ (hoặc tủ chưa gán ai).
+    private boolean fromAssignedController(String topic, JsonNode data) {
+        String[] segments = topic.split("/");
+        Long lockerId = segments.length > 1 ? parseLongOrNull(segments[1]) : null;
+        return controllerGuard.accepts(lockerId, text(data, "macAddress"), topic);
     }
 
     private static Long parseLongOrNull(String value) {
