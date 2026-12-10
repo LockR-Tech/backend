@@ -113,6 +113,21 @@ class DroneReturnPositionTest {
                 DronePositionBroadcaster.returnDurationMs(order("STANDARD"), mission, RECEIVER, STATION, STAGE_DELAY_MS));
     }
 
+    /// F1-G25 — điểm bay DEMO có tốc độ theo chặng thay vì "—"; đứng yên = 0, ngoài chặng bay = không có.
+    @Test
+    void demoSpeedFollowsTheStageInsteadOfBeingBlank() {
+        assertEquals(0.0, DronePositionBroadcaster.simulatedSpeedMs("LAUNCHING"));
+        assertEquals(DronePositionBroadcaster.RETURN_FALLBACK_SPEED_MS, DronePositionBroadcaster.simulatedSpeedMs("EN_ROUTE"));
+        assertEquals(0.0, DronePositionBroadcaster.simulatedSpeedMs("ARRIVED"));
+        assertNull(DronePositionBroadcaster.simulatedSpeedMs("DEPOSITED"));
+
+        DroneMission flying = returning(NOW);
+        assertEquals(DronePositionBroadcaster.RETURN_FALLBACK_SPEED_MS, DronePositionBroadcaster.returnSpeedMs(flying));
+        flying.setReturnStatus(DroneReturnFlightService.RETURNED);
+        assertEquals(0.0, DronePositionBroadcaster.returnSpeedMs(flying));
+        assertNull(DronePositionBroadcaster.returnSpeedMs(new DroneMission()));
+    }
+
     @Test
     void pendingCheckAcceptsMissionsWithoutReturnLeg() {
         assertTrue(DroneReturnFlightService.isPending("RETURNING"));
