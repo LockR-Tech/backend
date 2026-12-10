@@ -228,8 +228,9 @@ public class OrderRules {
         return settings.getInt(TELEMETRY_APPROACH_DISTANCE);
     }
 
+    /// F1-G24 — số thập phân 0,3–3 m, dùng cho cả tủ nhận (chặng "Đã tới") và trạm về (tự xác nhận đã về).
     public double telemetryArrivalRadiusM() {
-        return settings.getInt(TELEMETRY_ARRIVAL_RADIUS);
+        return settings.getDecimal(TELEMETRY_ARRIVAL_RADIUS).doubleValue();
     }
 
     /// Được phóng trong khung [giờ bắt đầu, giờ kết thúc) theo giờ Việt Nam. Khung 0–24,

@@ -65,7 +65,6 @@ class DroneReturnFlightServiceTest {
     @Mock private AdminReferenceResolver references;
     @Mock private PlatformTransactionManager transactionManager;
 
-    private final DroneTelemetryRegistry telemetryRegistry = new DroneTelemetryRegistry(15);
     private LockerOrder order;
     private DroneMission mission;
     private DroneReturnFlightService service;
@@ -101,7 +100,7 @@ class DroneReturnFlightServiceTest {
 
     private DroneReturnFlightService service(Map<String, ?> settings) {
         return new DroneReturnFlightService(missionRepository, orderRepository, historyRepository, lockerDroneClient,
-                notificationClient, references, telemetryRegistry, TestOrderRules.of(settings),
+                notificationClient, references, TestOrderRules.of(settings),
                 new TransactionTemplate(transactionManager));
     }
 
@@ -436,49 +435,68 @@ class DroneReturnFlightServiceTest {
         assertEquals("RETURNING", mission.getReturnStatus());
     }
 
+    /// F1-G24 — đơn DEMO cũng phải có người bấm "Drone đã về trạm": bộ giả lập chỉ vẽ drone bay về, không tự xác nhận.
     @Test
-    void demoOrderWithoutPiReturnsBySimulatorAfterThreeStages() {
+    void demoOrderWaitsForTechnicianLikeRealOrder() {
         order.setFulfillmentMode("DEMO");
         when(missionRepository.findByReturnStatusIn(any())).thenReturn(List.of(mission));
-        returning(LocalDateTime.now().minusSeconds(30));
-        service.sweep(LocalDateTime.now());
-        assertEquals("RETURNING", mission.getReturnStatus());
-
-        returning(LocalDateTime.now().minusSeconds(46));
-        service.sweep(LocalDateTime.now());
-
-        assertEquals("RETURNED", mission.getReturnStatus());
-        assertEquals("SIMULATOR", mission.getReturnConfirmSource());
-        verify(lockerDroneClient).transitionDroneStatus(DRONE_ID,
-                new DroneStatusTransitionRequest("RETURNING", "IDLE", null, true, null, null));
-    }
-
-    /// F1-G22 — Pi của drone DEMO đã gửi telemetry một lần (thử trong nhà) rồi tắt: chặng về vẫn do bộ giả lập
-    /// xác nhận. Trước đây "đã từng gửi" không bao giờ hết hạn ⇒ drone kẹt RETURNING tới quá hạn ⇒ FAULT oan.
-    @Test
-    void demoOrderWhosePiWentOfflineStillReturnsBySimulator() {
-        order.setFulfillmentMode("DEMO");
-        telemetryRegistry.accept("DRN-01", mock(DroneTelemetryFrame.class), System.currentTimeMillis() - 10 * 60_000L);
-        when(missionRepository.findByReturnStatusIn(any())).thenReturn(List.of(mission));
-        returning(LocalDateTime.now().minusSeconds(46));
-
-        service.sweep(LocalDateTime.now());
-
-        assertEquals("RETURNED", mission.getReturnStatus());
-        assertEquals("SIMULATOR", mission.getReturnConfirmSource());
-    }
-
-    /// Pi còn gửi telemetry (drone DEMO thử thật trong nhà): KTV xác nhận như đơn thật, bộ giả lập không tự về.
-    @Test
-    void demoOrderWithActivePiWaitsForTechnician() {
-        order.setFulfillmentMode("DEMO");
-        telemetryRegistry.accept("DRN-01", mock(DroneTelemetryFrame.class), System.currentTimeMillis());
-        when(missionRepository.findByReturnStatusIn(any())).thenReturn(List.of(mission));
-        returning(LocalDateTime.now().minusSeconds(46));
+        returning(LocalDateTime.now().minusMinutes(10));
 
         service.sweep(LocalDateTime.now());
 
         assertEquals("RETURNING", mission.getReturnStatus());
+        assertNull(mission.getReturnConfirmSource());
+        verify(lockerDroneClient, never()).transitionDroneStatus(eq(DRONE_ID), any());
+        verify(historyRepository, never()).save(any());
+    }
+
+    /// F1-G24 — đơn DEMO quá 30 phút chưa ai bấm ⇒ drone FAULT kèm phiếu sự cố, như đơn thật.
+    @Test
+    void demoOrderOverdueFaultsDroneWithIncident() {
+        order.setFulfillmentMode("DEMO");
+        when(missionRepository.findByReturnStatusIn(any())).thenReturn(List.of(mission));
+        returning(LocalDateTime.now().minusMinutes(31));
+
+        service.sweep(LocalDateTime.now());
+
+        assertEquals("OVERDUE", mission.getReturnStatus());
+        ArgumentCaptor<DroneStatusTransitionRequest> request = ArgumentCaptor.forClass(DroneStatusTransitionRequest.class);
+        verify(lockerDroneClient).transitionDroneStatus(eq(DRONE_ID), request.capture());
+        assertEquals("FAULT", request.getValue().status());
+        assertTrue(request.getValue().createFaultReport());
+    }
+
+    /// F1-G24 — KTV đã phóng chuyến xác nhận được đơn DEMO như đơn thật.
+    @Test
+    void technicianConfirmsDemoOrder() {
+        order.setFulfillmentMode("DEMO");
+        returning(LocalDateTime.now().minusMinutes(2));
+
+        service.confirmByTechnician(ORDER_ID, TECHNICIAN_ID, 70, null);
+
+        assertEquals("RETURNED", mission.getReturnStatus());
+        assertEquals("TECHNICIAN", mission.getReturnConfirmSource());
+        assertEquals(TECHNICIAN_ID, mission.getReturnedByUserId());
+    }
+
+    /// F1-G24 — thông báo lúc bắt đầu bay về của đơn DEMO không hứa hệ thống tự xác nhận.
+    @Test
+    void demoStartAsksTechnicianToConfirm() {
+        order.setFulfillmentMode("DEMO");
+        drone("IN_FLIGHT");
+
+        service.start(order, mission);
+
+        ArgumentCaptor<NotificationRequest> notice = ArgumentCaptor.forClass(NotificationRequest.class);
+        verify(notificationClient).requestNotification(notice.capture());
+        assertTrue(notice.getValue().message().contains("Drone đã về trạm"));
+        assertTrue(!notice.getValue().message().contains("tự xác nhận"));
+    }
+
+    /// Dữ liệu cũ (trước F1-G24) do bộ giả lập xác nhận: nhãn ghi rõ không có người bấm.
+    @Test
+    void simulatorSourceLabelSaysNobodyPressed() {
+        assertTrue(DroneReturnFlightService.sourceLabel("SIMULATOR").contains("không phải KTV bấm"));
     }
 
     @Test
@@ -492,6 +510,33 @@ class DroneReturnFlightServiceTest {
         assertEquals("RETURNED", mission.getReturnStatus());
         assertEquals("TELEMETRY", mission.getReturnConfirmSource());
         assertEquals(55, mission.getReturnBatteryPercent());
+    }
+
+    /// F1-G24 — bán kính mặc định 3 m: đáp cách trạm ~5 m thì không tự xác nhận, KTV bấm tay.
+    @Test
+    void telemetryLandingFiveMetresAwayIsNotConfirmedByDefault() {
+        returning(LocalDateTime.now());
+        when(missionRepository.findFirstByDroneCodeAndReturnStatusInOrderByIdDesc(eq("DRN-01"), any()))
+                .thenReturn(Optional.of(mission));
+
+        service.onTelemetry("DRN-01", frame(10.84115, 106.8098, 55));
+
+        assertEquals("RETURNING", mission.getReturnStatus());
+    }
+
+    /// F1-G24 — admin đặt 0,3 m: đáp lệch ~2,5 m không tự xác nhận nữa.
+    @Test
+    void adminCanTightenStationRadiusToThirtyCentimetres() {
+        service = service(Map.of("app.drone.telemetry.arrival-radius-m", "0.3"));
+        returning(LocalDateTime.now());
+        when(missionRepository.findFirstByDroneCodeAndReturnStatusInOrderByIdDesc(eq("DRN-01"), any()))
+                .thenReturn(Optional.of(mission));
+
+        service.onTelemetry("DRN-01", frame(10.84112, 106.80981, 55));
+        assertEquals("RETURNING", mission.getReturnStatus());
+
+        service.onTelemetry("DRN-01", frame(10.8411, 106.8098, 55));
+        assertEquals("RETURNED", mission.getReturnStatus());
     }
 
     @Test

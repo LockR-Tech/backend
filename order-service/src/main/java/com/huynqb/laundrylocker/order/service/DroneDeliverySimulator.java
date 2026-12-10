@@ -75,12 +75,11 @@ public class DroneDeliverySimulator {
     }
 
     /// F1-G21 — đơn DEMO đã thả hàng mà drone không có Pi gửi telemetry: phát vị trí drone đang bay về trạm để
-    /// bản đồ vẽ được chặng về (DroneReturnFlightService tự xác nhận "đã về" sau cùng khoảng thời gian).
+    /// bản đồ vẽ được chặng về. Từ F1-G24 không tự xác nhận "đã về": KTV / admin bấm như đơn thật.
     /// Drone DEMO có Pi thật thì vị trí đến từ telemetry.
     private void broadcastReturnFlights(LocalDateTime now, long stageDelayMs) {
         for (DroneMission mission : missionRepository.findByReturnStatusIn(Set.of(DroneReturnFlightService.RETURNING))) {
-            // F1-G22 — Pi còn gửi thì vị trí đến từ telemetry; Pi đã tắt thì bộ giả lập phát tiếp (khớp
-            // DroneReturnFlightService.simulatedReturn, nếu không drone đứng yên ở 95 % quãng về).
+            // F1-G22 — Pi còn gửi thì vị trí đến từ telemetry; Pi đã tắt thì bộ giả lập phát tiếp.
             if (mission.getDroneCode() != null && telemetryRegistry.isPiActive(mission.getDroneCode())) {
                 continue;
             }
