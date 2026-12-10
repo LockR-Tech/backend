@@ -4,6 +4,8 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.huynqb.laundrylocker.iot.dto.BoxStatusUpdateRequest;
 import com.huynqb.laundrylocker.iot.dto.DeviceStatusRequest;
+import com.huynqb.laundrylocker.iot.model.GatewayDevice;
+import com.huynqb.laundrylocker.iot.repository.GatewayDeviceRepository;
 import com.huynqb.laundrylocker.iot.settings.TestIotRules;
 import org.eclipse.paho.mqttv5.client.MqttClient;
 import org.eclipse.paho.mqttv5.common.MqttMessage;
@@ -40,13 +42,22 @@ class LockerMqttServiceTest {
     // ─── Payload Pi gửi lên (mqtt-contract.md § 2.2) ───
     static final String PI_OPEN_RESULT = """
             {"commandId": "%s", "boxId": 12, "slotIndex": 3, "status": "SUCCESS", "hwState": "OPEN",
-             "errorCode": null, "errorMessage": "Door opened", "timestamp": "2026-09-27T10:00:03+00:00"}""";
+             "errorCode": null, "errorMessage": "Door opened", "timestamp": "2026-09-27T10:00:03+00:00",
+             "macAddress": "2C:CF:67:DB:C5:C3"}""";
     static final String PI_RESTART_RESULT = """
-            {"commandId": "%s", "status": "ACCEPTED", "timestamp": "2026-10-11T10:00:01+00:00"}""";
+            {"commandId": "%s", "status": "ACCEPTED", "timestamp": "2026-10-11T10:00:01+00:00",
+             "macAddress": "2C:CF:67:DB:C5:C3"}""";
     static final String PI_STATUS = """
-            {"slotIndex": 3, "boxId": 12, "hwState": "OPEN", "doorOpen": true, "timestamp": "2026-09-27T10:00:04+00:00"}""";
+            {"slotIndex": 3, "boxId": 12, "hwState": "OPEN", "doorOpen": true, "timestamp": "2026-09-27T10:00:04+00:00",
+             "macAddress": "2C:CF:67:DB:C5:C3"}""";
     static final String PI_STATUS_NO_BOX = """
-            {"slotIndex": 3, "hwState": "CLOSED", "doorOpen": false, "timestamp": "2026-09-27T10:00:09+00:00"}""";
+            {"slotIndex": 3, "hwState": "CLOSED", "doorOpen": false, "timestamp": "2026-09-27T10:00:09+00:00",
+             "macAddress": "2C:CF:67:DB:C5:C3"}""";
+    /// Nguồn khác trên cùng topic (VD máy giả lập cũ): không có MAC của bộ điều khiển.
+    static final String OTHER_STATUS_CLOSED = """
+            {"slotIndex": 3, "boxId": 12, "hwState": "CLOSED", "doorOpen": false}""";
+    static final String OTHER_OPEN_RESULT = """
+            {"commandId": "%s", "boxId": 12, "slotIndex": 3, "status": "SUCCESS", "hwState": "OPEN"}""";
     static final String PI_HEARTBEAT = """
             {"cabinetId": "1", "timestamp": "2026-09-27T10:01:00+00:00", "status": "online",
              "lockers": [{"slotIndex": 3, "hwState": "OPEN", "boxId": 12}],
@@ -60,6 +71,7 @@ class LockerMqttServiceTest {
     IotService iotService;
     GatewayProvisioningService provisioning;
     CabinetLayoutLookup layoutLookup;
+    GatewayDeviceRepository gateways;
     MqttClient client;
     LockerMqttService service;
 
@@ -71,11 +83,22 @@ class LockerMqttServiceTest {
         layoutLookup = mock(CabinetLayoutLookup.class);
         when(context.getBean(IotService.class)).thenReturn(iotService);
         when(context.getBean(GatewayProvisioningService.class)).thenReturn(provisioning);
+        gateways = mock(GatewayDeviceRepository.class);
+        when(gateways.findByLockerId(anyLong())).thenReturn(Optional.empty());
         service = new LockerMqttService(objectMapper, context,
-                TestIotRules.of(Map.of("app.iot.door-open-timeout-seconds", 45)), layoutLookup);
+                TestIotRules.of(Map.of("app.iot.door-open-timeout-seconds", 45)), layoutLookup,
+                new CabinetControllerGuard(gateways));
         client = mock(MqttClient.class);
         when(client.isConnected()).thenReturn(true);
         ReflectionTestUtils.setField(service, "client", client);
+    }
+
+    /// Admin đã gán bộ điều khiển `mac` cho tủ `lockerId`.
+    void assignController(long lockerId, String mac) {
+        GatewayDevice device = new GatewayDevice();
+        device.setMacAddress(mac);
+        device.setLockerId(lockerId);
+        when(gateways.findByLockerId(lockerId)).thenReturn(Optional.of(device));
     }
 
     JsonNode published(String topic) throws Exception {
@@ -198,6 +221,62 @@ class LockerMqttServiceTest {
 
         verify(iotService).updateStatus(new DeviceStatusRequest("2", 2L, "ONLINE"));
         verify(provisioning, never()).touch(any());
+    }
+
+    // ─── Chỉ nhận từ bộ điều khiển đã gán (mqtt-contract § 4) ───
+
+    @Test
+    void doorStatusFromAssignedControllerIsApplied() throws Exception {
+        assignController(1L, MAC.toLowerCase());
+
+        service.route("cabinet/1/locker/3/status", objectMapper.readTree(PI_STATUS));
+
+        verify(iotService).updateBoxStatus(new BoxStatusUpdateRequest(12L, "OPEN", 1L));
+    }
+
+    @Test
+    void doorStatusFromAnotherSourceIsIgnored() throws Exception {
+        assignController(1L, MAC);
+
+        service.route("cabinet/1/locker/3/status", objectMapper.readTree(OTHER_STATUS_CLOSED));
+        service.route("cabinet/1/locker/3/status", objectMapper.readTree(
+                PI_STATUS_NO_BOX.replace(MAC, "02:00:00:00:00:01")));
+
+        verify(iotService, never()).updateBoxStatus(any());
+    }
+
+    @Test
+    void resultFromAnotherSourceDoesNotCompleteCommand() throws Exception {
+        assignController(1L, MAC);
+        when(layoutLookup.slotIndexOf(1L, 12L)).thenReturn(Optional.of(3));
+        CompletableFuture<JsonNode> future = service.sendUnlockCommandAsync(1L, 12L);
+        String commandId = published("cabinet/1/command/open").get("commandId").asText();
+
+        service.handleMessage("cabinet/1/command/open/result", OTHER_OPEN_RESULT.formatted(commandId));
+        assertFalse(future.isDone(), "only the assigned controller can report the door opened");
+
+        service.handleMessage("cabinet/1/command/open/result", PI_OPEN_RESULT.formatted(commandId));
+        assertEquals("SUCCESS", future.get(1, TimeUnit.SECONDS).get("status").asText());
+    }
+
+    @Test
+    void heartbeatFromAnotherSourceDoesNotKeepCabinetOnline() throws Exception {
+        assignController(2L, MAC);
+
+        service.route("cabinet/2/heartbeat", objectMapper.readTree("{\"status\":\"ONLINE\"}"));
+        service.route("cabinet/2/heartbeat", objectMapper.readTree(PI_HEARTBEAT.replace(MAC, "02:00:00:00:00:01")));
+
+        verify(iotService, never()).updateStatus(any());
+        verify(provisioning).touch("02:00:00:00:00:01");
+    }
+
+    @Test
+    void heartbeatFromAssignedControllerKeepsCabinetOnline() throws Exception {
+        assignController(1L, MAC);
+
+        service.route("cabinet/1/heartbeat", objectMapper.readTree(PI_HEARTBEAT));
+
+        verify(iotService).updateStatus(new DeviceStatusRequest(MAC, 1L, "online"));
     }
 
     @Test
