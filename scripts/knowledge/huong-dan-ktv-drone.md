@@ -129,6 +129,7 @@ Hai chế độ thử — mô phỏng nhận diện trong phòng và chế độ
 - Drone đang gửi tín hiệu mà đáp trong bãi đáp của trạm nhà thì hệ thống **tự xác nhận**, không cần bấm. Đơn thử nghiệm (DEMO) cũng tự xác nhận, trừ khi drone thật đang gửi tín hiệu (khi đó chờ drone đáp hoặc bạn bấm xác nhận).
 - Pin bằng hoặc dưới ngưỡng nhận đơn (mặc định 20 %) thì drone chuyển **Đang sạc**, còn lại về **Sẵn sàng**.
 - Quá hạn (mặc định 30 phút từ lúc thả hàng, admin chỉnh ở Flight control) mà chưa ai xác nhận: drone chuyển **Lỗi** kèm phiếu sự cố, bạn và admin được báo. Drone về rồi vẫn bấm **Drone đã về trạm** để ghi nhận; drone giữ **Lỗi** tới khi phiếu sự cố hoàn tất.
+- **KTV tủ phụ trách trạm nhà** của drone cũng được báo và có nút **Drone đã về trạm** trên app KTV tủ (tab **Kiểm tra tủ**): ai đứng ở trạm thấy drone đáp trước thì bấm, nhập % pin như bạn. Ai bấm trước thì chuyến được ghi nhận; KTV tủ bấm thì bạn nhận thông báo "Drone đã về trạm".
 - Bạn hết ca hoặc không liên lạc được thì admin xác nhận thay ở chi tiết hành trình trên web.
 - Đơn của khách không bị ảnh hưởng: kiện đã nằm trong ô và người nhận lấy hàng như bình thường.
 

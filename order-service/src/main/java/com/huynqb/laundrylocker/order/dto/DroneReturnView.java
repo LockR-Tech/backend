@@ -22,7 +22,7 @@ public record DroneReturnView(
         LocalDateTime returnedAt,
         Long confirmedByUserId,
         String confirmedByName,
-        /// TECHNICIAN / ADMIN / TELEMETRY / SIMULATOR.
+        /// TECHNICIAN / STATION_TECHNICIAN (KTV tủ ở trạm, F1-G23) / ADMIN / TELEMETRY / SIMULATOR.
         String confirmSource,
         Integer batteryPercent,
         String note) {

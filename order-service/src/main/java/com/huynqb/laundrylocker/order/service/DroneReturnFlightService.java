@@ -12,6 +12,7 @@ import com.huynqb.laundrylocker.order.client.UserClient;
 import com.huynqb.laundrylocker.order.dto.DroneStatusTransitionRequest;
 import com.huynqb.laundrylocker.order.dto.DroneTelemetryFrame;
 import com.huynqb.laundrylocker.order.dto.DroneUnitDto;
+import com.huynqb.laundrylocker.order.dto.StationDroneReturnView;
 import com.huynqb.laundrylocker.order.dto.admin.LockerInfo;
 import com.huynqb.laundrylocker.order.model.DroneMission;
 import com.huynqb.laundrylocker.order.model.LockerOrder;
@@ -32,9 +33,13 @@ import org.springframework.util.StringUtils;
 
 import java.time.Duration;
 import java.time.LocalDateTime;
+import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 /**
  * F1-G19 — chặng drone bay về trạm nhà sau khi thả hàng.
@@ -43,6 +48,7 @@ import java.util.Set;
  * {@code return_status = RETURNING}. Chặng này kết thúc khi:
  * <ul>
  *   <li>KTV đã phóng nhiệm vụ bấm "Drone đã về trạm" và nhập mức pin (pin thấp ⇒ CHARGING, đủ ⇒ IDLE);</li>
+ *   <li>KTV tủ phụ trách trạm về (tủ nhà của drone) xác nhận thay trên app KTV tủ (F1-G23);</li>
  *   <li>admin xác nhận thay (KTV hết ca, mất liên lạc);</li>
  *   <li>drone thật gửi telemetry: đã đáp trong bán kính bãi đáp của trạm nhà (đơn STANDARD);</li>
  *   <li>đơn DEMO không có Pi gửi telemetry: bộ giả lập "bay về" sau ba nhịp chặng.</li>
@@ -75,6 +81,8 @@ public class DroneReturnFlightService {
     public static final String SOURCE_ADMIN = "ADMIN";
     public static final String SOURCE_TELEMETRY = "TELEMETRY";
     public static final String SOURCE_SIMULATOR = "SIMULATOR";
+    /// F1-G23 — KTV tủ phụ trách trạm về xác nhận (không phải KTV drone đã phóng chuyến).
+    public static final String SOURCE_STATION_TECHNICIAN = "STATION_TECHNICIAN";
 
     /// Bộ giả lập DEMO: drone "bay về" mất bằng ba nhịp chặng bay.
     static final int DEMO_RETURN_STAGES = 3;
@@ -147,6 +155,10 @@ public class DroneReturnFlightService {
         notifyQuietly(mission.getAssignedByUserId(), "Drone đang bay về trạm",
                 "Đơn " + order.getOrderCode() + ": drone " + droneLabel(mission) + " đã thả hàng và đang bay về trạm "
                         + station + ". Khi drone đáp, mở đơn và bấm \"Drone đã về trạm\".", order);
+        notifyStationTechnicianQuietly(mission, "Drone đang bay về trạm " + station,
+                "Drone " + droneLabel(mission) + " (đơn " + order.getOrderCode() + ") đã thả hàng và đang bay về trạm "
+                        + station + ". Khi drone đáp, mở tab \"Kiểm tra tủ\" trên app KTV tủ và bấm \"Drone đã về trạm\".",
+                order);
     }
 
     // ------------------------------------------------------------------ xác nhận đã về
@@ -158,10 +170,78 @@ public class DroneReturnFlightService {
         if (!Objects.equals(mission.getAssignedByUserId(), userId)) {
             throw new BusinessException(
                     "DRONE_MISSION_NOT_ASSIGNED_TO_USER",
-                    "Chỉ KTV đã phóng chuyến này mới xác nhận được drone đã về trạm",
+                    "Chỉ KTV đã phóng chuyến này (hoặc KTV tủ phụ trách trạm về) mới xác nhận được drone đã về trạm",
                     HttpStatus.FORBIDDEN);
         }
         confirm(mission, userId, SOURCE_TECHNICIAN, requireBattery(batteryPercent), note);
+    }
+
+    /// F1-G23 — KTV tủ phụ trách trạm về (tủ nhà của drone) xác nhận drone đã đáp, kèm mức pin: người đứng ở trạm
+    /// thấy drone về trước, không cần chờ KTV drone đã phóng chuyến.
+    @Transactional
+    public void confirmByStationTechnician(Long orderId, Long userId, Integer batteryPercent, String note) {
+        DroneMission mission = lockedPendingMission(orderId);
+        LockerInfo station = station(mission.getReturnStationId());
+        if (userId == null || station == null || !userId.equals(station.assignedTechnicianId())) {
+            throw new BusinessException(
+                    "DRONE_RETURN_NOT_STATION_TECHNICIAN",
+                    "Chỉ KTV tủ phụ trách trạm " + stationName(mission.getReturnStationId())
+                            + " mới xác nhận được drone đã về trạm này",
+                    HttpStatus.FORBIDDEN);
+        }
+        confirm(mission, userId, SOURCE_STATION_TECHNICIAN, requireBattery(batteryPercent), note);
+    }
+
+    /// F1-G23 — drone đang bay về (hoặc quá hạn chưa về) các trạm mà KTV tủ {@code userId} phụ trách, mới nhất trước.
+    /// Chỉ thông tin drone và trạm — không có dữ liệu khách của đơn.
+    @Transactional(readOnly = true)
+    public List<StationDroneReturnView> pendingAtStationsOf(Long userId) {
+        if (userId == null) {
+            return List.of();
+        }
+        List<DroneMission> pending = missionRepository.findByReturnStatusIn(PENDING);
+        Set<Long> stationIds = pending.stream()
+                .map(DroneMission::getReturnStationId)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toSet());
+        if (stationIds.isEmpty()) {
+            return List.of();
+        }
+        AdminReferenceResolver.Lookup<LockerInfo> stations = references.lockers(stationIds);
+        List<DroneMission> mine = pending.stream()
+                .filter(mission -> {
+                    LockerInfo station = stations.get(mission.getReturnStationId());
+                    return station != null && userId.equals(station.assignedTechnicianId());
+                })
+                .sorted(Comparator.comparing(DroneMission::getReturnStartedAt,
+                        Comparator.nullsLast(Comparator.reverseOrder())))
+                .toList();
+        if (mine.isEmpty()) {
+            return List.of();
+        }
+        Map<Long, String> orderCodes = new HashMap<>();
+        orderRepository.findAllById(mine.stream().map(DroneMission::getOrderId).toList())
+                .forEach(order -> orderCodes.put(order.getId(), order.getOrderCode()));
+        AdminReferenceResolver.Lookup<UserSummary> launchers =
+                references.users(mine.stream().map(DroneMission::getAssignedByUserId).toList());
+        int timeout = rules.droneReturnTimeoutMinutes();
+        return mine.stream().map(mission -> {
+            LockerInfo station = stations.get(mission.getReturnStationId());
+            UserSummary launcher = launchers.get(mission.getAssignedByUserId());
+            LocalDateTime startedAt = mission.getReturnStartedAt();
+            return new StationDroneReturnView(
+                    mission.getOrderId(),
+                    orderCodes.get(mission.getOrderId()),
+                    mission.getDroneUnitId(),
+                    mission.getDroneCode(),
+                    mission.getReturnStationId(),
+                    station == null ? null : station.name(),
+                    mission.getReturnStatus(),
+                    startedAt,
+                    timeout > 0 && startedAt != null ? startedAt.plusMinutes(timeout) : null,
+                    mission.getReturnOverdueAt(),
+                    launcher == null ? null : launcher.fullName());
+        }).toList();
     }
 
     /// Admin xác nhận thay khi KTV hết ca / không liên lạc được.
@@ -365,6 +445,9 @@ public class DroneReturnFlightService {
         String message = reason + ". Drone đã chuyển \"Lỗi\" kèm phiếu sự cố — kiểm tra vị trí drone. "
                 + "Khi drone về, vẫn bấm \"Drone đã về trạm\" ở đơn.";
         notifyQuietly(mission.getAssignedByUserId(), "Drone chưa về trạm", message, order);
+        notifyStationTechnicianQuietly(mission, "Drone chưa về trạm",
+                reason + ". Drone đã chuyển \"Lỗi\" kèm phiếu sự cố. Nếu thấy drone đáp ở trạm, "
+                        + "mở tab \"Kiểm tra tủ\" trên app KTV tủ và bấm \"Drone đã về trạm\".", order);
         notifyAdminsQuietly("Drone chưa về trạm", message, order);
     }
 
@@ -420,11 +503,19 @@ public class DroneReturnFlightService {
         if (lockerId == null) {
             return "nhà";
         }
+        LockerInfo locker = station(lockerId);
+        return locker != null && StringUtils.hasText(locker.name()) ? locker.name() : "#" + lockerId;
+    }
+
+    /// Tủ làm trạm về của drone; null khi không có hoặc locker-service lỗi.
+    private LockerInfo station(Long lockerId) {
+        if (lockerId == null) {
+            return null;
+        }
         try {
-            LockerInfo locker = references.lockers(List.of(lockerId)).get(lockerId);
-            return locker != null && StringUtils.hasText(locker.name()) ? locker.name() : "#" + lockerId;
+            return references.lockers(List.of(lockerId)).get(lockerId);
         } catch (RuntimeException ex) {
-            return "#" + lockerId;
+            return null;
         }
     }
 
@@ -435,6 +526,7 @@ public class DroneReturnFlightService {
     static String sourceLabel(String source) {
         return switch (source == null ? "" : source) {
             case SOURCE_TECHNICIAN -> "KTV xác nhận";
+            case SOURCE_STATION_TECHNICIAN -> "KTV tủ ở trạm xác nhận";
             case SOURCE_ADMIN -> "admin xác nhận";
             case SOURCE_TELEMETRY -> "telemetry tự xác nhận";
             case SOURCE_SIMULATOR -> "mô phỏng";
@@ -479,6 +571,24 @@ public class DroneReturnFlightService {
                     userId, title, message, NOTIFICATION_TYPE, order.getId(), "ORDER"));
         } catch (RuntimeException ignored) {
             // Trạng thái nhiệm vụ là nguồn sự thật; thông báo chỉ là kênh báo nhanh.
+        }
+    }
+
+    /// F1-G23 — loại riêng cho KTV tủ phụ trách trạm về: hộp thư KTV tủ hiện loại này, KTV drone và khách thì không.
+    static final String STATION_NOTIFICATION_TYPE = "DRONE_RETURN_STATION";
+
+    /// Báo KTV tủ phụ trách trạm về (bỏ qua nếu trạm chưa có KTV, hoặc KTV đó cũng là người đã phóng chuyến).
+    private void notifyStationTechnicianQuietly(DroneMission mission, String title, String message, LockerOrder order) {
+        LockerInfo station = station(mission.getReturnStationId());
+        Long technicianId = station == null ? null : station.assignedTechnicianId();
+        if (technicianId == null || technicianId.equals(mission.getAssignedByUserId())) {
+            return;
+        }
+        try {
+            notificationClient.requestNotification(new NotificationRequest(
+                    technicianId, title, message, STATION_NOTIFICATION_TYPE, order.getId(), "ORDER"));
+        } catch (RuntimeException ignored) {
+            // Danh sách "Drone đang bay về trạm" trên app KTV tủ vẫn hiện chuyến này.
         }
     }
 

@@ -55,6 +55,7 @@ class DroneReturnFlightServiceTest {
     private static final long DRONE_ID = 9L;
     private static final long STATION_ID = 3L;
     private static final long TECHNICIAN_ID = 77L;
+    private static final long STATION_TECHNICIAN_ID = 55L;
 
     @Mock private DroneMissionRepository missionRepository;
     @Mock private LockerOrderRepository orderRepository;
@@ -107,6 +108,13 @@ class DroneReturnFlightServiceTest {
     private void drone(String status) {
         when(lockerDroneClient.getDroneUnit(DRONE_ID))
                 .thenReturn(ApiResponse.ok("OK", "ok", new DroneUnitDto(DRONE_ID, STATION_ID, "DRN-01", status, 50, true)));
+    }
+
+    /// Trạm về có KTV tủ phụ trách (F1-G23).
+    private void stationTechnician(Long technicianId) {
+        when(references.lockers(anyCollection())).thenReturn(new AdminReferenceResolver.Lookup<>(
+                Map.of(STATION_ID, new LockerInfo(STATION_ID, 1L, "TU01", "Tủ FPT", "ACTIVE", "FPT",
+                        10.8411, 106.8098, true, "7", "READY", 12, 4, technicianId, true, null)), true));
     }
 
     private void returning(LocalDateTime startedAt) {
@@ -194,6 +202,115 @@ class DroneReturnFlightServiceTest {
 
         assertEquals("DRONE_MISSION_NOT_ASSIGNED_TO_USER", ex.getCode());
         assertEquals("RETURNING", mission.getReturnStatus());
+    }
+
+    @Test
+    void stationLockerTechnicianConfirmsAndLaunchingTechnicianIsNotified() {
+        stationTechnician(STATION_TECHNICIAN_ID);
+        returning(LocalDateTime.now().minusMinutes(4));
+
+        service.confirmByStationTechnician(ORDER_ID, STATION_TECHNICIAN_ID, 70, "Thấy drone đáp ở bãi");
+
+        assertEquals("RETURNED", mission.getReturnStatus());
+        assertEquals("STATION_TECHNICIAN", mission.getReturnConfirmSource());
+        assertEquals(STATION_TECHNICIAN_ID, mission.getReturnedByUserId());
+        assertEquals(70, mission.getReturnBatteryPercent());
+        verify(lockerDroneClient).transitionDroneStatus(DRONE_ID,
+                new DroneStatusTransitionRequest("RETURNING", "IDLE", null, true, STATION_TECHNICIAN_ID, 70));
+        ArgumentCaptor<OrderStatusHistory> history = ArgumentCaptor.forClass(OrderStatusHistory.class);
+        verify(historyRepository).save(history.capture());
+        assertTrue(history.getValue().getNote().contains("KTV tủ ở trạm xác nhận"));
+        ArgumentCaptor<NotificationRequest> notice = ArgumentCaptor.forClass(NotificationRequest.class);
+        verify(notificationClient).requestNotification(notice.capture());
+        assertEquals(TECHNICIAN_ID, notice.getValue().userId());
+        assertEquals("DRONE_RETURN_FLIGHT", notice.getValue().type());
+    }
+
+    @Test
+    void lockerTechnicianOfAnotherStationCannotConfirm() {
+        stationTechnician(STATION_TECHNICIAN_ID);
+        returning(LocalDateTime.now());
+
+        BusinessException ex = assertThrows(BusinessException.class,
+                () -> service.confirmByStationTechnician(ORDER_ID, 99L, 60, null));
+
+        assertEquals("DRONE_RETURN_NOT_STATION_TECHNICIAN", ex.getCode());
+        assertEquals("RETURNING", mission.getReturnStatus());
+    }
+
+    @Test
+    void stationWithoutLockerTechnicianCannotBeConfirmedFromTheLockerApp() {
+        returning(LocalDateTime.now());
+
+        BusinessException ex = assertThrows(BusinessException.class,
+                () -> service.confirmByStationTechnician(ORDER_ID, STATION_TECHNICIAN_ID, 60, null));
+
+        assertEquals("DRONE_RETURN_NOT_STATION_TECHNICIAN", ex.getCode());
+    }
+
+    @Test
+    void startAlsoTellsTheStationLockerTechnician() {
+        stationTechnician(STATION_TECHNICIAN_ID);
+        drone("IN_FLIGHT");
+
+        service.start(order, mission);
+
+        ArgumentCaptor<NotificationRequest> notice = ArgumentCaptor.forClass(NotificationRequest.class);
+        verify(notificationClient, org.mockito.Mockito.times(2)).requestNotification(notice.capture());
+        NotificationRequest toStation = notice.getAllValues().stream()
+                .filter(n -> n.userId().equals(STATION_TECHNICIAN_ID)).findFirst().orElseThrow();
+        assertEquals("DRONE_RETURN_STATION", toStation.type());
+        assertTrue(toStation.message().contains("Drone đã về trạm"));
+    }
+
+    @Test
+    void stationTechnicianWhoLaunchedTheFlightIsNotToldTwice() {
+        stationTechnician(TECHNICIAN_ID);
+        drone("IN_FLIGHT");
+
+        service.start(order, mission);
+
+        verify(notificationClient).requestNotification(any());
+    }
+
+    @Test
+    void overdueReturnAlsoAlertsTheStationLockerTechnician() {
+        stationTechnician(STATION_TECHNICIAN_ID);
+        returning(LocalDateTime.now().minusMinutes(31));
+        when(missionRepository.findByReturnStatusIn(any())).thenReturn(List.of(mission));
+
+        service.sweep(LocalDateTime.now());
+
+        ArgumentCaptor<NotificationRequest> notice = ArgumentCaptor.forClass(NotificationRequest.class);
+        verify(notificationClient, atLeastOnce()).requestNotification(notice.capture());
+        assertTrue(notice.getAllValues().stream().anyMatch(n -> n.userId().equals(STATION_TECHNICIAN_ID)
+                && "DRONE_RETURN_STATION".equals(n.type())));
+    }
+
+    @Test
+    void stationListShowsOnlyDronesReturningToTheTechniciansStations() {
+        stationTechnician(STATION_TECHNICIAN_ID);
+        returning(LocalDateTime.now().minusMinutes(10));
+        DroneMission elsewhere = new DroneMission();
+        elsewhere.setOrderId(22L);
+        elsewhere.setReturnStatus("RETURNING");
+        elsewhere.setReturnStationId(404L);
+        elsewhere.setReturnStartedAt(LocalDateTime.now());
+        when(missionRepository.findByReturnStatusIn(any())).thenReturn(List.of(mission, elsewhere));
+        when(orderRepository.findAllById(any())).thenReturn(List.of(order));
+        when(references.users(any())).thenReturn(new AdminReferenceResolver.Lookup<>(Map.of(), true));
+
+        var mine = service.pendingAtStationsOf(STATION_TECHNICIAN_ID);
+        var others = service.pendingAtStationsOf(99L);
+
+        assertEquals(1, mine.size());
+        assertEquals(ORDER_ID, mine.get(0).orderId());
+        assertEquals("ORD-21", mine.get(0).orderCode());
+        assertEquals("DRN-01", mine.get(0).droneCode());
+        assertEquals("Tủ FPT", mine.get(0).stationName());
+        assertEquals("RETURNING", mine.get(0).status());
+        assertEquals(mission.getReturnStartedAt().plusMinutes(30), mine.get(0).deadlineAt());
+        assertTrue(others.isEmpty());
     }
 
     @Test

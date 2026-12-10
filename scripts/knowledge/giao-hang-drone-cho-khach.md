@@ -124,7 +124,9 @@ Kỹ thuật viên có thể báo không lấy được hàng khi không gặp n
 
 - Hạn lấy hàng tính từ lúc drone thả kiện vào ô; ngày giờ cụ thể hiện trên đơn và trong thư gửi mã.
 - Quá hạn thì tính phí quá giờ theo số giờ trọn vẹn đã quá, có mức trần. Cần thanh toán phí này trên app trước khi mở ô.
-- Để quá lâu sau hạn, kiện có thể được chuyển vào kho lưu trữ và ô được giải phóng. Khi đó liên hệ Lock.R để nhận lại tại quầy.
+- Để quá lâu sau hạn (mặc định 72 giờ), đơn không lấy tại tủ được nữa: kỹ thuật viên mang kiện về quầy cửa hàng của tủ nhận, giống đơn gửi tủ. Người đặt và người nhận (có tài khoản hoặc email trên đơn) đều được báo lúc bắt đầu chuyển và khi kiện đã tới quầy.
+- Người đặt: màn theo dõi đơn drone có thẻ **Đồ đã chuyển về quầy** và nút **Nhận đồ tại quầy** (tình trạng mang về quầy, bản đồ, chỉ đường, gọi quầy, thanh toán số tiền còn thiếu).
+- Người nhận: thẻ đó dẫn tới quầy; chờ Lock.R báo kiện đã tới rồi mang điện thoại có số ghi trên đơn tới quầy. Nhân viên trao cho người gửi hoặc người nhận sau khi đối chiếu 4 số cuối điện thoại.
 - Thời hạn và mức phí xem ở "Bảng giá và thời hạn đang áp dụng".
 
 ## Khi nào huỷ được đơn drone?
