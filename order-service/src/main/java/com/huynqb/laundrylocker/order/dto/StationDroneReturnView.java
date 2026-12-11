@@ -18,5 +18,9 @@ public record StationDroneReturnView(
         LocalDateTime deadlineAt,
         LocalDateTime overdueAt,
         /// KTV drone đã phóng chuyến (để gọi khi cần).
-        String launchedByName) {
+        String launchedByName,
+        /// F1-G26 — pin đọc từ drone lúc này (xem {@link DroneReturnView#liveBatteryPercent()}); null ⇒ nhập tay.
+        Integer liveBatteryPercent,
+        String liveBatterySource,
+        LocalDateTime liveBatteryAt) {
 }

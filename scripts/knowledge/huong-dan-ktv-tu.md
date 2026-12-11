@@ -313,7 +313,7 @@ Khu vực nguy hiểm thì không mạo hiểm, chọn kết quả không an to�
 ## Drone bay về trạm tủ tôi phụ trách thì xác nhận thế nào?
 
 - Tủ bạn phụ trách là trạm nhà của drone: drone giao xong và đang bay về thì đầu tab **Kiểm tra tủ** hiện mục **Drone đang bay về trạm của bạn**, mỗi chuyến một thẻ: mã drone, mã đơn, hạn về và KTV drone đã phóng chuyến. Bạn cũng nhận thông báo; bấm vào sẽ mở tab này.
-- Drone đáp ở bãi đáp thì đọc % pin trên drone, bấm **Drone đã về trạm**, nhập số pin (bắt buộc, 0–100) và ghi chú nếu cần. Pin bằng hoặc dưới ngưỡng nhận đơn (mặc định 20 %) thì drone chuyển **Đang sạc**, còn lại **Sẵn sàng**.
+- Drone đáp ở bãi đáp thì bấm **Drone đã về trạm**. Drone có Pi gửi pin thì hộp hiện sẵn **Pin hiện tại** đọc từ Pixhawk, chỉ cần bấm xác nhận (số trên drone khác thì bấm **Sửa số pin**). Drone không gửi pin thì đọc % pin trên drone và nhập (0–100). Ghi chú tuỳ chọn. Pin bằng hoặc dưới ngưỡng nhận đơn (mặc định 20 %) thì drone chuyển **Đang sạc**, còn lại **Sẵn sàng**.
 - KTV drone đã phóng chuyến cũng xác nhận được; ai bấm trước thì chuyến được ghi nhận, người kia nhận thông báo. Bấm sau thì app báo chuyến đã được xác nhận.
 - Quá hạn về (mặc định 30 phút từ lúc thả hàng) mà chưa ai xác nhận: thẻ chuyển đỏ, drone chuyển **Lỗi** kèm phiếu sự cố và bạn được báo. Drone về sau đó vẫn bấm **Drone đã về trạm** để ghi nhận; drone giữ **Lỗi** tới khi phiếu hoàn tất.
 - Chỉ KTV tủ được giao phụ trách tủ đó mới thấy và bấm được; tủ chưa có người phụ trách thì KTV drone hoặc admin xác nhận.

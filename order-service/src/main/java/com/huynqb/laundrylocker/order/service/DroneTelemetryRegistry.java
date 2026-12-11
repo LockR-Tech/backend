@@ -76,6 +76,30 @@ public class DroneTelemetryRegistry {
         return isPiOnline(droneCode, PI_ACTIVE_WINDOW_MS, nowMs);
     }
 
+    /// F1-G26 — pin "sống" dùng khi KTV xác nhận drone đã về trạm: Pi còn gửi telemetry trong khoảng này và Pixhawk
+    /// báo pin dùng được (`batteryPercent()` đã loại pin cũ, 0 V cấp qua USB). Dài hơn khoảng "còn tín hiệu" vì drone
+    /// đứng ở trạm Pi gửi thưa hơn lúc bay.
+    public static final long LIVE_BATTERY_WINDOW_MS = 60_000;
+
+    /// Pin đọc từ drone: phần trăm, nguồn (`AUTOPILOT` / `VOLTAGE_ESTIMATE` / null) và lúc máy chủ nhận bản tin.
+    public record LiveBattery(int percent, String source, long receivedAtMs) {
+    }
+
+    public Optional<LiveBattery> liveBattery(String droneCode) {
+        return liveBattery(droneCode, System.currentTimeMillis());
+    }
+
+    Optional<LiveBattery> liveBattery(String droneCode, long nowMs) {
+        Entry entry = droneCode == null ? null : latest.get(droneCode);
+        if (entry == null || nowMs - entry.receivedAtMs() > LIVE_BATTERY_WINDOW_MS) {
+            return Optional.empty();
+        }
+        Integer percent = entry.frame().batteryPercent();
+        return percent == null
+                ? Optional.empty()
+                : Optional.of(new LiveBattery(percent, entry.frame().batteryPercentSource(), entry.receivedAtMs()));
+    }
+
     public Optional<DroneTelemetryFrame> latest(String droneCode) {
         Entry entry = droneCode == null ? null : latest.get(droneCode);
         return entry == null ? Optional.empty() : Optional.of(entry.frame());

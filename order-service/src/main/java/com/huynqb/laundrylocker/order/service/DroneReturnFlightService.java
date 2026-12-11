@@ -32,12 +32,15 @@ import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.util.StringUtils;
 
 import java.time.Duration;
+import java.time.Instant;
 import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
 
@@ -103,6 +106,14 @@ public class DroneReturnFlightService {
 
     @Autowired(required = false)
     private ObjectProvider<ActionLog> actionLog;
+
+    /// F1-G26 — pin Pi đọc từ Pixhawk: KTV xác nhận về trạm không phải nhập tay.
+    private DroneTelemetryRegistry telemetry;
+
+    @Autowired(required = false)
+    void setTelemetry(DroneTelemetryRegistry telemetry) {
+        this.telemetry = telemetry;
+    }
 
     public DroneReturnFlightService(
             DroneMissionRepository missionRepository,
@@ -172,7 +183,7 @@ public class DroneReturnFlightService {
                     "Chỉ KTV đã phóng chuyến này (hoặc KTV tủ phụ trách trạm về) mới xác nhận được drone đã về trạm",
                     HttpStatus.FORBIDDEN);
         }
-        confirm(mission, userId, SOURCE_TECHNICIAN, requireBattery(batteryPercent), note);
+        confirm(mission, userId, SOURCE_TECHNICIAN, resolveBattery(mission, batteryPercent), note);
     }
 
     /// F1-G23 — KTV tủ phụ trách trạm về (tủ nhà của drone) xác nhận drone đã đáp, kèm mức pin: người đứng ở trạm
@@ -188,7 +199,7 @@ public class DroneReturnFlightService {
                             + " mới xác nhận được drone đã về trạm này",
                     HttpStatus.FORBIDDEN);
         }
-        confirm(mission, userId, SOURCE_STATION_TECHNICIAN, requireBattery(batteryPercent), note);
+        confirm(mission, userId, SOURCE_STATION_TECHNICIAN, resolveBattery(mission, batteryPercent), note);
     }
 
     /// F1-G23 — drone đang bay về (hoặc quá hạn chưa về) các trạm mà KTV tủ {@code userId} phụ trách, mới nhất trước.
@@ -228,6 +239,7 @@ public class DroneReturnFlightService {
             LockerInfo station = stations.get(mission.getReturnStationId());
             UserSummary launcher = launchers.get(mission.getAssignedByUserId());
             LocalDateTime startedAt = mission.getReturnStartedAt();
+            DroneTelemetryRegistry.LiveBattery live = liveBattery(mission).orElse(null);
             return new StationDroneReturnView(
                     mission.getOrderId(),
                     orderCodes.get(mission.getOrderId()),
@@ -239,7 +251,10 @@ public class DroneReturnFlightService {
                     startedAt,
                     timeout > 0 && startedAt != null ? startedAt.plusMinutes(timeout) : null,
                     mission.getReturnOverdueAt(),
-                    launcher == null ? null : launcher.fullName());
+                    launcher == null ? null : launcher.fullName(),
+                    live == null ? null : live.percent(),
+                    live == null ? null : live.source(),
+                    live == null ? null : toLocalTime(live.receivedAtMs()));
         }).toList();
     }
 
@@ -247,7 +262,7 @@ public class DroneReturnFlightService {
     @Transactional
     public void confirmByAdmin(Long orderId, Long adminUserId, Integer batteryPercent, String note) {
         DroneMission mission = lockedPendingMission(orderId);
-        confirm(mission, adminUserId, SOURCE_ADMIN, requireBattery(batteryPercent), note);
+        confirm(mission, adminUserId, SOURCE_ADMIN, resolveBattery(mission, batteryPercent), note);
     }
 
     /**
@@ -466,11 +481,27 @@ public class DroneReturnFlightService {
         return mission;
     }
 
-    private static Integer requireBattery(Integer batteryPercent) {
-        if (batteryPercent == null || batteryPercent < 0 || batteryPercent > 100) {
-            throw new BusinessException("DRONE_RETURN_BATTERY_REQUIRED", "Nhập mức pin của drone (0–100 %)");
+    /// Pin người xác nhận nhập; bỏ trống ⇒ pin Pi đọc từ Pixhawk (F1-G26); drone không gửi pin ⇒ phải nhập tay.
+    private Integer resolveBattery(DroneMission mission, Integer batteryPercent) {
+        if (batteryPercent != null) {
+            if (batteryPercent < 0 || batteryPercent > 100) {
+                throw new BusinessException("DRONE_RETURN_BATTERY_REQUIRED", "Nhập mức pin của drone (0–100 %)");
+            }
+            return batteryPercent;
         }
-        return batteryPercent;
+        return liveBattery(mission)
+                .map(DroneTelemetryRegistry.LiveBattery::percent)
+                .orElseThrow(() -> new BusinessException(
+                        "DRONE_RETURN_BATTERY_REQUIRED",
+                        "Không đọc được pin từ drone (Pi chưa gửi số pin) — nhập mức pin của drone (0–100 %)"));
+    }
+
+    private Optional<DroneTelemetryRegistry.LiveBattery> liveBattery(DroneMission mission) {
+        return telemetry == null ? Optional.empty() : telemetry.liveBattery(mission.getDroneCode());
+    }
+
+    static LocalDateTime toLocalTime(long epochMs) {
+        return LocalDateTime.ofInstant(Instant.ofEpochMilli(epochMs), ZoneId.systemDefault());
     }
 
     private boolean atStation(DroneMission mission, DroneTelemetryFrame frame) {

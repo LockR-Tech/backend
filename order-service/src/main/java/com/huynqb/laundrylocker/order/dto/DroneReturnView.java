@@ -25,5 +25,11 @@ public record DroneReturnView(
         /// TECHNICIAN / STATION_TECHNICIAN (KTV tủ ở trạm, F1-G23) / ADMIN / TELEMETRY / SIMULATOR.
         String confirmSource,
         Integer batteryPercent,
-        String note) {
+        String note,
+        /// F1-G26 — pin đọc từ drone lúc này (Pi gửi trong 60 giây gần nhất), chỉ khi chặng về còn chờ xác nhận:
+        /// app hiện sẵn số, KTV chỉ bấm xác nhận. null ⇒ KTV nhập tay.
+        Integer liveBatteryPercent,
+        /// `AUTOPILOT` (Pixhawk báo) · `VOLTAGE_ESTIMATE` (Pi ước tính theo điện áp) · null.
+        String liveBatterySource,
+        LocalDateTime liveBatteryAt) {
 }
