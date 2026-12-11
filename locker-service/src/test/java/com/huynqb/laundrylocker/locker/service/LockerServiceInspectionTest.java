@@ -366,6 +366,72 @@ class LockerServiceInspectionTest {
         assertFalse(resolvedMsg.contains("Báo cáo lỗi tủ"), "Must not mention locker wording for drone report");
     }
 
+    // Drone chỉ chuyển MAINTENANCE khi KTV bấm "Bắt đầu kiểm tra"; nộp biên bản ĐẠT ⇒ về IDLE.
+    @Test
+    void startingDroneInspectionPutsDroneInMaintenanceUntilInspectionPasses() {
+        schedule.setLockerId(null);
+        schedule.setDroneUnitId(8L);
+        DroneUnit drone = new DroneUnit();
+        drone.setId(8L);
+        drone.setLockerId(LOCKER_ID);
+        drone.setCode("DRONE-08");
+        drone.setStatus(DroneStatus.IDLE);
+        when(droneUnitRepository.findById(8L)).thenReturn(Optional.of(drone));
+        when(droneUnitRepository.save(any(DroneUnit.class))).thenAnswer(invocation -> invocation.getArgument(0));
+        when(scheduleRepository.existsByDroneUnitIdAndActiveTrueAndInspectionStartedAtIsNotNull(8L))
+                .thenAnswer(invocation -> Boolean.TRUE.equals(schedule.getActive())
+                        && schedule.getInspectionStartedAt() != null);
+
+        service.startScheduleInspection(SCHEDULE_ID, TECH, false, "DRONE");
+
+        assertNotNull(schedule.getInspectionStartedAt());
+        assertEquals(DroneStatus.MAINTENANCE, drone.getStatus());
+
+        // Bấm lại (mở lại màn biên bản) không đổi mốc bắt đầu.
+        LocalDateTime startedAt = schedule.getInspectionStartedAt();
+        service.startScheduleInspection(SCHEDULE_ID, TECH, false, "DRONE");
+        assertEquals(startedAt, schedule.getInspectionStartedAt());
+
+        service.completeSchedule(SCHEDULE_ID, items("PASS", "PASS", "PASS"), TECH, false, "DRONE");
+
+        assertNull(schedule.getInspectionStartedAt());
+        assertEquals("PASSED", schedule.getLastResult());
+        assertEquals(DroneStatus.IDLE, drone.getStatus());
+    }
+
+    @Test
+    void droneInspectionCannotStartBeforeDueOrByAnotherTechnician() {
+        schedule.setLockerId(null);
+        schedule.setDroneUnitId(8L);
+
+        schedule.setNextDueAt(LocalDateTime.now().plusDays(3));
+        assertEquals("SCHEDULE_NOT_DUE", assertThrows(BusinessException.class,
+                () -> service.startScheduleInspection(SCHEDULE_ID, TECH, false, "DRONE")).getCode());
+
+        schedule.setNextDueAt(originalDue);
+        assertEquals("SCHEDULE_NOT_ASSIGNED", assertThrows(BusinessException.class,
+                () -> service.startScheduleInspection(SCHEDULE_ID, OTHER_TECH, false, "DRONE")).getCode());
+
+        assertNull(schedule.getInspectionStartedAt());
+        verify(droneUnitRepository, never()).save(any(DroneUnit.class));
+    }
+
+    @Test
+    void droneInspectionCannotStartWhileDroneIsFlying() {
+        schedule.setLockerId(null);
+        schedule.setDroneUnitId(8L);
+        DroneUnit drone = new DroneUnit();
+        drone.setId(8L);
+        drone.setCode("DRONE-08");
+        drone.setStatus(DroneStatus.IN_FLIGHT);
+        when(droneUnitRepository.findById(8L)).thenReturn(Optional.of(drone));
+
+        assertEquals("DRONE_ACTIVE_MISSION", assertThrows(BusinessException.class,
+                () -> service.startScheduleInspection(SCHEDULE_ID, TECH, false, "DRONE")).getCode());
+        assertNull(schedule.getInspectionStartedAt());
+        assertEquals(DroneStatus.IN_FLIGHT, drone.getStatus());
+    }
+
     // BUG-WF04-02 (WF04-041): KTV tủ không được thấy hay thao tác (claim/get/resolve) phiếu sự cố Drone.
     @Test
     void kioskReportEndpointsExcludeAndForbidDroneReports() {

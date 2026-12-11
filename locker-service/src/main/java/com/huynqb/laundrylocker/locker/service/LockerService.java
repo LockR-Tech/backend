@@ -2923,6 +2923,13 @@ public class LockerService {
         schedule.setNextDueAt(dueAt);
         schedule.setEndDate(normalizedEnd);
         schedule.setActive(true);
+        // Drone: tạo lịch định kỳ KHÔNG khoá drone — drone chỉ MAINTENANCE khi KTV bấm "Bắt đầu kiểm tra".
+        // Riêng thao tác "Chuyển sang Bảo trì" (putInMaintenance) là đưa drone vào bảo trì ngay.
+        boolean droneMaintenanceNow = targetDrone != null && Boolean.TRUE.equals(request.putInMaintenance());
+        if (droneMaintenanceNow) {
+            requireDroneWithoutActiveMission(targetDrone, "schedule maintenance");
+            schedule.setInspectionStartedAt(now);
+        }
         MaintenanceSchedule saved = scheduleRepository.save(schedule);
 
         if (targetLocker != null && Boolean.TRUE.equals(request.putInMaintenance())) {
@@ -2935,9 +2942,8 @@ public class LockerService {
                 publishLockerCatalogChanged(targetLocker.getId());
             }
         }
-        // Lịch Drone mới được xem là đang chờ nghiệm thu lần đầu, nên phải tạm dừng nhận chuyến bay.
-        if (saved.getDroneUnitId() != null) {
-            markDroneMaintenancePending(saved.getDroneUnitId(), admin ? null : actorUserId, saved.getTitle());
+        if (droneMaintenanceNow) {
+            markDroneMaintenanceStarted(saved.getDroneUnitId(), admin ? null : actorUserId, saved.getTitle());
         }
         if (saved.getAssignedTechnicianId() != null
                 && (admin || !Objects.equals(saved.getAssignedTechnicianId(), actorUserId))) {
@@ -3740,6 +3746,81 @@ public class LockerService {
         return completeScheduleInternal(id, req, actorUserId, admin, null);
     }
 
+    /// KTV bấm "Bắt đầu kiểm tra" lịch drone: khoá drone ở MAINTENANCE để không nhận chuyến bay
+    /// cho tới khi nộp biên bản (ĐẠT ⇒ IDLE, KHÔNG ĐẠT ⇒ FAULT). Gọi lại khi đã bắt đầu thì giữ nguyên.
+    @Transactional
+    public MaintenanceScheduleResponse startScheduleInspection(
+            Long id, Long actorUserId, boolean admin, String technicianTarget) {
+        MaintenanceSchedule schedule =
+                scheduleRepository
+                        .findById(id)
+                        .orElseThrow(() -> new NotFoundException("MaintenanceSchedule", id));
+        requireScheduleTarget(schedule, technicianTarget);
+        if (schedule.getDroneUnitId() == null) {
+            throw new BusinessException(
+                    "SCHEDULE_NOT_DRONE", "Chỉ lịch kiểm tra drone mới có bước bắt đầu kiểm tra",
+                    HttpStatus.BAD_REQUEST);
+        }
+        LocalDateTime now = LocalDateTime.now();
+        requireCanPerformInspection(schedule, actorUserId, admin, now);
+        if (schedule.getInspectionStartedAt() != null) {
+            return toSchedule(schedule);
+        }
+        DroneUnit unit = findDroneUnit(schedule.getDroneUnitId());
+        if (DroneStatus.onMission(unit.getStatus())) {
+            throw new BusinessException(
+                    "DRONE_ACTIVE_MISSION",
+                    "Drone " + unit.getCode() + " đang có nhiệm vụ bay, chưa thể bắt đầu kiểm tra",
+                    HttpStatus.CONFLICT);
+        }
+        schedule.setInspectionStartedAt(now);
+        MaintenanceSchedule saved = scheduleRepository.save(schedule);
+        appendDroneLog(unit.getId(), "Bắt đầu kiểm tra: " + saved.getTitle(), actorUserId);
+        synchronizeDroneOperationalStatus(unit.getId(), actorUserId);
+        return toSchedule(saved);
+    }
+
+    /// Điều kiện để thực hiện kỳ kiểm tra hiện tại (bắt đầu hoặc nộp biên bản). Trả về lượt giao thay đang hiệu lực.
+    private MaintenanceScheduleSubstitution requireCanPerformInspection(
+            MaintenanceSchedule schedule, Long actorUserId, boolean admin, LocalDateTime now) {
+        if (!Boolean.TRUE.equals(schedule.getActive())) {
+            throw new BusinessException("SCHEDULE_INACTIVE", "Lịch kiểm tra đã ngưng", HttpStatus.CONFLICT);
+        }
+        if (!admin && schedule.getEndDate() != null && now.isAfter(schedule.getEndDate())) {
+            throw new BusinessException("SCHEDULE_ENDED", "Lịch kiểm tra đã kết thúc", HttpStatus.CONFLICT);
+        }
+        if (!admin && schedule.getNextDueAt() != null && now.isBefore(schedule.getNextDueAt())) {
+            throw new BusinessException("SCHEDULE_NOT_DUE", "Lịch kiểm tra chưa đến hạn thực hiện", HttpStatus.CONFLICT);
+        }
+        // Kỳ quá hạn đã được Admin giao thay ⇒ chỉ KTV thay thế làm kỳ này; KTV phụ trách thiết bị làm các kỳ sau.
+        MaintenanceScheduleSubstitution activeSub = activeSubstitution(schedule);
+        Long performerId = activeSub != null ? activeSub.getSubstituteTechnicianId() : schedule.getAssignedTechnicianId();
+        if (!admin && performerId != null && !performerId.equals(actorUserId)) {
+            if (activeSub != null && Objects.equals(actorUserId, schedule.getAssignedTechnicianId())) {
+                String who = StringUtils.hasText(activeSub.getSubstituteTechnicianName())
+                        ? activeSub.getSubstituteTechnicianName()
+                        : "KTV #" + activeSub.getSubstituteTechnicianId();
+                throw new BusinessException(
+                        "SCHEDULE_SUBSTITUTED",
+                        "Kỳ kiểm tra này đã quá hạn và được Admin phân công cho KTV " + who
+                                + ". Các kỳ sau bạn vẫn phụ trách.",
+                        HttpStatus.FORBIDDEN);
+            }
+            throw new BusinessException(
+                    "SCHEDULE_NOT_ASSIGNED", "Chỉ KTV phụ trách lịch mới hoàn tất được lần kiểm tra",
+                    HttpStatus.FORBIDDEN);
+        }
+        Long pendingReportId = schedule.getPendingReportId();
+        if (pendingReportId != null && reportRepository.findById(pendingReportId)
+                .filter(r -> OPEN_REPORT_STATUSES.contains(r.getStatus())).isPresent()) {
+            throw new BusinessException(
+                    "SCHEDULE_PENDING_REPORT",
+                    "Lần kiểm tra trước chưa đạt — hoàn tất phiếu RPT-" + pendingReportId + " trước",
+                    HttpStatus.CONFLICT);
+        }
+        return activeSub;
+    }
+
     private MaintenanceScheduleResponse completeScheduleInternal(
             Long id, CompleteScheduleRequest req, Long actorUserId, boolean admin, String technicianTarget) {
         MaintenanceSchedule schedule =
@@ -3931,47 +4012,16 @@ public class LockerService {
         }
 
         // Trường hợp 2: KTV hoàn tất kiểm tra định kỳ (hoặc Admin ghi nhận trực tiếp cho dữ liệu/test cũ)
-        if (!Boolean.TRUE.equals(schedule.getActive())) {
-            throw new BusinessException("SCHEDULE_INACTIVE", "Lịch kiểm tra đã ngưng", HttpStatus.CONFLICT);
-        }
-        if (!admin && schedule.getEndDate() != null && now.isAfter(schedule.getEndDate())) {
-            throw new BusinessException("SCHEDULE_ENDED", "Lịch kiểm tra đã kết thúc", HttpStatus.CONFLICT);
-        }
-        if (!admin && schedule.getNextDueAt() != null && now.isBefore(schedule.getNextDueAt())) {
-            throw new BusinessException("SCHEDULE_NOT_DUE", "Lịch kiểm tra chưa đến hạn thực hiện", HttpStatus.CONFLICT);
-        }
-        // Kỳ quá hạn đã được Admin giao thay ⇒ chỉ KTV thay thế làm kỳ này; KTV phụ trách thiết bị làm các kỳ sau.
-        MaintenanceScheduleSubstitution activeSub = activeSubstitution(schedule);
+        MaintenanceScheduleSubstitution activeSub = requireCanPerformInspection(schedule, actorUserId, admin, now);
         Long performerId = activeSub != null ? activeSub.getSubstituteTechnicianId() : schedule.getAssignedTechnicianId();
-        if (!admin && performerId != null && !performerId.equals(actorUserId)) {
-            if (activeSub != null && Objects.equals(actorUserId, schedule.getAssignedTechnicianId())) {
-                String who = StringUtils.hasText(activeSub.getSubstituteTechnicianName())
-                        ? activeSub.getSubstituteTechnicianName()
-                        : "KTV #" + activeSub.getSubstituteTechnicianId();
-                throw new BusinessException(
-                        "SCHEDULE_SUBSTITUTED",
-                        "Kỳ kiểm tra này đã quá hạn và được Admin phân công cho KTV " + who
-                                + ". Các kỳ sau bạn vẫn phụ trách.",
-                        HttpStatus.FORBIDDEN);
-            }
-            throw new BusinessException(
-                    "SCHEDULE_NOT_ASSIGNED", "Chỉ KTV phụ trách lịch mới hoàn tất được lần kiểm tra",
-                    HttpStatus.FORBIDDEN);
-        }
-        Long pendingReportId = schedule.getPendingReportId();
-        if (pendingReportId != null && reportRepository.findById(pendingReportId)
-                .filter(r -> OPEN_REPORT_STATUSES.contains(r.getStatus())).isPresent()) {
-            throw new BusinessException(
-                    "SCHEDULE_PENDING_REPORT",
-                    "Lần kiểm tra trước chưa đạt — hoàn tất phiếu RPT-" + pendingReportId + " trước",
-                    HttpStatus.CONFLICT);
-        }
         InspectionOutcome outcome = evaluateInspection(schedule, req);
         // Cả lịch tủ và lịch drone khi KHÔNG ĐẠT đều mở phiếu sự cố, gắn pendingReportId và giữ nguyên hạn
         // kế tiếp cho tới khi phiếu được nghiệm thu xong (WF04-026, WF04-027 / BUG-WF04-01).
         boolean opensReport = outcome.failed()
                 && (schedule.getLockerId() != null || schedule.getDroneUnitId() != null);
 
+        // Kỳ này đã có biên bản ⇒ hết "đang kiểm tra"; drone được đồng bộ lại trạng thái ở dưới.
+        schedule.setInspectionStartedAt(null);
         schedule.setLastDoneAt(now);
         schedule.setLastResult(outcome.failed() ? "FAILED" : "PASSED");
         schedule.setPendingReportId(null);
@@ -4997,6 +5047,7 @@ public class LockerService {
         assertNotInspectionInProgress(schedule);
         cancelActiveSubstitutions(schedule, LocalDateTime.now());
         schedule.setActive(false);
+        schedule.setInspectionStartedAt(null);
         schedule.setDeletedAt(LocalDateTime.now());
         schedule.setDeletedBy(actorUserId);
         schedule.setDeletedReason(why);
@@ -5269,7 +5320,7 @@ public class LockerService {
             boolean maintenanceTicket = TICKET_TYPE_DRONE_MAINTENANCE.equalsIgnoreCase(openReport.getTicketType());
             targetStatus = maintenanceTicket ? DroneStatus.MAINTENANCE : DroneStatus.FAULT;
             reason = maintenanceTicket ? null : normalizeText(openReport.getDescription());
-        } else if (scheduleRepository.existsByDroneUnitIdAndActiveTrueAndLastDoneAtIsNull(droneUnitId)) {
+        } else if (scheduleRepository.existsByDroneUnitIdAndActiveTrueAndInspectionStartedAtIsNotNull(droneUnitId)) {
             targetStatus = DroneStatus.MAINTENANCE;
         } else {
             targetStatus = DroneStatus.IDLE;
@@ -5288,11 +5339,9 @@ public class LockerService {
         appendDroneLog(saved.getId(), "Đồng bộ trạng thái " + previous + " → " + targetStatus, actorUserId);
     }
 
-    private void markDroneMaintenancePending(Long droneUnitId, Long actorUserId, String scheduleTitle) {
-        DroneUnit unit = findDroneUnit(droneUnitId);
-        requireDroneWithoutActiveMission(unit, "schedule maintenance");
+    private void markDroneMaintenanceStarted(Long droneUnitId, Long actorUserId, String scheduleTitle) {
         synchronizeDroneOperationalStatus(droneUnitId, actorUserId);
-        appendDroneLog(unit.getId(), "Chờ nghiệm thu bảo trì: " + scheduleTitle, actorUserId);
+        appendDroneLog(droneUnitId, "Đưa vào bảo trì: " + scheduleTitle, actorUserId);
     }
 
     private LockerReport markDroneMaintenanceFailure(

@@ -538,6 +538,18 @@ public class LockerController {
                 lockerService.createSchedule(request, actorUserId, roles));
     }
 
+    /// KTV bấm "Bắt đầu kiểm tra" lịch drone ⇒ drone chuyển MAINTENANCE tới khi nộp biên bản.
+    @PostMapping("/api/maintenance/schedules/{id}/start")
+    public ApiResponse<MaintenanceScheduleResponse> maintenanceStartScheduleInspection(
+            @PathVariable Long id,
+            @RequestHeader(value = "X-User-Id", required = false) Long actorUserId,
+            @RequestHeader(value = "X-User-Roles", required = false) String roles) {
+        return ApiResponse.ok(
+                "SCHEDULE_INSPECTION_STARTED", "Inspection started",
+                lockerService.startScheduleInspection(
+                        id, actorUserId, UserRoles.isAdmin(roles), scheduleTargetForRoles(null, roles)));
+    }
+
     @PostMapping("/api/maintenance/schedules/{id}/complete")
     public ApiResponse<MaintenanceScheduleResponse> maintenanceCompleteSchedule(
             @PathVariable Long id,

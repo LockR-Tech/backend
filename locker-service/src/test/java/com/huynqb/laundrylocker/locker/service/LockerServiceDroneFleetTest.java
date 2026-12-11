@@ -962,7 +962,7 @@ class LockerServiceDroneFleetTest {
             s.setId(99L);
             return s;
         });
-        when(scheduleRepository.existsByDroneUnitIdAndActiveTrueAndLastDoneAtIsNull(1L)).thenReturn(true);
+        when(scheduleRepository.existsByDroneUnitIdAndActiveTrueAndInspectionStartedAtIsNotNull(1L)).thenReturn(true);
 
         com.huynqb.laundrylocker.locker.dto.MaintenanceScheduleResponse created = service.createSchedule(
                 new com.huynqb.laundrylocker.locker.dto.MaintenanceScheduleRequest(
@@ -980,6 +980,29 @@ class LockerServiceDroneFleetTest {
         ArgumentCaptor<DroneUnit> unitCaptor = ArgumentCaptor.forClass(DroneUnit.class);
         verify(droneUnitRepository, atLeastOnce()).save(unitCaptor.capture());
         assertEquals(DroneStatus.MAINTENANCE, unitCaptor.getValue().getStatus());
+    }
+
+    @Test
+    void creatingPeriodicDroneScheduleKeepsDroneAvailableUntilInspectionStarts() {
+        when(droneUnitRepository.findById(1L)).thenReturn(Optional.of(droneUnit(1L, 42L, DroneStatus.IDLE, 80)));
+        when(userClient.getUser(42L)).thenReturn(ApiResponse.ok(
+                new UserSummary(42L, null, null, "KTV Drone", "ACTIVE", java.util.Set.of("DRONE_TECHNICIAN"))));
+        ArgumentCaptor<MaintenanceSchedule> scheduleCaptor = ArgumentCaptor.forClass(MaintenanceSchedule.class);
+        when(scheduleRepository.save(scheduleCaptor.capture())).thenAnswer(inv -> {
+            MaintenanceSchedule s = inv.getArgument(0);
+            s.setId(100L);
+            return s;
+        });
+
+        service.createSchedule(
+                new com.huynqb.laundrylocker.locker.dto.MaintenanceScheduleRequest(
+                        null, 1L, "Kiểm tra định kỳ DRONE-01", 7, 42L, "NORMAL",
+                        "Kiểm tra cánh quạt & pin", null, java.time.LocalDateTime.now().plusDays(1)),
+                7L,
+                "ADMIN");
+
+        assertNull(scheduleCaptor.getValue().getInspectionStartedAt());
+        verify(droneUnitRepository, never()).save(any(DroneUnit.class));
     }
 
     @Test

@@ -29,7 +29,7 @@ Tài liệu nội bộ cho KTV tủ, KTV drone và admin.
 - Mỗi lịch nhắm **đúng một** thiết bị: một tủ hoặc một drone.
 - Checklist không được có hai tiêu chí trùng hoặc chứa nhau (so cả khi bỏ dấu).
 - Có ngày bắt đầu và ngày kết thúc thì chu kỳ không được dài hơn khoảng đó; ngày kết thúc không trước ngày bắt đầu.
-- Lịch drone mới tạo đưa drone sang **Đang bảo trì** cho tới lần kiểm tra đầu tiên đạt; drone đang giữ cho nhiệm vụ hoặc đang bay thì chưa tạo lịch được.
+- Tạo lịch kiểm tra định kỳ cho drone **không** khoá drone. Khi tới hạn, KTV drone bấm **Bắt đầu kiểm tra** thì drone chuyển **Đang bảo trì** (không nhận chuyến bay) cho tới khi nộp biên bản: đạt ⇒ về Sẵn sàng, không đạt ⇒ Lỗi kèm phiếu sự cố. Drone đang giữ cho nhiệm vụ hoặc đang bay thì chưa bắt đầu kiểm tra được. Riêng thao tác **Chuyển sang Bảo trì** (tạo phiếu bảo trì đột xuất) đưa drone vào Đang bảo trì ngay.
 - **KTV của lịch = KTV phụ trách thiết bị** (từ 04/12/2026): tạo lịch thì lịch tự giao cho KTV phụ trách tủ / drone; đổi KTV thiết bị (admin gán, hoặc KTV drone nhận / nhả phụ trách) thì mọi lịch của thiết bị chuyển theo. Sửa lịch không đổi được KTV khi thiết bị đã có KTV. Thiết bị chưa có KTV thì lịch chưa giao ai.
 - KTV được giao nhận thông báo. Lịch đang chờ nghiệm thu hoặc còn phiếu sự cố mở thì không xoá được.
 

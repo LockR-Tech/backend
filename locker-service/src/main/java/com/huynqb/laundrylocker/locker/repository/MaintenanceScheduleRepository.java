@@ -26,8 +26,8 @@ public interface MaintenanceScheduleRepository extends JpaRepository<Maintenance
 
     List<MaintenanceSchedule> findByDroneUnitIdAndDeletedAtIsNull(Long droneUnitId);
 
-    /** Lịch Drone vừa được tạo nhưng chưa có biên bản nghiệm thu lần đầu. */
-    boolean existsByDroneUnitIdAndActiveTrueAndLastDoneAtIsNull(Long droneUnitId);
+    /** Lịch Drone đang có KTV kiểm tra dở (đã bấm "Bắt đầu kiểm tra", chưa nộp biên bản). */
+    boolean existsByDroneUnitIdAndActiveTrueAndInspectionStartedAtIsNotNull(Long droneUnitId);
 
     /** Kiểm tra tủ còn phiếu bảo trì một lần đang chờ nghiệm thu hay không. */
     boolean existsByLockerIdAndActiveTrueAndIntervalDaysAndLastDoneAtIsNull(Long lockerId, Integer intervalDays);
