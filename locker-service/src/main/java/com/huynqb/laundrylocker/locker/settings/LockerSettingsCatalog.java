@@ -26,6 +26,7 @@ public class LockerSettingsCatalog implements SettingsCatalog {
     public static final String PENALTY_SUSPENDED_OVERDUE = "app.maintenance.penalty-suspended-overdue";
     public static final String REQUIRE_RESOLUTION_PHOTO = "app.maintenance.require-resolution-photo";
     public static final String SCHEDULE_REMINDER_LEAD_HOURS = "app.maintenance.schedule-reminder-lead-hours";
+    public static final String SCHEDULE_REMINDER_TIME = "app.maintenance.schedule-reminder-time";
     public static final String SCHEDULE_OVERDUE_ADMIN_ALERT_DAYS = "app.maintenance.schedule-overdue-admin-alert-days";
     public static final String REPORT_PHOTOS_PER_REQUEST_REPORTER = "app.maintenance.report-photos-per-request-reporter";
     public static final String REPORT_PHOTOS_PER_REQUEST_STAFF = "app.maintenance.report-photos-per-request-staff";
@@ -51,6 +52,12 @@ public class LockerSettingsCatalog implements SettingsCatalog {
             "800001,800002,800003,800004,800005,800006,800007,800008,800009,800010,800011,800012,800013";
     /// Tài khoản demo đăng nhập được (`*@demo.lockr.test`): 4 KTV tủ, 4 KTV drone, khách demo.
     static final String SEED_DEMO_USER_IDS = "800011,800012,800013,800014,800021,800022,800023,800024,800101";
+
+    /// Giờ gửi nhắc lịch kiểm tra định kỳ: chọn theo mốc 30 phút (00:00 … 23:30, giờ VN).
+    static final List<String> SCHEDULE_REMINDER_TIMES = java.util.stream.IntStream.range(0, 48)
+            .mapToObj(i -> "%02d:%02d".formatted(i / 2, (i % 2) * 30))
+            .toList();
+    static final String DEFAULT_SCHEDULE_REMINDER_TIME = "07:00";
 
     @Override
     public List<SettingDefinition> definitions() {
@@ -87,8 +94,14 @@ public class LockerSettingsCatalog implements SettingsCatalog {
                         "KTV phải có ít nhất một ảnh nghiệm thu mới hoàn tất được phiếu (admin không bị chặn).",
                         false).asPublic(),
                 integer(SCHEDULE_REMINDER_LEAD_HOURS, MAINTENANCE, "Nhắc lịch kiểm tra trước hạn",
-                        "Mỗi sáng (07:00) nhắc KTV 1 ngày trước hạn, trong ngày đến hạn và mỗi ngày sau khi quá hạn.",
+                        "Mỗi ngày vào giờ gửi nhắc, KTV được nhắc các lịch sẽ tới hạn trong số giờ này (làm tròn lên "
+                                + "theo ngày: 24 giờ = từ 1 ngày trước hạn, 72 giờ = từ 3 ngày trước hạn), rồi nhắc trong "
+                                + "ngày đến hạn và mỗi ngày sau khi quá hạn. 0 = không nhắc trước, chỉ nhắc từ ngày đến hạn.",
                         24, 0, 720, "giờ"),
+                string(SCHEDULE_REMINDER_TIME, MAINTENANCE, "Giờ gửi nhắc lịch kiểm tra định kỳ",
+                        "Mỗi ngày tới giờ này (giờ Việt Nam) hệ thống gửi nhắc lịch kiểm tra cho KTV và cảnh báo lịch "
+                                + "quá hạn cho quản trị viên; mỗi lịch nhắc tối đa một lần mỗi ngày.",
+                        DEFAULT_SCHEDULE_REMINDER_TIME, SCHEDULE_REMINDER_TIMES),
                 integer(SCHEDULE_OVERDUE_ADMIN_ALERT_DAYS, MAINTENANCE, "Cảnh báo admin khi lịch định kỳ quá hạn từ",
                         "Khi lịch kiểm tra định kỳ quá hạn từ số ngày này trở lên mà KTV chưa kiểm tra, "
                                 + "hệ thống gửi cảnh báo hằng ngày cho quản trị viên để xem xét đôn đốc hoặc đổi KTV.",

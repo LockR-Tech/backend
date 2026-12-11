@@ -4504,8 +4504,9 @@ public class LockerService {
         }
     }
 
-    /// Nhắc lịch kiểm tra định kỳ hằng ngày (theo giờ VN):
-    /// - KTV: nhắc 1 ngày trước hạn, trong ngày đến hạn, và mỗi ngày sau khi quá hạn (kèm số ngày quá hạn).
+    /// Nhắc lịch kiểm tra định kỳ hằng ngày (theo giờ VN, LockerScheduler gọi vào giờ gửi nhắc admin cấu hình):
+    /// - KTV: nhắc mỗi ngày từ N ngày trước hạn (N = "Nhắc lịch kiểm tra trước hạn" làm tròn lên theo ngày,
+    ///   0 = không nhắc trước), trong ngày đến hạn, và mỗi ngày sau khi quá hạn (kèm số ngày quá hạn).
     /// - Admin: khi lịch quá hạn từ `scheduleOverdueAdminAlertDays` ngày trở lên mà KTV chưa làm, gửi cảnh báo
     ///   hằng ngày khuyến nghị kiểm tra hoặc đổi KTV phụ trách.
     /// Bỏ qua lịch đã kết thúc, đang có phiếu sự cố mở, hoặc KTV đã kiểm tra xong đang chờ Admin ghi nhận.
@@ -4516,7 +4517,9 @@ public class LockerService {
         java.time.ZoneId sysZone = java.time.ZoneId.systemDefault();
         java.time.LocalDate todayVn = now.atZone(sysZone).withZoneSameInstant(vnZone).toLocalDate();
         LocalDateTime dayStartSystem = todayVn.atStartOfDay(vnZone).withZoneSameInstant(sysZone).toLocalDateTime();
-        LocalDateTime cutoff = todayVn.plusDays(2).atStartOfDay(vnZone).withZoneSameInstant(sysZone).toLocalDateTime();
+        int leadDays = rules.scheduleReminderLeadDays();
+        LocalDateTime cutoff = todayVn.plusDays(leadDays + 1L)
+                .atStartOfDay(vnZone).withZoneSameInstant(sysZone).toLocalDateTime();
         java.time.format.DateTimeFormatter vnDateFmt = java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy");
         int adminAlertDays = Math.max(1, rules.scheduleOverdueAdminAlertDays());
 
@@ -4556,7 +4559,7 @@ public class LockerService {
             java.time.LocalDate dueDayVn = schedule.getNextDueAt()
                     .atZone(sysZone).withZoneSameInstant(vnZone).toLocalDate();
             long daysUntilDue = java.time.temporal.ChronoUnit.DAYS.between(todayVn, dueDayVn);
-            if (daysUntilDue > 1) {
+            if (daysUntilDue > leadDays) {
                 continue;
             }
             // Mỗi ngày theo giờ VN chỉ gửi 1 lần (chống trùng nhiều instance)
@@ -4573,7 +4576,11 @@ public class LockerService {
 
             String ktvTitle;
             String ktvMessage;
-            if (daysUntilDue == 1) {
+            if (daysUntilDue > 1) {
+                ktvTitle = isLocker ? "Sắp đến hạn kiểm tra định kỳ" : "Sắp đến hạn kiểm tra drone";
+                ktvMessage = "Nhắc lịch: \"" + schedule.getTitle() + "\" tại " + target
+                        + " sẽ đến hạn kiểm tra sau " + daysUntilDue + " ngày (" + dueDateStr + ").";
+            } else if (daysUntilDue == 1) {
                 ktvTitle = isLocker ? "Sắp đến hạn kiểm tra định kỳ" : "Sắp đến hạn kiểm tra drone";
                 ktvMessage = "Nhắc lịch: \"" + schedule.getTitle() + "\" tại " + target
                         + " sẽ đến hạn kiểm tra vào ngày mai (" + dueDateStr + ").";

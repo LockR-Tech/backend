@@ -53,6 +53,21 @@ public class LockerRules {
         return settings.getInt(SCHEDULE_REMINDER_LEAD_HOURS);
     }
 
+    /// Số ngày nhắc trước hạn = số giờ cấu hình làm tròn lên theo ngày (24 giờ ⇒ 1 ngày, 25 giờ ⇒ 2 ngày, 0 ⇒ 0).
+    public int scheduleReminderLeadDays() {
+        int hours = Math.max(0, scheduleReminderLeadHours());
+        return (hours + 23) / 24;
+    }
+
+    /// Giờ (theo giờ VN) gửi nhắc lịch kiểm tra định kỳ mỗi ngày.
+    public java.time.LocalTime scheduleReminderTime() {
+        try {
+            return java.time.LocalTime.parse(settings.getString(SCHEDULE_REMINDER_TIME));
+        } catch (java.time.format.DateTimeParseException ex) {
+            return java.time.LocalTime.parse(DEFAULT_SCHEDULE_REMINDER_TIME);
+        }
+    }
+
     /// Số ngày quá hạn kiểm tra định kỳ để bắt đầu gửi cảnh báo hằng ngày cho Admin (cân nhắc đổi KTV).
     public int scheduleOverdueAdminAlertDays() {
         return settings.getInt(SCHEDULE_OVERDUE_ADMIN_ALERT_DAYS);

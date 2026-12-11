@@ -1,16 +1,27 @@
 package com.huynqb.laundrylocker.locker.service;
 
+import com.huynqb.laundrylocker.locker.settings.LockerRules;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
+
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.time.ZonedDateTime;
 
 @Slf4j
 @Component
 @RequiredArgsConstructor
 public class LockerScheduler {
 
+    private static final ZoneId VN_ZONE = ZoneId.of("Asia/Ho_Chi_Minh");
+
     private final LockerService lockerService;
+    private final LockerRules rules;
+
+    /// Ngày (giờ VN) đã chạy nhắc lịch kiểm tra định kỳ thành công trên instance này.
+    private volatile LocalDate lastReminderDay;
 
     // Backstop only: order-service's own sweep (every 15 min) already releases
     // a box when it auto-cancels the unconfirmed order holding it. This just
@@ -54,17 +65,31 @@ public class LockerScheduler {
         }
     }
 
-    // Giờ VN (JVM chạy UTC). Hằng ngày 07:00 nhắc KTV 1 ngày trước hạn, trong ngày hạn, mỗi ngày quá hạn
-    // và cảnh báo Admin khi lịch quá hạn nhiều ngày (chống nhắc trùng trong ngày khi nhiều instance cùng chạy).
-    @Scheduled(cron = "${app.maintenance.schedule-reminder-cron:0 0 7 * * *}", zone = "Asia/Ho_Chi_Minh")
+    // Giờ VN (JVM chạy UTC). Mỗi phút xem đã tới "Giờ gửi nhắc lịch kiểm tra định kỳ" (admin cấu hình, mặc định
+    // 07:00) chưa; tới giờ thì chạy nhắc 1 lần trong ngày: nhắc KTV trước hạn / trong ngày hạn / mỗi ngày quá hạn
+    // và cảnh báo Admin khi lịch quá hạn nhiều ngày. Khởi động lại sau giờ nhắc thì chạy bù ngay; nhiều instance
+    // cùng chạy không nhắc trùng vì mỗi lịch chỉ được đánh dấu đã nhắc 1 lần mỗi ngày trong DB.
+    @Scheduled(cron = "${app.maintenance.schedule-reminder-tick-cron:0 * * * * *}", zone = "Asia/Ho_Chi_Minh")
     public void remindDueSchedules() {
+        remindDueSchedulesAt(ZonedDateTime.now(VN_ZONE));
+    }
+
+    /// Chạy nhắc nếu đã tới giờ gửi nhắc và hôm nay (giờ VN) chưa chạy thành công. Lỗi ⇒ phút sau thử lại.
+    boolean remindDueSchedulesAt(ZonedDateTime nowVn) {
+        LocalDate today = nowVn.toLocalDate();
+        if (today.equals(lastReminderDay) || nowVn.toLocalTime().isBefore(rules.scheduleReminderTime())) {
+            return false;
+        }
         try {
             int reminded = lockerService.remindDueSchedules();
+            lastReminderDay = today;
             if (reminded > 0) {
                 log.info("Reminded technicians about {} due maintenance schedule(s)", reminded);
             }
+            return true;
         } catch (Exception ex) {
             log.warn("Maintenance schedule reminder failed: {}", ex.getMessage());
+            return false;
         }
     }
 }

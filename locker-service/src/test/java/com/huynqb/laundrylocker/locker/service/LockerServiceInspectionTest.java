@@ -523,6 +523,84 @@ class LockerServiceInspectionTest {
     }
 
     @Test
+    void reminderLeadHoursRoundUpToDaysBeforeDue() {
+        java.time.ZoneId vnZone = java.time.ZoneId.of("Asia/Ho_Chi_Minh");
+        java.time.ZoneId sysZone = java.time.ZoneId.systemDefault();
+        java.time.LocalDate todayVn = java.time.LocalDate.now(vnZone);
+        MaintenanceSchedule in3Days = new MaintenanceSchedule();
+        in3Days.setId(311L);
+        in3Days.setLockerId(LOCKER_ID);
+        in3Days.setTitle("Lịch 3 ngày nữa");
+        in3Days.setAssignedTechnicianId(TECH);
+        in3Days.setNextDueAt(todayVn.plusDays(3).atTime(9, 0).atZone(vnZone).withZoneSameInstant(sysZone).toLocalDateTime());
+        MaintenanceSchedule in4Days = new MaintenanceSchedule();
+        in4Days.setId(312L);
+        in4Days.setLockerId(LOCKER_ID);
+        in4Days.setTitle("Lịch 4 ngày nữa");
+        in4Days.setAssignedTechnicianId(TECH);
+        in4Days.setNextDueAt(todayVn.plusDays(4).atTime(9, 0).atZone(vnZone).withZoneSameInstant(sysZone).toLocalDateTime());
+        when(scheduleRepository.findByActiveTrueAndDeletedAtIsNullAndNextDueAtBefore(any()))
+                .thenReturn(List.of(in3Days, in4Days));
+        when(scheduleRepository.markDueNotifiedForDay(any(), any(), any())).thenReturn(1);
+
+        // 49–72 giờ ⇒ nhắc từ 3 ngày trước hạn.
+        LockerService withLead = serviceWith(java.util.Map.of(
+                com.huynqb.laundrylocker.locker.settings.LockerSettingsCatalog.SCHEDULE_REMINDER_LEAD_HOURS, 50));
+        assertEquals(1, withLead.remindDueSchedules());
+
+        ArgumentCaptor<DomainEvent> events = ArgumentCaptor.forClass(DomainEvent.class);
+        verify(rabbitTemplate).convertAndSend(
+                eq(DomainEventNames.EXCHANGE), eq(DomainEventNames.LOCKER_SCHEDULE_DUE), events.capture());
+        assertTrue(events.getValue().payload().get("message").toString().contains("sau 3 ngày"));
+        verify(scheduleRepository, never()).markDueNotifiedForDay(eq(312L), any(), any());
+        ArgumentCaptor<LocalDateTime> cutoff = ArgumentCaptor.forClass(LocalDateTime.class);
+        verify(scheduleRepository).findByActiveTrueAndDeletedAtIsNullAndNextDueAtBefore(cutoff.capture());
+        assertEquals(todayVn.plusDays(4).atStartOfDay(vnZone).withZoneSameInstant(sysZone).toLocalDateTime(),
+                cutoff.getValue());
+    }
+
+    @Test
+    void zeroLeadHoursSkipsTheDayBeforeReminder() {
+        java.time.ZoneId vnZone = java.time.ZoneId.of("Asia/Ho_Chi_Minh");
+        java.time.ZoneId sysZone = java.time.ZoneId.systemDefault();
+        java.time.LocalDate todayVn = java.time.LocalDate.now(vnZone);
+        MaintenanceSchedule tomorrow = new MaintenanceSchedule();
+        tomorrow.setId(321L);
+        tomorrow.setLockerId(LOCKER_ID);
+        tomorrow.setTitle("Lịch ngày mai");
+        tomorrow.setAssignedTechnicianId(TECH);
+        tomorrow.setNextDueAt(todayVn.plusDays(1).atTime(9, 0).atZone(vnZone).withZoneSameInstant(sysZone).toLocalDateTime());
+        MaintenanceSchedule today = new MaintenanceSchedule();
+        today.setId(322L);
+        today.setLockerId(LOCKER_ID);
+        today.setTitle("Lịch hôm nay");
+        today.setAssignedTechnicianId(TECH);
+        today.setNextDueAt(todayVn.atTime(9, 0).atZone(vnZone).withZoneSameInstant(sysZone).toLocalDateTime());
+        when(scheduleRepository.findByActiveTrueAndDeletedAtIsNullAndNextDueAtBefore(any()))
+                .thenReturn(List.of(tomorrow, today));
+        when(scheduleRepository.markDueNotifiedForDay(any(), any(), any())).thenReturn(1);
+
+        LockerService noLead = serviceWith(java.util.Map.of(
+                com.huynqb.laundrylocker.locker.settings.LockerSettingsCatalog.SCHEDULE_REMINDER_LEAD_HOURS, 0));
+        assertEquals(1, noLead.remindDueSchedules());
+
+        verify(scheduleRepository, never()).markDueNotifiedForDay(eq(321L), any(), any());
+        ArgumentCaptor<DomainEvent> events = ArgumentCaptor.forClass(DomainEvent.class);
+        verify(rabbitTemplate).convertAndSend(
+                eq(DomainEventNames.EXCHANGE), eq(DomainEventNames.LOCKER_SCHEDULE_DUE), events.capture());
+        assertTrue(events.getValue().payload().get("message").toString().contains("Hôm nay"));
+    }
+
+    private LockerService serviceWith(java.util.Map<String, ?> overrides) {
+        return new LockerService(
+                lockerRepository, boxRepository, reportRepository, repairLogRepository, scheduleRepository,
+                inspectionLogRepository, ratingRepository, droneUnitRepository, droneDeviceRepository, droneMaintenanceLogRepository,
+                droneIotLogRepository,
+                iotClient, userClient, orderClient, attachmentService, rabbitTemplate, TestLockerRules.of(overrides),
+                presenceRepository);
+    }
+
+    @Test
     void technicianCompletionNotifiesAdminsToRecordAndAppearsInAwaitingReviewFilter() {
         when(userClient.listByRole("ADMIN"))
                 .thenReturn(ApiResponse.ok(List.of(user(1L, "ADMIN"), user(2L, "ADMIN"))));
