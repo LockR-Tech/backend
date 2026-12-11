@@ -169,7 +169,7 @@ public class CabinetControlService {
         }
     }
 
-    private static void requireAdmin(String roles, String label) {
+    static void requireAdmin(String roles, String label) {
         if (!UserRoles.isAdmin(roles)) {
             throw new BusinessException("CABINET_ADMIN_ONLY",
                     "Chỉ quản trị viên được " + label, HttpStatus.FORBIDDEN);

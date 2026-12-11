@@ -325,6 +325,13 @@ public class LockerMqttService {
         if (mac != null) {
             applicationContext.getBean(GatewayProvisioningService.class).touch(mac);
         }
+        // Wi-Fi đang dùng (Pi có NetworkManager) — admin web xem cả khi tủ vừa mất kết nối.
+        if (data.hasNonNull("network")) {
+            CabinetNetworkCache networks = applicationContext.getBean(CabinetNetworkCache.class);
+            if (networks != null) {
+                networks.record(parseLongOrNull(topicLockerId), data.get("network"));
+            }
+        }
     }
 
     /// `cabinet/{lockerId}/locker/{slotIndex}/status` — ưu tiên `boxId` trong payload; Pi không
@@ -476,6 +483,25 @@ public class LockerMqttService {
         payload.put("commandId", commandId);
         payload.set("config", config);
         return sendCommandAsync(lockerId, "hw-config", commandId, payload);
+    }
+
+    /// Wi-Fi của Pi từ admin web (mqtt-contract § 2.1 `wifi`). `body` gồm `action` (status | scan | switch | add |
+    /// delete | priority | auto) và tham số; thêm `commandId`. Pi trả `…/wifi/result` {commandId, status, action,
+    /// result | errorCode, errorMessage}.
+    public CompletableFuture<JsonNode> sendWifiCommandAsync(Long lockerId, ObjectNode body) {
+        String commandId = UUID.randomUUID().toString();
+        ObjectNode payload = body.deepCopy();
+        payload.put("commandId", commandId);
+        return sendCommandAsync(lockerId, "wifi", commandId, payload);
+    }
+
+    /// Màn kiosk trên Pi từ admin web (mqtt-contract § 2.1 `kiosk`): `body` {mode?, message?, action?, lang?};
+    /// không có mode/action ⇒ chỉ hỏi trạng thái. Pi trả `…/kiosk/result` {commandId, status, kiosk}.
+    public CompletableFuture<JsonNode> sendKioskCommandAsync(Long lockerId, ObjectNode body) {
+        String commandId = UUID.randomUUID().toString();
+        ObjectNode payload = body.deepCopy();
+        payload.put("commandId", commandId);
+        return sendCommandAsync(lockerId, "kiosk", commandId, payload);
     }
 
     public CompletableFuture<JsonNode> sendPanelQueryAsync(Long lockerId) {
