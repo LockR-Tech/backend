@@ -30,6 +30,12 @@ public interface UserProfileRepository extends JpaRepository<UserProfile, Long> 
             """, nativeQuery = true)
     List<DeletedProfile> findDeleted();
 
+    /// Hồ sơ đã xoá mềm theo id (truy vấn gốc, không qua @SQLRestriction): lịch sử đơn, thanh toán, hoàn tiền
+    /// vẫn ghép được tên chủ cũ và admin vẫn mở được hồ sơ ở chế độ chỉ xem.
+    @Query(value = "SELECT * FROM {h-schema}user_profiles WHERE id IN (:ids) AND deleted_at IS NOT NULL",
+            nativeQuery = true)
+    List<UserProfile> findDeletedByIds(@Param("ids") java.util.Collection<Long> ids);
+
     interface DeletedProfile {
         Long getId();
 

@@ -190,15 +190,29 @@ public class UserProfileService {
                         "USER_NOT_FOUND", "No active user for email"));
     }
 
+    /// Trạng thái trả cho tài khoản đã xoá mềm trong tra cứu lịch sử / chi tiết admin (chỉ xem).
+    public static final String DELETED_STATUS = "DELETED";
+
     /// Tra cứu theo lô cho các màn hình báo cáo admin (order/payment-service ghép
-    /// tên khách). Id không tồn tại bị bỏ qua thay vì lỗi cả lô.
+    /// tên khách). Id không tồn tại bị bỏ qua thay vì lỗi cả lô. Tài khoản đã xoá mềm vẫn trả về
+    /// (giữ tên, `status = DELETED`) để lịch sử đơn, thanh toán, hoàn tiền không mất tên chủ cũ.
     @Transactional(readOnly = true)
     public List<UserSummary> getMany(java.util.Collection<Long> ids) {
         if (ids == null || ids.isEmpty()) {
             return List.of();
         }
         List<Long> distinct = ids.stream().filter(java.util.Objects::nonNull).distinct().toList();
-        return userProfileRepository.findAllById(distinct).stream().map(this::toSummary).toList();
+        List<UserSummary> result = new java.util.ArrayList<>(
+                userProfileRepository.findAllById(distinct).stream().map(this::toSummary).toList());
+        Set<Long> found = result.stream().map(UserSummary::id).collect(java.util.stream.Collectors.toSet());
+        List<Long> missing = distinct.stream().filter(id -> !found.contains(id)).toList();
+        if (!missing.isEmpty()) {
+            List<UserProfile> deleted = userProfileRepository.findDeletedByIds(missing);
+            if (deleted != null) {
+                deleted.forEach(user -> result.add(toSummary(user)));
+            }
+        }
+        return result;
     }
 
     @Transactional(readOnly = true)
@@ -237,9 +251,17 @@ public class UserProfileService {
     }
 
     /// Chi tiết một người dùng cho web admin (có createdAt/updatedAt); controller ghép provider từ auth.
+    /// Tài khoản đã xoá mềm vẫn mở được ở chế độ chỉ xem (status DELETED, kèm lúc/lý do xoá) để admin tra lịch sử.
     @Transactional(readOnly = true)
     public AdminUserView getAdminView(Long id) {
-        return toAdminView(find(id));
+        UserProfile user = userProfileRepository.findById(id).orElseGet(() -> {
+            List<UserProfile> deleted = userProfileRepository.findDeletedByIds(List.of(id));
+            if (deleted == null || deleted.isEmpty()) {
+                throw new NotFoundException("User", id);
+            }
+            return deleted.get(0);
+        });
+        return toAdminView(user);
     }
 
     /// Người dùng mới theo tháng, `months` tháng gần nhất tính cả tháng hiện tại (giờ Việt Nam),
@@ -384,7 +406,7 @@ public class UserProfileService {
                         + " "
                         + (u.getLastName() == null ? "" : u.getLastName()))
                         .trim(),
-                u.getStatus(),
+                effectiveStatus(u),
                 parseRoles(u.getRoles()),
                 u.getCreatedAt(),
                 u.getUpdatedAt(),
@@ -396,7 +418,14 @@ public class UserProfileService {
                 u.getTermsVersion(),
                 u.getBirthday(),
                 null,
-                null);
+                null,
+                u.getDeletedAt(),
+                u.getDeletedReason());
+    }
+
+    /// Tài khoản đã xoá mềm luôn báo `DELETED` (không còn đăng nhập được) dù cột status còn ACTIVE.
+    private static String effectiveStatus(UserProfile user) {
+        return user.getDeletedAt() != null ? DELETED_STATUS : user.getStatus();
     }
 
     private UserSummary toSummary(UserProfile user) {
@@ -410,7 +439,7 @@ public class UserProfileService {
                 user.getEmail(),
                 user.getPhoneNumber(),
                 fullName,
-                user.getStatus(),
+                effectiveStatus(user),
                 parseRoles(user.getRoles()),
                 user.getImageUrl(),
                 user.getLanguage());

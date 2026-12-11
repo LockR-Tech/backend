@@ -239,7 +239,8 @@ public class AdminPaymentQueryService {
     }
 
     private static PersonRef person(UserSummary u) {
-        return u == null ? null : new PersonRef(u.id(), u.fullName(), u.phoneNumber(), u.email());
+        return u == null ? null : new PersonRef(u.id(), u.fullName(), u.phoneNumber(), u.email(),
+                "DELETED".equalsIgnoreCase(u.status()));
     }
 
     /// Map.of()/Map.copyOf() ném NPE khi get(null) — mọi tra cứu theo id đi qua đây.

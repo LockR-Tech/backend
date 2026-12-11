@@ -63,6 +63,60 @@ class UserProfileServiceLookupTest {
     }
 
     @Test
+    void getManyKeepsNameOfDeletedAccountsForHistory() {
+        UserProfile active = new UserProfile();
+        active.setId(7L);
+        active.setFirstName("Nguyễn");
+        active.setLastName("An");
+        active.setStatus("ACTIVE");
+        UserProfile deleted = new UserProfile();
+        deleted.setId(44L);
+        deleted.setFirstName("Trần");
+        deleted.setLastName("Bình");
+        deleted.setStatus("ACTIVE");
+        deleted.setDeletedAt(java.time.LocalDateTime.of(2026, 12, 4, 10, 25));
+        when(repository.findAllById(List.of(7L, 44L))).thenReturn(List.of(active));
+        when(repository.findDeletedByIds(List.of(44L))).thenReturn(List.of(deleted));
+
+        List<UserSummary> result = service.getMany(List.of(7L, 44L));
+
+        assertEquals(2, result.size());
+        assertEquals("ACTIVE", result.get(0).status());
+        assertEquals("Trần Bình", result.get(1).fullName());
+        assertEquals(UserProfileService.DELETED_STATUS, result.get(1).status());
+    }
+
+    @Test
+    void adminViewOpensDeletedAccountReadOnly() {
+        UserProfile deleted = new UserProfile();
+        deleted.setId(44L);
+        deleted.setFirstName("Trần");
+        deleted.setLastName("Bình");
+        deleted.setRoles("CUSTOMER");
+        deleted.setStatus("ACTIVE");
+        deleted.setDeletedAt(java.time.LocalDateTime.of(2026, 12, 4, 10, 25));
+        deleted.setDeletedReason("Khách yêu cầu xoá");
+        when(repository.findById(44L)).thenReturn(java.util.Optional.empty());
+        when(repository.findDeletedByIds(List.of(44L))).thenReturn(List.of(deleted));
+
+        com.huynqb.laundrylocker.user.dto.AdminUserView view = service.getAdminView(44L);
+
+        assertEquals("Trần Bình", view.fullName());
+        assertEquals(UserProfileService.DELETED_STATUS, view.status());
+        assertEquals("Khách yêu cầu xoá", view.deletedReason());
+        assertEquals(java.time.LocalDateTime.of(2026, 12, 4, 10, 25), view.deletedAt());
+    }
+
+    @Test
+    void adminViewOfUnknownUserIsNotFound() {
+        when(repository.findById(99L)).thenReturn(java.util.Optional.empty());
+        when(repository.findDeletedByIds(List.of(99L))).thenReturn(List.of());
+
+        org.junit.jupiter.api.Assertions.assertThrows(
+                com.huynqb.laundrylocker.common.exception.NotFoundException.class, () -> service.getAdminView(99L));
+    }
+
+    @Test
     void getManyWithoutIdsSkipsDatabase() {
         assertTrue(service.getMany(List.of()).isEmpty());
         assertTrue(service.getMany(null).isEmpty());
