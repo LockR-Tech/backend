@@ -413,7 +413,8 @@ public class DroneDeliveryQueryService {
                 mission.getReturnStartedAt(),
                 null, null,
                 mission.getReturnedAt(),
-                null, null, null, null, null);
+                null, null, null, null, null,
+                null, null, null);
     }
 
     /// Trạm drone bay về; nhiệm vụ cũ chưa ghi thì là tủ gửi.
@@ -429,6 +430,9 @@ public class DroneDeliveryQueryService {
         }
         LockerInfo station = lockers.get(returnStationId(order, mission));
         int timeout = rules.droneReturnTimeoutMinutes();
+        DroneTelemetryRegistry.LiveBattery live = DroneReturnFlightService.isPending(mission.getReturnStatus())
+                ? telemetry.liveBattery(mission.getDroneCode()).orElse(null)
+                : null;
         return new DroneReturnView(
                 mission.getReturnStatus(),
                 DroneReturnFlightService.isPending(mission.getReturnStatus()),
@@ -445,7 +449,10 @@ public class DroneDeliveryQueryService {
                 name(users.get(mission.getReturnedByUserId())),
                 mission.getReturnConfirmSource(),
                 mission.getReturnBatteryPercent(),
-                mission.getReturnNote());
+                mission.getReturnNote(),
+                live == null ? null : live.percent(),
+                live == null ? null : live.source(),
+                live == null ? null : DroneReturnFlightService.toLocalTime(live.receivedAtMs()));
     }
 
     /// Hành trình cho khách, điều phối viên và admin: mọi dòng lịch sử (mới nhất trước) kèm người
