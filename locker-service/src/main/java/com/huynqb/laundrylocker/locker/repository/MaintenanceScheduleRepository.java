@@ -26,8 +26,13 @@ public interface MaintenanceScheduleRepository extends JpaRepository<Maintenance
 
     List<MaintenanceSchedule> findByDroneUnitIdAndDeletedAtIsNull(Long droneUnitId);
 
-    /** Lịch Drone đang có KTV kiểm tra dở (đã bấm "Bắt đầu kiểm tra", chưa nộp biên bản). */
-    boolean existsByDroneUnitIdAndActiveTrueAndInspectionStartedAtIsNotNull(Long droneUnitId);
+    /**
+     * Lịch Drone đang giữ drone ở MAINTENANCE: KTV đã bấm "Bắt đầu kiểm tra" và quản trị viên chưa ghi nhận ĐẠT.
+     * Không lọc `active` vì lịch một lần chuyển inactive ngay khi KTV nộp biên bản, trong lúc vẫn chờ nghiệm thu.
+     */
+    boolean existsByDroneUnitIdAndInspectionStartedAtIsNotNullAndDeletedAtIsNull(Long droneUnitId);
+
+    List<MaintenanceSchedule> findByDroneUnitIdAndInspectionStartedAtIsNotNullAndDeletedAtIsNull(Long droneUnitId);
 
     /** Kiểm tra tủ còn phiếu bảo trì một lần đang chờ nghiệm thu hay không. */
     boolean existsByLockerIdAndActiveTrueAndIntervalDaysAndLastDoneAtIsNull(Long lockerId, Integer intervalDays);

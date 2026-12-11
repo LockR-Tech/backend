@@ -313,6 +313,8 @@ class LockerServiceInspectionTest {
         drone.setStatus(DroneStatus.CHARGING);
         when(droneUnitRepository.findById(8L)).thenReturn(Optional.of(drone));
         when(droneUnitRepository.save(any(DroneUnit.class))).thenAnswer(invocation -> invocation.getArgument(0));
+        when(scheduleRepository.existsByDroneUnitIdAndInspectionStartedAtIsNotNullAndDeletedAtIsNull(8L))
+                .thenAnswer(invocation -> schedule.getInspectionStartedAt() != null);
 
         CompleteScheduleRequest failWithPhoto = new CompleteScheduleRequest(
                 null, null, null, null,
@@ -350,13 +352,14 @@ class LockerServiceInspectionTest {
                 () -> service.completeSchedule(SCHEDULE_ID, items("PASS", "PASS", "PASS"), TECH, false));
         assertEquals("SCHEDULE_PENDING_REPORT", pendingEx.getCode());
 
-        // Đóng phiếu RPT-200 -> dời hạn kế tiếp, xóa pendingReportId, đưa drone về IDLE và gửi thông báo đúng tên drone
+        // Đóng phiếu RPT-200 -> dời hạn kế tiếp, xóa pendingReportId, drone chờ QTV nghiệm thu (MAINTENANCE)
+        // và gửi thông báo đúng tên drone
         when(scheduleRepository.findByPendingReportId(200L)).thenReturn(List.of(schedule));
         service.resolveReportAndClearFault(200L, TECH, null, false);
 
         assertNull(schedule.getPendingReportId());
         assertTrue(schedule.getNextDueAt().isAfter(LocalDateTime.now().plusDays(29)));
-        assertEquals(DroneStatus.IDLE, drone.getStatus());
+        assertEquals(DroneStatus.MAINTENANCE, drone.getStatus());
 
         ArgumentCaptor<Object> events = ArgumentCaptor.forClass(Object.class);
         verify(rabbitTemplate, atLeastOnce()).convertAndSend(
@@ -366,21 +369,11 @@ class LockerServiceInspectionTest {
         assertFalse(resolvedMsg.contains("Báo cáo lỗi tủ"), "Must not mention locker wording for drone report");
     }
 
-    // Drone chỉ chuyển MAINTENANCE khi KTV bấm "Bắt đầu kiểm tra"; nộp biên bản ĐẠT ⇒ về IDLE.
+    // Drone chỉ chuyển MAINTENANCE khi KTV bấm "Bắt đầu kiểm tra"; KTV nộp ĐẠT vẫn giữ MAINTENANCE,
+    // quản trị viên ghi nhận ĐẠT ⇒ về IDLE.
     @Test
-    void startingDroneInspectionPutsDroneInMaintenanceUntilInspectionPasses() {
-        schedule.setLockerId(null);
-        schedule.setDroneUnitId(8L);
-        DroneUnit drone = new DroneUnit();
-        drone.setId(8L);
-        drone.setLockerId(LOCKER_ID);
-        drone.setCode("DRONE-08");
-        drone.setStatus(DroneStatus.IDLE);
-        when(droneUnitRepository.findById(8L)).thenReturn(Optional.of(drone));
-        when(droneUnitRepository.save(any(DroneUnit.class))).thenAnswer(invocation -> invocation.getArgument(0));
-        when(scheduleRepository.existsByDroneUnitIdAndActiveTrueAndInspectionStartedAtIsNotNull(8L))
-                .thenAnswer(invocation -> Boolean.TRUE.equals(schedule.getActive())
-                        && schedule.getInspectionStartedAt() != null);
+    void startingDroneInspectionHoldsDroneInMaintenanceUntilAdminAcceptsPass() {
+        DroneUnit drone = holdableDrone(DroneStatus.IDLE);
 
         service.startScheduleInspection(SCHEDULE_ID, TECH, false, "DRONE");
 
@@ -394,9 +387,72 @@ class LockerServiceInspectionTest {
 
         service.completeSchedule(SCHEDULE_ID, items("PASS", "PASS", "PASS"), TECH, false, "DRONE");
 
-        assertNull(schedule.getInspectionStartedAt());
         assertEquals("PASSED", schedule.getLastResult());
+        assertEquals(startedAt, schedule.getInspectionStartedAt());
+        assertEquals(DroneStatus.MAINTENANCE, drone.getStatus());
+
+        // KTV không tự đưa drone về hoạt động được khi chưa nghiệm thu.
+        drone.setAssignedTechnicianId(TECH);
+        assertEquals("DRONE_INSPECTION_AWAITING_REVIEW", assertThrows(BusinessException.class,
+                () -> service.updateDroneStatus(8L, DroneStatus.IDLE, null, TECH)).getCode());
+
+        MaintenanceInspectionLog ktvLog = savedLog();
+        ktvLog.setCreatedAt(LocalDateTime.now());
+        when(inspectionLogRepository.findFirstByScheduleIdOrderByCreatedAtDesc(SCHEDULE_ID))
+                .thenReturn(Optional.of(ktvLog));
+        when(userClient.getUser(1L)).thenReturn(ApiResponse.ok(user(1L, "ADMIN")));
+
+        service.completeSchedule(SCHEDULE_ID, items("PASS", "PASS", "PASS"), 1L, true, "DRONE");
+
+        assertNotNull(ktvLog.getAdminReviewedAt());
+        assertNull(schedule.getInspectionStartedAt());
         assertEquals(DroneStatus.IDLE, drone.getStatus());
+    }
+
+    // KTV nộp KHÔNG ĐẠT ⇒ FAULT theo phiếu; xử lý xong phiếu ⇒ MAINTENANCE chờ nghiệm thu; admin ghi nhận đạt ⇒ IDLE.
+    @Test
+    void failedDroneInspectionStaysOutOfServiceUntilAdminAcceptsAfterRepair() {
+        DroneUnit drone = holdableDrone(DroneStatus.IDLE);
+        service.startScheduleInspection(SCHEDULE_ID, TECH, false, "DRONE");
+
+        service.completeSchedule(SCHEDULE_ID, items("PASS", "FAIL", "PASS"), TECH, false, "DRONE");
+        assertEquals(DroneStatus.FAULT, drone.getStatus());
+        assertNotNull(schedule.getInspectionStartedAt());
+
+        ArgumentCaptor<LockerReport> reportCaptor = ArgumentCaptor.forClass(LockerReport.class);
+        verify(reportRepository, atLeastOnce()).save(reportCaptor.capture());
+        LockerReport opened = reportCaptor.getValue();
+        when(reportRepository.findById(200L)).thenReturn(Optional.of(opened));
+        when(scheduleRepository.findByPendingReportId(200L)).thenReturn(List.of(schedule));
+        service.resolveReportAndClearFault(200L, TECH, null, false);
+
+        assertEquals(DroneStatus.MAINTENANCE, drone.getStatus());
+
+        MaintenanceInspectionLog ktvLog = savedLog();
+        ktvLog.setCreatedAt(LocalDateTime.now());
+        when(inspectionLogRepository.findFirstByScheduleIdOrderByCreatedAtDesc(SCHEDULE_ID))
+                .thenReturn(Optional.of(ktvLog));
+        when(userClient.getUser(1L)).thenReturn(ApiResponse.ok(user(1L, "ADMIN")));
+
+        service.completeSchedule(SCHEDULE_ID, items("PASS", "PASS", "PASS"), 1L, true, "DRONE");
+
+        assertNull(schedule.getInspectionStartedAt());
+        assertEquals(DroneStatus.IDLE, drone.getStatus());
+    }
+
+    private DroneUnit holdableDrone(String status) {
+        schedule.setLockerId(null);
+        schedule.setDroneUnitId(8L);
+        DroneUnit drone = new DroneUnit();
+        drone.setId(8L);
+        drone.setLockerId(LOCKER_ID);
+        drone.setCode("DRONE-08");
+        drone.setStatus(status);
+        when(droneUnitRepository.findById(8L)).thenReturn(Optional.of(drone));
+        when(droneUnitRepository.save(any(DroneUnit.class))).thenAnswer(invocation -> invocation.getArgument(0));
+        when(scheduleRepository.existsByDroneUnitIdAndInspectionStartedAtIsNotNullAndDeletedAtIsNull(8L))
+                .thenAnswer(invocation -> schedule.getDeletedAt() == null && schedule.getInspectionStartedAt() != null);
+        return drone;
     }
 
     @Test

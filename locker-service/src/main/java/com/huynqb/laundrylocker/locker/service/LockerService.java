@@ -3746,8 +3746,8 @@ public class LockerService {
         return completeScheduleInternal(id, req, actorUserId, admin, null);
     }
 
-    /// KTV bấm "Bắt đầu kiểm tra" lịch drone: khoá drone ở MAINTENANCE để không nhận chuyến bay
-    /// cho tới khi nộp biên bản (ĐẠT ⇒ IDLE, KHÔNG ĐẠT ⇒ FAULT). Gọi lại khi đã bắt đầu thì giữ nguyên.
+    /// KTV bấm "Bắt đầu kiểm tra" lịch drone: khoá drone ở MAINTENANCE để không nhận chuyến bay cho tới khi
+    /// quản trị viên ghi nhận ĐẠT (KHÔNG ĐẠT ⇒ FAULT theo phiếu). Gọi lại khi đã bắt đầu thì giữ nguyên.
     @Transactional
     public MaintenanceScheduleResponse startScheduleInspection(
             Long id, Long actorUserId, boolean admin, String technicianTarget) {
@@ -3975,8 +3975,17 @@ public class LockerService {
                         shouldEscalate));
             }
 
+            // Drone chỉ trở lại hoạt động khi quản trị viên ghi nhận ĐẠT. Từ chối vòng 1 ⇒ vẫn giữ (phiếu mới
+            // đưa drone về FAULT, xử lý xong phiếu lại chờ nghiệm thu). Leo thang ⇒ tách khỏi lịch, drone theo phiếu khẩn cấp.
+            boolean releaseDrone = schedule.getDroneUnitId() != null && (!outcome.failed() || shouldEscalate);
+            if (releaseDrone) {
+                schedule.setInspectionStartedAt(null);
+            }
             MaintenanceSchedule saved = scheduleRepository.save(schedule);
             inspectionLogRepository.save(pendingAdminReviewLog);
+            if (releaseDrone) {
+                synchronizeDroneOperationalStatus(saved.getDroneUnitId(), actorUserId);
+            }
             Long reportedId = linkedReport != null
                     ? linkedReport.getId()
                     : (pendingAdminReviewLog.getAdminCreatedReportId() != null
@@ -4020,8 +4029,13 @@ public class LockerService {
         boolean opensReport = outcome.failed()
                 && (schedule.getLockerId() != null || schedule.getDroneUnitId() != null);
 
-        // Kỳ này đã có biên bản ⇒ hết "đang kiểm tra"; drone được đồng bộ lại trạng thái ở dưới.
-        schedule.setInspectionStartedAt(null);
+        // Drone: KTV nộp biên bản chưa trả drone về hoạt động — giữ MAINTENANCE tới khi quản trị viên ghi nhận ĐẠT
+        // (app cũ không gọi /start thì giữ từ lúc nộp). Admin tự ghi biên bản là đã nghiệm thu ⇒ nhả luôn.
+        if (schedule.getDroneUnitId() != null) {
+            schedule.setInspectionStartedAt(admin
+                    ? null
+                    : (schedule.getInspectionStartedAt() != null ? schedule.getInspectionStartedAt() : now));
+        }
         schedule.setLastDoneAt(now);
         schedule.setLastResult(outcome.failed() ? "FAILED" : "PASSED");
         schedule.setPendingReportId(null);
@@ -5320,7 +5334,7 @@ public class LockerService {
             boolean maintenanceTicket = TICKET_TYPE_DRONE_MAINTENANCE.equalsIgnoreCase(openReport.getTicketType());
             targetStatus = maintenanceTicket ? DroneStatus.MAINTENANCE : DroneStatus.FAULT;
             reason = maintenanceTicket ? null : normalizeText(openReport.getDescription());
-        } else if (scheduleRepository.existsByDroneUnitIdAndActiveTrueAndInspectionStartedAtIsNotNull(droneUnitId)) {
+        } else if (scheduleRepository.existsByDroneUnitIdAndInspectionStartedAtIsNotNullAndDeletedAtIsNull(droneUnitId)) {
             targetStatus = DroneStatus.MAINTENANCE;
         } else {
             targetStatus = DroneStatus.IDLE;
@@ -5453,6 +5467,13 @@ public class LockerService {
         DroneUnit unit = findDroneUnit(id);
         requireDroneOwnership(unit, actorUserId);
         validateManualDroneStatusChange(unit, status);
+        if (DRONE_OPERATIONAL_STATUSES.contains(status)
+                && scheduleRepository.existsByDroneUnitIdAndInspectionStartedAtIsNotNullAndDeletedAtIsNull(unit.getId())) {
+            throw new BusinessException(
+                    "DRONE_INSPECTION_AWAITING_REVIEW",
+                    "Drone " + unit.getCode() + " đang kiểm tra định kỳ, chỉ trở lại hoạt động khi quản trị viên ghi nhận đạt",
+                    HttpStatus.CONFLICT);
+        }
         return updateDroneStatusInternal(unit, status, reason, actorUserId, false, true, false, true);
     }
 
@@ -5460,6 +5481,14 @@ public class LockerService {
     public DroneUnitResponse updateDroneStatusAsAdmin(Long id, String status, String reason, Long actorUserId) {
         DroneUnit unit = findDroneUnit(id);
         validateManualDroneStatusChange(unit, status);
+        if (DRONE_OPERATIONAL_STATUSES.contains(status)) {
+            // Admin đưa drone về hoạt động là chấp nhận bỏ khoá của các lượt kiểm tra đang chờ.
+            for (MaintenanceSchedule held : scheduleRepository
+                    .findByDroneUnitIdAndInspectionStartedAtIsNotNullAndDeletedAtIsNull(unit.getId())) {
+                held.setInspectionStartedAt(null);
+                scheduleRepository.save(held);
+            }
+        }
         return updateDroneStatusInternal(unit, status, reason, actorUserId, false, true, false, false);
     }
 

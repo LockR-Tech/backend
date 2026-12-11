@@ -962,7 +962,7 @@ class LockerServiceDroneFleetTest {
             s.setId(99L);
             return s;
         });
-        when(scheduleRepository.existsByDroneUnitIdAndActiveTrueAndInspectionStartedAtIsNotNull(1L)).thenReturn(true);
+        when(scheduleRepository.existsByDroneUnitIdAndInspectionStartedAtIsNotNullAndDeletedAtIsNull(1L)).thenReturn(true);
 
         com.huynqb.laundrylocker.locker.dto.MaintenanceScheduleResponse created = service.createSchedule(
                 new com.huynqb.laundrylocker.locker.dto.MaintenanceScheduleRequest(

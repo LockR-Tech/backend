@@ -89,8 +89,9 @@ public class MaintenanceSchedule {
     @Column(name = "last_due_notified_at")
     private LocalDateTime lastDueNotifiedAt;
 
-    /// Lịch drone: KTV đã bấm "Bắt đầu kiểm tra" cho kỳ hiện tại (drone khoá MAINTENANCE tới khi nộp biên bản).
-    /// Xoá về null khi nộp biên bản hoặc xoá lịch.
+    /// Lịch drone: KTV đã bấm "Bắt đầu kiểm tra" cho kỳ hiện tại — drone khoá MAINTENANCE tới khi quản trị viên
+    /// ghi nhận ĐẠT. Xoá về null khi admin nghiệm thu đạt / leo thang, admin tự ghi biên bản, admin đưa drone về
+    /// hoạt động, hoặc xoá lịch.
     @Column(name = "inspection_started_at")
     private LocalDateTime inspectionStartedAt;
 
