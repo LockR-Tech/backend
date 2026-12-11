@@ -280,6 +280,47 @@ class LockerMqttServiceTest {
     }
 
     @Test
+    void heartbeatNetworkIsKeptForAdminWeb() throws Exception {
+        CabinetNetworkCache networks = new CabinetNetworkCache();
+        when(context.getBean(CabinetNetworkCache.class)).thenReturn(networks);
+        assignController(1L, MAC);
+
+        service.route("cabinet/1/heartbeat", objectMapper.readTree(PI_HEARTBEAT.replace("\"uptime\": 60",
+                "\"uptime\": 60, \"network\": {\"connected\": true, \"connection\": \"TH HOUSE P1\", "
+                        + "\"ssid\": \"TH HOUSE P1\", \"signal\": 72, \"band\": \"2.4 GHz\", \"channel\": 11, "
+                        + "\"ip\": \"192.168.0.102\", \"autoSwitch\": false}")));
+
+        JsonNode network = (JsonNode) networks.latest(1L).get("network");
+        assertEquals("TH HOUSE P1", network.get("ssid").asText());
+        assertEquals(72, network.get("signal").asInt());
+        verify(iotService).updateStatus(new DeviceStatusRequest(MAC, 1L, "online"));
+    }
+
+    @Test
+    void wifiAndKioskCommandsFollowContract() throws Exception {
+        CompletableFuture<JsonNode> wifi = service.sendWifiCommandAsync(1L,
+                objectMapper.createObjectNode().put("action", "switch").put("name", "FPTU_Library"));
+        JsonNode sent = published("cabinet/1/command/wifi");
+        assertEquals("switch", sent.get("action").asText());
+        assertEquals("FPTU_Library", sent.get("name").asText());
+        service.handleMessage("cabinet/1/command/wifi/result", """
+                {"commandId": "%s", "status": "SUCCESS", "action": "switch",
+                 "result": {"switching": true, "from": "TH HOUSE P1", "to": "FPTU_Library", "trigger": "admin"},
+                 "timestamp": "2026-12-11T10:00:00+00:00"}""".formatted(sent.get("commandId").asText()));
+        assertEquals("admin", wifi.get(1, TimeUnit.SECONDS).path("result").path("trigger").asText());
+
+        CompletableFuture<JsonNode> kiosk = service.sendKioskCommandAsync(1L,
+                objectMapper.createObjectNode().put("mode", "maintenance").put("message", "Bảo trì"));
+        sent = published("cabinet/1/command/kiosk");
+        assertEquals("maintenance", sent.get("mode").asText());
+        service.handleMessage("cabinet/1/command/kiosk/result", """
+                {"commandId": "%s", "status": "SUCCESS", "kiosk": {"mode": "maintenance", "message": "Bảo trì",
+                 "reloadSeq": 0, "homeSeq": 0, "langSeq": 0, "kioskOnline": true, "showing": "maintenance"}}"""
+                .formatted(sent.get("commandId").asText()));
+        assertEquals("maintenance", kiosk.get(1, TimeUnit.SECONDS).path("kiosk").path("showing").asText());
+    }
+
+    @Test
     void provisioningMessagesAreRouted() throws Exception {
         JsonNode discovery = objectMapper.readTree(PI_DISCOVERY);
         service.route("iot/" + MAC + "/discovery/result", discovery);

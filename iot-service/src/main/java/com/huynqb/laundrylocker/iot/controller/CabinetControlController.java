@@ -22,6 +22,7 @@ public class CabinetControlController {
     private final CabinetControlService control;
     private final CabinetHardwareConfigService hardware;
     private final com.huynqb.laundrylocker.iot.service.CabinetCommissioningService commissioning;
+    private final com.huynqb.laundrylocker.iot.service.CabinetNetworkService network;
 
     /// Lắp đặt tủ (F3-G12): Pi đang online chưa gán tủ — KTV chọn khi không quét được QR kiosk.
     @GetMapping("/api/locker-technician/cabinet/{lockerId}/controller/candidates")
@@ -71,6 +72,40 @@ public class CabinetControlController {
             @RequestHeader(value = "X-User-Roles", required = false) String roles) {
         return ApiResponse.ok("CABINET_HW_APPLY", "Đã gửi cấu hình xuống tủ",
                 hardware.apply(lockerId, userId, roles));
+    }
+
+    /// Wi-Fi của tủ: `live` (hỏi thẳng Pi) + `lastReport` (heartbeat gần nhất, còn khi tủ mất kết nối).
+    @GetMapping("/api/locker-technician/cabinet/{lockerId}/network")
+    public ApiResponse<Map<String, Object>> network(
+            @PathVariable Long lockerId,
+            @RequestHeader(value = "X-User-Id", required = false) Long userId,
+            @RequestHeader(value = "X-User-Roles", required = false) String roles) {
+        return ApiResponse.ok(network.network(lockerId, userId, roles));
+    }
+
+    /// Lệnh Wi-Fi (chỉ ADMIN): action = scan | switch {name} | add {ssid, password?, priority?} | delete {name}
+    /// | priority {name, priority} | auto {enabled?, marginPercent?, minSignal?, intervalSeconds?}.
+    @PostMapping("/api/locker-technician/cabinet/{lockerId}/network/wifi/{action}")
+    public ApiResponse<Map<String, Object>> wifi(
+            @PathVariable Long lockerId,
+            @PathVariable String action,
+            @RequestBody(required = false) Map<String, Object> body,
+            @RequestHeader(value = "X-User-Id", required = false) Long userId,
+            @RequestHeader(value = "X-User-Roles", required = false) String roles) {
+        return ApiResponse.ok("CABINET_WIFI", "Đã gửi lệnh Wi-Fi",
+                network.wifi(lockerId, action, body, userId, roles));
+    }
+
+    /// Màn kiosk trên Pi (chỉ ADMIN). Body: {mode?: customer|status|maintenance, message?,
+    /// action?: reload|home|lang, lang?: vi|en}. Trạng thái kiosk hiện tại nằm trong `panel` (`result.kiosk`).
+    @PostMapping("/api/locker-technician/cabinet/{lockerId}/kiosk")
+    public ApiResponse<Map<String, Object>> kiosk(
+            @PathVariable Long lockerId,
+            @RequestBody(required = false) Map<String, Object> body,
+            @RequestHeader(value = "X-User-Id", required = false) Long userId,
+            @RequestHeader(value = "X-User-Roles", required = false) String roles) {
+        return ApiResponse.ok("CABINET_KIOSK", "Đã gửi lệnh màn kiosk",
+                network.kiosk(lockerId, body, userId, roles));
     }
 
     /// Trạng thái các trục nắp của tủ (để trang điều khiển hiển thị).
