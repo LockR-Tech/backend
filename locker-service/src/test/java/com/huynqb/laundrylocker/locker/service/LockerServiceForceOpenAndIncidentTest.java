@@ -183,6 +183,19 @@ class LockerServiceForceOpenAndIncidentTest {
         verifyNoInteractions(iotClient);
     }
 
+    @Test
+    void reportOfAnotherBoxIsRejectedBeforeOpening() {
+        // F3-G29: phiếu báo ô khác cùng tủ ⇒ không mở, không ghi nhật ký vào phiếu người báo.
+        report.setBoxId(BOX_ID + 1);
+
+        BusinessException ex = assertThrows(BusinessException.class, () -> service.forceOpen(
+                BOX_ID, TECH, new ForceOpenRequest("Lý do", null, null, 100L), false));
+
+        assertEquals("FORCE_OPEN_REPORT_BOX_MISMATCH", ex.getCode());
+        verifyNoInteractions(iotClient);
+        verify(repairLogRepository, never()).save(any());
+    }
+
     // ─── Xử lý sự cố ô ───
 
     @Test

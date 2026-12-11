@@ -322,6 +322,55 @@ class DroneReturnFlightServiceTest {
         assertEquals("DRONE_RETURN_BATTERY_REQUIRED", ex.getCode());
     }
 
+    /// F1-G26 — KTV không nhập pin: dùng pin Pi vừa đọc từ Pixhawk, pin thấp vẫn chuyển drone sang sạc.
+    @Test
+    void missingBatteryUsesLiveTelemetryFromThePi() {
+        returning(LocalDateTime.now());
+        DroneTelemetryRegistry registry = mock(DroneTelemetryRegistry.class);
+        when(registry.liveBattery("DRN-01")).thenReturn(Optional.of(
+                new DroneTelemetryRegistry.LiveBattery(18, "AUTOPILOT", System.currentTimeMillis())));
+        service.setTelemetry(registry);
+
+        service.confirmByTechnician(ORDER_ID, TECHNICIAN_ID, null, null);
+
+        assertEquals(18, mission.getReturnBatteryPercent());
+        verify(lockerDroneClient).transitionDroneStatus(DRONE_ID,
+                new DroneStatusTransitionRequest("RETURNING", "CHARGING", null, true, TECHNICIAN_ID, 18));
+    }
+
+    /// F1-G26 — số KTV nhập vẫn thắng pin telemetry (KTV đọc trên drone khi Pixhawk báo sai).
+    @Test
+    void enteredBatteryWinsOverTelemetry() {
+        returning(LocalDateTime.now());
+        DroneTelemetryRegistry registry = mock(DroneTelemetryRegistry.class);
+        when(registry.liveBattery("DRN-01")).thenReturn(Optional.of(
+                new DroneTelemetryRegistry.LiveBattery(18, "AUTOPILOT", System.currentTimeMillis())));
+        service.setTelemetry(registry);
+
+        service.confirmByTechnician(ORDER_ID, TECHNICIAN_ID, 70, null);
+
+        assertEquals(70, mission.getReturnBatteryPercent());
+    }
+
+    @Test
+    void stationListCarriesLiveBattery() {
+        stationTechnician(STATION_TECHNICIAN_ID);
+        returning(LocalDateTime.now());
+        when(missionRepository.findByReturnStatusIn(any())).thenReturn(List.of(mission));
+        when(orderRepository.findAllById(any())).thenReturn(List.of(order));
+        when(references.users(any())).thenReturn(new AdminReferenceResolver.Lookup<>(Map.of(), true));
+        DroneTelemetryRegistry registry = mock(DroneTelemetryRegistry.class);
+        when(registry.liveBattery("DRN-01")).thenReturn(Optional.of(
+                new DroneTelemetryRegistry.LiveBattery(76, "VOLTAGE_ESTIMATE", System.currentTimeMillis())));
+        service.setTelemetry(registry);
+
+        var view = service.pendingAtStationsOf(STATION_TECHNICIAN_ID).get(0);
+
+        assertEquals(76, view.liveBatteryPercent());
+        assertEquals("VOLTAGE_ESTIMATE", view.liveBatterySource());
+        assertNotNull(view.liveBatteryAt());
+    }
+
     @Test
     void secondConfirmationIsRejected() {
         returning(LocalDateTime.now());

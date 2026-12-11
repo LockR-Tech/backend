@@ -7359,6 +7359,13 @@ public class LockerService {
             throw new BusinessException(
                     "FORCE_OPEN_REPORT_MISMATCH", "Phiếu RPT-" + report.getId() + " không thuộc tủ của ô đang mở");
         }
+        // Phiếu báo đúng một ô ⇒ chỉ ô đó được mở theo phiếu. Nhật ký phiếu hiện cho người báo,
+        // nên lần mở thử ô khác (KTV kiểm tra cả tủ) không được ghi vào đây — dùng Kiểm tra tủ.
+        if (report.getBoxId() != null && !report.getBoxId().equals(box.getId())) {
+            throw new BusinessException(
+                    "FORCE_OPEN_REPORT_BOX_MISMATCH",
+                    "Phiếu RPT-" + report.getId() + " chỉ cho mở ô đã báo — ô khác hãy mở ở Kiểm tra tủ, không gắn phiếu");
+        }
         if (!admin && (actorUserId == null || !actorUserId.equals(report.getAssignedToUserId()))) {
             throw new BusinessException(
                     "REPORT_NOT_ASSIGNED", "Chỉ KTV đang được giao phiếu mới gắn nhật ký mở khẩn cấp vào phiếu này",
