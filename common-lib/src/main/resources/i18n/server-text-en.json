@@ -273,6 +273,7 @@
   "Bộ điều khiển tủ không xác nhận lệnh mở — ô có thể chưa mở, vui lòng kiểm tra lại": "The locker controller did not confirm the open command — the box may not be open, please check again",
   "Ảnh mở khẩn cấp chỉ lưu được vào một phiếu sự cố — cần reportId": "Emergency-open photos can only be saved to an issue ticket — reportId is required",
   "Phiếu RPT-{} không thuộc tủ của ô đang mở": "Ticket RPT-{} does not belong to the locker of the box being opened",
+  "Phiếu RPT-{} chỉ cho mở ô đã báo — ô khác hãy mở ở Kiểm tra tủ, không gắn phiếu": "Ticket RPT-{} only opens the reported box — open other boxes from the Inspect tab, without the ticket",
   "Cập nhật trạng thái ô #{} sang {}": "Box #{} status updated to {}",
   "đang gửi lệnh mở": "sending open command",
   "Đã mở ô": "Box opened",
