@@ -14,6 +14,16 @@ record DataTool(String name, String role, String label, String description, Stri
 
     static final String ORDER_CONTEXT = "local:order-context";
 
+    /// Cấu hình nghiệp vụ: mỗi service giữ nhóm `app.settings.scope` của mình ⇒ service gọi tới chọn theo
+    /// tham số `scope` (xem [#SETTINGS_SERVICES]).
+    static final String SETTINGS_BY_SCOPE = "local:settings-by-scope";
+    static final Map<String, String> SETTINGS_SERVICES = Map.of(
+            "order", "order-service", "locker", "locker-service", "iot", "iot-service",
+            "payment", "payment-service", "loyalty", "loyalty-service", "store", "store-service",
+            "auth", "auth-service", "assistant", "assistant-service");
+    static final String[] SETTINGS_SCOPES =
+            {"order", "locker", "iot", "payment", "loyalty", "store", "auth", "assistant"};
+
     DataTool {
         fixedQuery = fixedQuery == null ? Map.of() : Map.copyOf(fixedQuery);
         params = params == null ? List.of() : List.copyOf(params);

@@ -10,6 +10,15 @@ Tài liệu giải thích từng trạng thái hiện trong ứng dụng, đơn 
 
 Các ngả khác: **Đã hủy** (huỷ hoặc tự huỷ trước khi bỏ hàng), **Quá hạn** (để quá lâu, hàng đã chuyển về kho tại quầy).
 
+## Đơn ghi "Chờ bỏ đồ" nghĩa là gì?
+
+Cách hỏi khác: "chờ bỏ hàng là sao", "đơn đang chờ bỏ đồ", "vì sao đơn vẫn chờ bỏ đồ".
+
+- Đơn đã tạo và ô đã được giữ cho bạn, nhưng đồ **chưa nằm trong tủ**. Đơn gửi hàng và đơn thuê ô đều bắt đầu ở trạng thái này.
+- Việc cần làm: thanh toán (nếu chưa), tới tủ mở ô, đặt đồ vào, đóng cửa rồi bấm **Đã bỏ hàng xong** (trên app hoặc trên màn hình tủ). Lúc đó đơn mới sang **Đang trong tủ**.
+- Đơn thuê chưa tính giờ thuê khi còn **Chờ bỏ đồ**; đơn gửi hàng chưa gửi mã lấy hàng cho người nhận.
+- Để quá thời hạn bỏ đồ mà chưa cất, đơn tự huỷ và ô được trả lại; khoản đã trả được ghi nhận hoàn.
+
 ## Đơn thuê tủ đi qua những trạng thái nào?
 
 1. **Chờ bỏ đồ**: đã đặt, ô được giữ; chưa tính giờ thuê.

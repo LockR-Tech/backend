@@ -109,7 +109,9 @@ Nếu lúc huỷ đơn hệ thống không tạo được phiếu, đơn giữ `
 
 Khách chưa lưu tài khoản ngân hàng thì nhận thông báo nhắc cập nhật.
 
-## Trao trả đồ lưu kho tại quầy
+## Trao trả đồ lưu kho tại quầy: khách tới nhận thì xác minh những gì?
+
+Cách hỏi khác: "khách tới quầy nhận đồ lưu kho cần kiểm tra gì", "xác minh người nhận đồ trong kho", "trao trả đồ quá hạn tại quầy".
 
 Đơn **EXPIRED** (đồ đã dời về kho) chỉ đóng được ở trang **Đồ lưu kho** (`/admin/storage`), không đổi tay ở trang đơn. Bấm **Trao trả** ở dòng của kiện:
 

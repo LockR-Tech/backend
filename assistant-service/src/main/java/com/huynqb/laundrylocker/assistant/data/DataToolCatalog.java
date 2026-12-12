@@ -38,6 +38,7 @@ final class DataToolCatalog {
     private static final Param PAGE = number("page", "Trang, bắt đầu từ 0 (mặc định 0).", 0, 1000);
     private static final Param SIZE = number("size", "Số dòng mỗi trang (mặc định 20, tối đa 50).", 1, 50);
     private static final Param FROM = text("from", "Từ ngày yyyy-MM-dd (giờ Việt Nam), bỏ trống = không giới hạn.");
+    private static final Param SCOPE = view("scope", "Nhóm quy tắc.", DataTool.SETTINGS_SCOPES);
     private static final Param TO = text("to", "Đến hết ngày yyyy-MM-dd (giờ Việt Nam), bỏ trống = không giới hạn.");
 
     private static final List<DataTool> TOOLS = List.of(
@@ -155,6 +156,17 @@ final class DataToolCatalog {
                             + "(app.order.incident-recovery-sla-hours), cùng các mức giá/phí/thời hạn gửi hàng, thuê "
                             + "ô và giao drone.",
                     ORDER, "/api/settings/order/public", Map.of()),
+            tool("public_rules", CUSTOMER, "Quy tắc đang áp dụng",
+                    "Quy tắc nghiệp vụ công khai đang áp dụng do quản trị viên cấu hình, theo nhóm: locker = giữ ô, "
+                            + "hạn lấy hàng, thuê ô, phiếu sự cố / SLA; iot = mở ô tại tủ, khoá mã nhập sai, báo cửa ô "
+                            + "quên đóng, thời hạn xác nhận tại tủ; loyalty = điểm thưởng, hạng; store = cửa hàng; "
+                            + "auth = đăng nhập, OTP; assistant = trợ lý; order = đơn, giá, drone; payment = thanh "
+                            + "toán, hoàn tiền. Mỗi quy tắc có giá trị hiện tại, đơn vị và mô tả.",
+                    DataTool.SETTINGS_BY_SCOPE, "/api/settings/{scope}/public", Map.of(), SCOPE),
+            tool("my_drone_weather", CUSTOMER, "Thời tiết tuyến bay đơn drone của bạn",
+                    "Thời tiết dọc tuyến bay của một đơn giao drone người hỏi gửi hoặc nhận (gió, mưa, có bay "
+                            + "được không). orderId lấy từ my_orders.",
+                    ORDER, "/api/orders/{orderId}/drone-delivery/weather", Map.of(), path("orderId", "Id đơn.")),
 
             // ── Kỹ thuật viên tủ ──────────────────────────────────────────────────────────────────
             tool("ktv_reports", LOCKER_TECHNICIAN, "Phiếu sự cố tủ",
@@ -206,9 +218,11 @@ final class DataToolCatalog {
                     path("id", "Id phiếu.")),
             tool("ktv_cabinet", LOCKER_TECHNICIAN, "Điều khiển & nhật ký tủ",
                     "Thông tin bộ điều khiển của một tủ người hỏi đang giữ phiếu: view=logs nhật ký điều khiển, "
-                            + "access-logs nhật ký mở ô, panel trạng thái bảng điều khiển, hardware cấu hình phần cứng.",
+                            + "access-logs nhật ký mở ô, panel trạng thái bảng điều khiển, hardware cấu hình phần cứng, network Wi-Fi của tủ "
+                            + "(mạng đang dùng, độ mạnh sóng, các mạng đã lưu và thứ tự ưu tiên).",
                     IOT, "/api/locker-technician/cabinet/{lockerId}/{view}", Map.of(),
-                    path("lockerId", "Id tủ."), view("view", "Phần cần xem.", "logs", "access-logs", "panel", "hardware"),
+                    path("lockerId", "Id tủ."),
+                    view("view", "Phần cần xem.", "logs", "access-logs", "panel", "hardware", "network"),
                     number("limit", "Số dòng nhật ký (mặc định của hệ thống).", 1, 50)),
             tool("ktv_device_detail", LOCKER_TECHNICIAN, "Chi tiết thiết bị tủ",
                     "Chi tiết một bộ điều khiển tủ (id từ ktv_devices): kết nối, phiên bản, lần cuối báo.",
@@ -245,6 +259,17 @@ final class DataToolCatalog {
                     "Các kỹ thuật viên đang trong ca trực.",
                     LOCKER, "/api/maintenance/technicians/presence", Map.of(),
                     choice("type", "Loại kỹ thuật viên (tuỳ chọn).", "LOCKER_TECHNICIAN", "DRONE_TECHNICIAN")),
+            tool("ktv_returning_drones", LOCKER_TECHNICIAN, "Drone đang bay về trạm của tôi",
+                    "Drone đang bay về (hoặc quá hạn chưa về) các trạm người hỏi phụ trách, chờ xác nhận \"Drone đã "
+                            + "về trạm\": đơn, drone, giờ dự kiến về, pin đọc từ drone.",
+                    ORDER, "/api/locker-technician/drone-orders/returning", Map.of()),
+            tool("ktv_rules", LOCKER_TECHNICIAN, "Quy tắc đang áp dụng",
+                    "Quy tắc nghiệp vụ công khai đang áp dụng do quản trị viên cấu hình, theo nhóm: locker = giữ ô, "
+                            + "hạn lấy hàng, thuê ô, phiếu sự cố / SLA; iot = mở ô tại tủ, khoá mã nhập sai, báo cửa ô "
+                            + "quên đóng, thời hạn xác nhận tại tủ; loyalty = điểm thưởng, hạng; store = cửa hàng; "
+                            + "auth = đăng nhập, OTP; assistant = trợ lý; order = đơn, giá, drone; payment = thanh "
+                            + "toán, hoàn tiền. Mỗi quy tắc có giá trị hiện tại, đơn vị và mô tả.",
+                    DataTool.SETTINGS_BY_SCOPE, "/api/settings/{scope}/public", Map.of(), SCOPE),
 
             // ── Kỹ thuật viên drone ───────────────────────────────────────────────────────────────
             tool("drone_orders", DRONE_TECHNICIAN, "Đơn drone của tôi",
@@ -332,6 +357,13 @@ final class DataToolCatalog {
             tool("drone_recoveries", DRONE_TECHNICIAN, "Thu hồi kiện được giao",
                     "Nhiệm vụ thu hồi kiện drone rơi mà admin giao cho người hỏi.",
                     ORDER, "/api/locker-technician/drone-recoveries", Map.of()),
+            tool("drone_rules", DRONE_TECHNICIAN, "Quy tắc đang áp dụng",
+                    "Quy tắc nghiệp vụ công khai đang áp dụng do quản trị viên cấu hình, theo nhóm: locker = giữ ô, "
+                            + "hạn lấy hàng, thuê ô, phiếu sự cố / SLA; iot = mở ô tại tủ, khoá mã nhập sai, báo cửa ô "
+                            + "quên đóng, thời hạn xác nhận tại tủ; loyalty = điểm thưởng, hạng; store = cửa hàng; "
+                            + "auth = đăng nhập, OTP; assistant = trợ lý; order = đơn, giá, drone; payment = thanh "
+                            + "toán, hoàn tiền. Mỗi quy tắc có giá trị hiện tại, đơn vị và mô tả.",
+                    DataTool.SETTINGS_BY_SCOPE, "/api/settings/{scope}/public", Map.of(), SCOPE),
 
             // ── Quản trị viên ─────────────────────────────────────────────────────────────────────
             tool("admin_dashboard", ADMIN, "Tổng quan hệ thống",
@@ -500,9 +532,10 @@ final class DataToolCatalog {
                     "Chi tiết một drone: trạng thái, pin, trạm, KTV.",
                     LOCKER, "/api/admin/drones/{id}", Map.of(), path("id", "Id drone.")),
             tool("admin_drone_history", ADMIN, "Lịch sử drone",
-                    "view=logs nhật ký vận hành, iot-logs nhật ký thiết bị, maintenance-history lịch sử bảo trì.",
+                    "view=logs nhật ký vận hành, iot-logs nhật ký thiết bị, maintenance-history lịch sử bảo trì, "
+                            + "device thiết bị Pi / Pixhawk gắn trên drone (online, pin, lần báo gần nhất).",
                     LOCKER, "/api/admin/drones/{id}/{view}", Map.of(), path("id", "Id drone."),
-                    view("view", "Phần cần xem.", "logs", "iot-logs", "maintenance-history")),
+                    view("view", "Phần cần xem.", "logs", "iot-logs", "maintenance-history", "device")),
             tool("admin_drone_devices", ADMIN, "Thiết bị drone",
                     "Bộ điều khiển gắn trên các drone.",
                     LOCKER, "/api/admin/drone-devices", Map.of()),
@@ -571,6 +604,29 @@ final class DataToolCatalog {
             tool("admin_notification_stats", ADMIN, "Thống kê thông báo",
                     "Số thông báo theo kênh / trạng thái.",
                     NOTIFICATION, "/api/admin/notifications/stats", Map.of()),
+            tool("admin_settings", ADMIN, "Cấu hình nghiệp vụ",
+                    "Mọi quy tắc nghiệp vụ (cả loại không công khai) của một nhóm, như trang Cấu hình nghiệp vụ: "
+                            + "khoá, tên, giá trị hiện tại, mặc định, giới hạn, đơn vị, mô tả. scope: order = đơn, giá, "
+                            + "drone; locker = ô, phiếu sự cố, SLA, KTV; iot = mở ô, khoá mã, cửa quên đóng; payment = "
+                            + "thanh toán, hoàn tiền; loyalty = điểm; store = cửa hàng; auth = đăng nhập; assistant = "
+                            + "trợ lý, kho tri thức.",
+                    DataTool.SETTINGS_BY_SCOPE, "/api/admin/settings/{scope}", Map.of(), SCOPE),
+            tool("admin_settings_audits", ADMIN, "Lịch sử đổi cấu hình",
+                    "Ai đổi quy tắc nghiệp vụ nào của một nhóm, từ giá trị nào sang giá trị nào, lúc nào.",
+                    DataTool.SETTINGS_BY_SCOPE, "/api/admin/settings/{scope}/audits", Map.of(), SCOPE),
+            tool("admin_cabinet", ADMIN, "Bộ điều khiển & Wi-Fi của tủ",
+                    "Bộ điều khiển (Pi) của một tủ, như trang Điều khiển tủ: view=network Wi-Fi đang dùng, độ mạnh "
+                            + "sóng, các mạng đã lưu và thứ tự ưu tiên; panel trạng thái ô / nắp; hardware sơ đồ chân; "
+                            + "logs nhật ký điều khiển; access-logs nhật ký mở ô.",
+                    IOT, "/api/locker-technician/cabinet/{lockerId}/{view}", Map.of(), path("lockerId", "Id tủ."),
+                    view("view", "Phần cần xem.", "network", "panel", "hardware", "logs", "access-logs"),
+                    number("limit", "Số dòng nhật ký (mặc định của hệ thống).", 1, 50)),
+            tool("admin_locker_installation", ADMIN, "Hồ sơ lắp đặt của tủ",
+                    "Hồ sơ lắp đặt / nghiệm thu gần nhất của một tủ: KTV, các bước, ảnh, trạng thái duyệt.",
+                    LOCKER, "/api/admin/lockers/{lockerId}/installation", Map.of(), path("lockerId", "Id tủ.")),
+            tool("admin_drone_sessions", ADMIN, "Phiên drone ↔ tủ đang chạy",
+                    "Các phiên giao nhận drone ↔ tủ đang diễn ra: đơn, drone, tủ, bước hiện tại.",
+                    ORDER, "/api/admin/drone-locker-logs/active-sessions", Map.of()),
             tool("admin_scheduler_status", ADMIN, "Tác vụ tự động",
                     "Trạng thái các tác vụ chạy định kỳ (hết hạn đơn, nhắc lấy hàng…).",
                     ORDER, "/api/admin/scheduler/status", Map.of())

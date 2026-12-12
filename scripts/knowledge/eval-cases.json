@@ -92,7 +92,7 @@
   {"question": "Ô đang có đồ của khách mà bị hỏng thì tôi phải làm gì?", "roles": ["LOCKER_TECHNICIAN"], "expectedDocumentTitle": "Quy trình vận hành và bảo trì tủ cho kỹ thuật viên", "mustRefuse": false},
   {"question": "Bàn giao đồ trực tiếp cho khách tại tủ cần mã gì?", "roles": ["LOCKER_TECHNICIAN"], "expectedDocumentTitle": "Quy trình vận hành và bảo trì tủ cho kỹ thuật viên", "mustRefuse": false},
   {"question": "Mỗi phiếu được tự gia hạn SLA mấy lần, mỗi lần bao nhiêu giờ?", "roles": ["LOCKER_TECHNICIAN"], "expectedDocumentTitle": "Quy trình vận hành và bảo trì tủ cho kỹ thuật viên", "mustRefuse": false},
-  {"question": "vi sao toi bao loi dang ngoai ca khi nhan viec?", "roles": ["LOCKER_TECHNICIAN"], "expectedDocumentTitle": "Quy trình vận hành và bảo trì tủ cho kỹ thuật viên", "mustRefuse": false},
+  {"question": "vi sao toi bao loi dang ngoai ca khi nhan viec?", "roles": ["LOCKER_TECHNICIAN"], "expectedDocumentTitle": "Hỏi đáp nhanh cho kỹ thuật viên tủ", "mustRefuse": false},
   {"question": "Hồ sơ lắp đặt tủ cần bao nhiêu ảnh hiện trường và gồm những bước nào?", "roles": ["LOCKER_TECHNICIAN"], "expectedDocumentTitle": "Quy trình vận hành và bảo trì tủ cho kỹ thuật viên", "mustRefuse": false},
   {"question": "Tủ không hỏng mà sao không nhận đơn mới?", "roles": ["LOCKER_TECHNICIAN"], "expectedDocumentTitle": "Quy trình vận hành và bảo trì tủ cho kỹ thuật viên", "mustRefuse": false},
   {"question": "Bảo trì 1 lần xong thì tủ có tự hoạt động lại không?", "roles": ["LOCKER_TECHNICIAN"], "expectedDocumentTitle": "Quy trình bảo trì, sửa chữa Kiosk/Drone và xử lý sự cố vận hành", "mustRefuse": false},
