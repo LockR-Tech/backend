@@ -178,10 +178,10 @@ public class LockerInstallationService {
         LockerInstallation installation = load(id);
         requireStatus(installation, SUBMITTED, "Chỉ duyệt được hồ sơ đã gửi duyệt");
         IotClient.CommissioningStatus status = refreshAuto(installation);
-        if (status == null) {
+        List<String> missing = missing(installation);
+        if (status == null && hasUnverifiedAutoCheck(installation)) {
             throw iotUnavailable();
         }
-        List<String> missing = missing(installation);
         if (!missing.isEmpty()) {
             throw new BusinessException("INSTALLATION_INCOMPLETE",
                     "Chưa duyệt được: " + String.join("; ", missing), HttpStatus.CONFLICT);
@@ -321,7 +321,7 @@ public class LockerInstallationService {
         return toResponse(saved, status, status != null);
     }
 
-    /// KTV xác nhận một bước làm tay (hoặc đánh dấu "không áp dụng" ở bước cho phép).
+    /// KTV xác nhận một bước trên app (bao gồm các bước có hỗ trợ tự kiểm khi demo không có phần cứng).
     @Transactional
     public InstallationResponse updateCheck(Long id, String itemValue, InstallationCheckRequest request,
                                             Long actorId, boolean admin) {
@@ -333,10 +333,6 @@ public class LockerInstallationService {
         String note = StringUtils.hasText(request.note()) ? request.note().trim() : null;
         if (!Set.of(PASSED, FAILED, NOT_APPLICABLE, PENDING).contains(status)) {
             throw new BusinessException("INSTALLATION_CHECK_STATUS_INVALID", "Trạng thái bước không hợp lệ: " + status);
-        }
-        if (item.auto() && !(item.notApplicableAllowed() && (NOT_APPLICABLE.equals(status) || PENDING.equals(status)))) {
-            throw new BusinessException("INSTALLATION_CHECK_AUTO",
-                    "Bước \"" + item.label() + "\" do hệ thống tự xác nhận từ dữ liệu của tủ", HttpStatus.CONFLICT);
         }
         if (NOT_APPLICABLE.equals(status) && !item.notApplicableAllowed()) {
             throw new BusinessException("INSTALLATION_CHECK_NA_NOT_ALLOWED",
@@ -456,10 +452,10 @@ public class LockerInstallationService {
         requireAssigneeOrAdmin(installation, actorId, admin);
         requireStatus(installation, IN_PROGRESS, "Chỉ gửi duyệt được hồ sơ đang lắp đặt");
         IotClient.CommissioningStatus status = refreshAuto(installation);
-        if (status == null) {
+        List<String> missing = missing(installation);
+        if (status == null && hasUnverifiedAutoCheck(installation)) {
             throw iotUnavailable();
         }
-        List<String> missing = missing(installation);
         if (!missing.isEmpty()) {
             throw new BusinessException("INSTALLATION_INCOMPLETE",
                     "Chưa gửi duyệt được: " + String.join("; ", missing), HttpStatus.CONFLICT);
@@ -497,44 +493,53 @@ public class LockerInstallationService {
         String mac = controller == null ? null : controller.macAddress();
 
         // Mạng: bộ điều khiển của tủ gửi heartbeat trong cửa sổ online.
-        if (controller == null) {
-            setAuto(byItem.get(InstallationCheckItem.NETWORK), PENDING,
-                    "Chưa gán bộ điều khiển cho tủ nên chưa kiểm được kết nối", null, changed);
-        } else if (controller.online()) {
-            setAuto(byItem.get(InstallationCheckItem.NETWORK), PASSED, "Bộ điều khiển " + mac + " đang online", null, changed);
-        } else {
-            setAuto(byItem.get(InstallationCheckItem.NETWORK), PENDING,
-                    "Bộ điều khiển " + mac + " đang mất kết nối — kiểm tra nguồn và mạng", null, changed);
+        LockerInstallationCheck networkCheck = byItem.get(InstallationCheckItem.NETWORK);
+        if (!isManuallyVerified(networkCheck)) {
+            if (controller == null) {
+                setAuto(networkCheck, PENDING,
+                        "Chưa gán bộ điều khiển cho tủ nên chưa kiểm được kết nối", null, changed);
+            } else if (controller.online()) {
+                setAuto(networkCheck, PASSED, "Bộ điều khiển " + mac + " đang online", null, changed);
+            } else {
+                setAuto(networkCheck, PENDING,
+                        "Bộ điều khiển " + mac + " đang mất kết nối — kiểm tra nguồn và mạng", null, changed);
+            }
         }
 
         // Gán Pi: Pi báo đã cài sơ đồ ô (và mở thử từng ô) thành công.
-        String setup = upper(controller == null ? null : controller.setupStatus());
-        if (controller == null) {
-            setAuto(byItem.get(InstallationCheckItem.CONTROLLER), PENDING,
-                    "Chưa gán bộ điều khiển — quét QR trên màn kiosk của tủ", null, changed);
-        } else if ("COMPLETED".equals(setup)) {
-            setAuto(byItem.get(InstallationCheckItem.CONTROLLER), PASSED, "Đã cài sơ đồ ô vào " + mac, null, changed);
-        } else if ("PARTIAL".equals(setup) || "FAILED".equals(setup)) {
-            setAuto(byItem.get(InstallationCheckItem.CONTROLLER), FAILED,
-                    "Cài sơ đồ ô " + setup + " — xem kết quả từng ô rồi gán lại", null, changed);
-        } else {
-            setAuto(byItem.get(InstallationCheckItem.CONTROLLER), PENDING,
-                    "Đang cài sơ đồ ô vào " + mac + (setup == null ? "" : " (" + setup + ")"), null, changed);
+        LockerInstallationCheck controllerCheck = byItem.get(InstallationCheckItem.CONTROLLER);
+        if (!isManuallyVerified(controllerCheck)) {
+            String setup = upper(controller == null ? null : controller.setupStatus());
+            if (controller == null) {
+                setAuto(controllerCheck, PENDING,
+                        "Chưa gán bộ điều khiển — quét QR trên màn kiosk của tủ", null, changed);
+            } else if ("COMPLETED".equals(setup)) {
+                setAuto(controllerCheck, PASSED, "Đã cài sơ đồ ô vào " + mac, null, changed);
+            } else if ("PARTIAL".equals(setup) || "FAILED".equals(setup)) {
+                setAuto(controllerCheck, FAILED,
+                        "Cài sơ đồ ô " + setup + " — xem kết quả từng ô rồi gán lại", null, changed);
+            } else {
+                setAuto(controllerCheck, PENDING,
+                        "Đang cài sơ đồ ô vào " + mac + (setup == null ? "" : " (" + setup + ")"), null, changed);
+            }
         }
 
-        // Cấu hình phần cứng: admin áp từ web, tủ xác nhận.
-        String hardware = upper(status.hardwareApplyStatus());
-        if (hardware == null) {
-            setAuto(byItem.get(InstallationCheckItem.HARDWARE_CONFIG), PENDING,
-                    "Chờ admin áp cấu hình phần cứng (web admin › Điều khiển tủ)", null, changed);
-        } else if (COMMAND_OK.contains(hardware)) {
-            setAuto(byItem.get(InstallationCheckItem.HARDWARE_CONFIG), PASSED,
-                    "Tủ đã nhận cấu hình" + atStorageTime(status.hardwareAppliedAt(), ZoneId.systemDefault()),
-                    null, changed);
-        } else {
-            setAuto(byItem.get(InstallationCheckItem.HARDWARE_CONFIG), FAILED,
-                    "Áp cấu hình " + hardware + (StringUtils.hasText(status.hardwareApplyMessage())
-                            ? ": " + status.hardwareApplyMessage() : ""), null, changed);
+        // Cấu hình phần cứng: admin áp từ web hoặc KTV xác nhận trên mobile.
+        LockerInstallationCheck hardwareCheck = byItem.get(InstallationCheckItem.HARDWARE_CONFIG);
+        if (!isManuallyVerified(hardwareCheck)) {
+            String hardware = upper(status.hardwareApplyStatus());
+            if (hardware == null) {
+                setAuto(hardwareCheck, PENDING,
+                        "Chờ admin áp cấu hình phần cứng hoặc KTV xác nhận trên ứng dụng", null, changed);
+            } else if (COMMAND_OK.contains(hardware)) {
+                setAuto(hardwareCheck, PASSED,
+                        "Tủ đã nhận cấu hình" + atStorageTime(status.hardwareAppliedAt(), ZoneId.systemDefault()),
+                        null, changed);
+            } else {
+                setAuto(hardwareCheck, FAILED,
+                        "Áp cấu hình " + hardware + (StringUtils.hasText(status.hardwareApplyMessage())
+                                ? ": " + status.hardwareApplyMessage() : ""), null, changed);
+            }
         }
 
         refreshBoxTest(installation, status, byItem.get(InstallationCheckItem.BOX_TEST), changed);
@@ -552,7 +557,9 @@ public class LockerInstallationService {
                 .sorted(Comparator.comparing(LockerBox::getBoxNumber, Comparator.nullsLast(Comparator.naturalOrder())))
                 .toList();
         if (active.isEmpty()) {
-            setAuto(check, FAILED, "Tủ chưa có ô nào — tạo ô trên web admin trước", null, changed);
+            if (!isManuallyVerified(check)) {
+                setAuto(check, FAILED, "Tủ chưa có ô nào — tạo ô trên web admin trước", null, changed);
+            }
             return;
         }
         Map<Long, IotClient.CommandResult> latest = new LinkedHashMap<>();
@@ -582,6 +589,13 @@ public class LockerInstallationService {
             detail.add(row);
         }
         String json = toJson(detail);
+        if (isManuallyVerified(check)) {
+            if (!Objects.equals(check.getDetail(), json)) {
+                check.setDetail(json);
+                changed.add(check);
+            }
+            return;
+        }
         if (!failed.isEmpty()) {
             setAuto(check, FAILED, "Mở thử lỗi ở ô " + String.join(", ", failed) + " — sửa rồi mở thử lại", json, changed);
         } else if (passed == active.size()) {
@@ -593,8 +607,8 @@ public class LockerInstallationService {
 
     private void refreshLid(IotClient.CommissioningStatus status, LockerInstallationCheck check,
                             List<LockerInstallationCheck> changed) {
-        if (NOT_APPLICABLE.equals(check.getStatus()) && VERIFIED_BY_TECHNICIAN.equals(check.getVerifiedBy())) {
-            return;   // KTV đã ghi tủ không có nắp / bãi đáp
+        if (isManuallyVerified(check)) {
+            return;   // KTV đã xác nhận thủ công (đạt / lỗi / không áp dụng) trên app
         }
         IotClient.CommandResult open = null;
         IotClient.CommandResult close = null;
@@ -632,6 +646,27 @@ public class LockerInstallationService {
 
     private static List<IotClient.CommandResult> commands(IotClient.CommissioningStatus status) {
         return status.commands() == null ? List.of() : status.commands();
+    }
+
+    private static boolean isManuallyVerified(LockerInstallationCheck check) {
+        return check != null
+                && VERIFIED_BY_TECHNICIAN.equals(check.getVerifiedBy())
+                && !PENDING.equals(check.getStatus());
+    }
+
+    private boolean hasUnverifiedAutoCheck(LockerInstallation installation) {
+        Map<InstallationCheckItem, LockerInstallationCheck> byItem = checksOf(installation.getId());
+        for (InstallationCheckItem item : InstallationCheckItem.values()) {
+            if (!item.auto()) {
+                continue;
+            }
+            LockerInstallationCheck check = byItem.get(item);
+            String status = check == null ? PENDING : check.getStatus();
+            if (!PASSED.equals(status) && !NOT_APPLICABLE.equals(status)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static void setAuto(LockerInstallationCheck check, String status, String note, String detail,
