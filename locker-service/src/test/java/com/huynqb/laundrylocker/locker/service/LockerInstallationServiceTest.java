@@ -177,13 +177,29 @@ class LockerInstallationServiceTest {
     // ─── Checklist ───
 
     @Test
-    void technicianCannotTickStepsTheSystemVerifies() {
+    void technicianCanVerifyAutoStepsManuallyAndSubmitWithoutIotHardware() {
         inProgress();
+        // IoT offline / chưa gán phần cứng (trả null hoặc thất bại) vẫn không ghi đè xác nhận tay của KTV.
+        commissioning(new IotClient.CommissioningStatus(LOCKER, null, null, null, null, List.of()));
 
-        BusinessException ex = assertThrows(BusinessException.class, () -> service.updateCheck(
-                ID, "NETWORK", new InstallationCheckRequest("PASSED", null), TECH, false));
+        for (String item : List.of("NETWORK", "CONTROLLER", "HARDWARE_CONFIG", "BOX_TEST", "LID")) {
+            service.updateCheck(ID, item, new InstallationCheckRequest("PASSED", null), TECH, false);
+        }
+        passManualSteps();
+        service.addPhotos(ID, new InstallationPhotosRequest(null, List.of(photo("s1"), photo("s2"))), TECH, false);
 
-        assertEquals("INSTALLATION_CHECK_AUTO", ex.getCode());
+        when(iotClient.commissioning(eq(LOCKER), any())).thenThrow(new RuntimeException("iot unavailable"));
+
+        InstallationResponse submitted = service.submit(ID, TECH, false);
+        assertEquals("SUBMITTED", submitted.status());
+        for (InstallationCheckItem item : InstallationCheckItem.values()) {
+            assertEquals("PASSED", check(item).getStatus(), item.name());
+            assertEquals("TECHNICIAN", check(item).getVerifiedBy(), item.name());
+        }
+
+        InstallationResponse approved = service.approve(ID, ADMIN);
+        assertEquals("APPROVED", approved.status());
+        verify(lockerService).applyInstallationStatus(LOCKER, "ACTIVE");
     }
 
     @Test
