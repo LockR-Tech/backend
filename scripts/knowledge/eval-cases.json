@@ -72,6 +72,8 @@
   {"question": "Thuê ô ngay tại màn hình tủ thì làm từng bước thế nào?", "roles": ["CUSTOMER"], "expectedDocumentTitle": "Hướng dẫn dùng màn hình kiosk tại tủ", "mustRefuse": false},
   {"question": "gui hang cho nguoi khac tai kiosk duoc khong", "roles": ["CUSTOMER"], "expectedDocumentTitle": "Hướng dẫn dùng màn hình kiosk tại tủ", "mustRefuse": false},
   {"question": "Tạo đơn gửi hàng ở màn hình tủ mà nhập email của chính mình làm người nhận thì sao?", "roles": ["CUSTOMER"], "expectedDocumentTitle": "Hướng dẫn dùng màn hình kiosk tại tủ", "mustRefuse": false},
+  {"question": "Sao màn hình tủ không cho tôi thuê ô, thẻ Gửi Đồ / Thuê Tủ bị mờ?", "roles": ["CUSTOMER"], "expectedDocumentTitle": "Hướng dẫn dùng màn hình kiosk tại tủ", "mustRefuse": false},
+  {"question": "kiosk bao don da huy luc dang cho chuyen khoan la sao", "roles": ["CUSTOMER"], "expectedDocumentTitle": "Hướng dẫn dùng màn hình kiosk tại tủ", "mustRefuse": false},
   {"question": "Đã trả tiền ở kiosk mà ô không mở thì sao?", "roles": ["CUSTOMER"], "expectedDocumentTitle": "Hướng dẫn dùng màn hình kiosk tại tủ", "mustRefuse": false},
   {"question": "Xem tiến độ kỹ thuật viên sửa ô ở đâu?", "roles": ["CUSTOMER"], "expectedDocumentTitle": "Báo sự cố, theo dõi xử lý và liên hệ hỗ trợ", "mustRefuse": false},
   {"question": "Số điện thoại hoặc email liên hệ hỗ trợ Lock.R?", "roles": ["CUSTOMER"], "expectedDocumentTitle": "Báo sự cố, theo dõi xử lý và liên hệ hỗ trợ", "mustRefuse": false},
