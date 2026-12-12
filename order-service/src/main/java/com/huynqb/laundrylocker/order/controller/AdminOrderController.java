@@ -52,10 +52,12 @@ public class AdminOrderController {
             @RequestParam(required = false) Long storeId,
             @RequestParam(required = false) String q,
             @RequestParam(required = false) String sort,
-            @RequestParam(required = false) List<String> storageStage) {
+            @RequestParam(required = false) List<String> storageStage,
+            /// Trang "Đồ lưu kho": OVERDUE (đơn quá hạn đã vào kho) và/hoặc DRONE_DROP (kiện rơi đã niêm phong về hub).
+            @RequestParam(required = false) List<String> storageReason) {
         return ApiResponse.ok(queryService.search(new AdminOrderQueryService.SearchCriteria(
                 page, size, status, type, paymentStatus, from, to, userId, receiverUserId, lockerId, storeId, q, sort,
-                storageStage)));
+                storageStage, storageReason)));
     }
 
     @GetMapping("/api/admin/orders/{id}/detail")

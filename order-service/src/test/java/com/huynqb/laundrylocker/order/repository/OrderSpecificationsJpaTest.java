@@ -95,6 +95,55 @@ class OrderSpecificationsJpaTest {
     }
 
     @Test
+    void storageReasonListsOverdueOrdersAndDropParcelsStillAtHub() {
+        LockerOrder expired = persist("ORD-20260911-EXP", "SEND", "EXPIRED", "UNPAID", 44L, 7L, null,
+                LocalDateTime.of(2026, 9, 11, 3, 0));
+        LockerOrder atHub = persist("ORD-20261029-HUB", "DRONE_DELIVERY", "CANCELED", "PAID", 44L, 9L, 9L,
+                LocalDateTime.of(2026, 10, 29, 3, 0));
+        LockerOrder notYetAtHub = persist("ORD-20261029-FLD", "DRONE_DELIVERY", "IN_PROGRESS", "PAID", 44L, 9L, 9L,
+                LocalDateTime.of(2026, 10, 29, 4, 0));
+        LockerOrder resolved = persist("ORD-20261029-RSV", "DRONE_DELIVERY", "CANCELED", "PAID", 44L, 9L, 9L,
+                LocalDateTime.of(2026, 10, 29, 5, 0));
+        incident(atHub, 1L, "RESOLUTION_IN_PROGRESS", "RETURNED_TO_HUB");
+        incident(notYetAtHub, 2L, "AWAITING_ADMIN_REVIEW", "FOUND");
+        incident(resolved, 3L, "RESOLVED", "RETURNED_TO_HUB");
+        em.flush();
+
+        assertEquals(List.of(atHub.getId()), ids(all(storageReasonIn(List.of("drone_drop")))));
+        assertEquals(List.of(expired.getId()), ids(all(storageReasonIn(List.of("OVERDUE")))));
+        assertEquals(List.of(expired.getId(), atHub.getId()),
+                ids(all(storageReasonIn(List.of("OVERDUE", "DRONE_DROP")))));
+        // Lọc thêm loại đơn vẫn AND với lý do; đếm (count query) cũng chạy được với truy vấn con.
+        assertEquals(1, repository.count(all(storageReasonIn(List.of("OVERDUE", "DRONE_DROP")),
+                typeIn(List.of("DRONE_DELIVERY")))));
+        // Không có lý do hợp lệ ⇒ không lọc.
+        assertEquals(null, storageReasonIn(List.of("KHAC")));
+    }
+
+    private void incident(LockerOrder order, long missionId, String status, String parcelStatus) {
+        com.huynqb.laundrylocker.order.model.DroneParcelIncident incident =
+                new com.huynqb.laundrylocker.order.model.DroneParcelIncident();
+        incident.setIncidentCode("DPI-" + order.getId());
+        incident.setOrderId(order.getId());
+        incident.setMissionId(missionId);
+        incident.setDroneUnitId(1L);
+        incident.setDroneCode("DR-01");
+        incident.setReportedByUserId(5L);
+        incident.setIdempotencyKey("key-" + order.getId());
+        incident.setReason("Rơi kiện");
+        incident.setStatus(status);
+        incident.setParcelStatus(parcelStatus);
+        incident.setRecoveryStatus("CLOSED");
+        incident.setInspectionStatus("OPEN");
+        incident.setRedeliveryStatus("NOT_REQUIRED");
+        incident.setCompensationStatus("NOT_REQUIRED");
+        incident.setReturnFlightStatus("COMPLETED");
+        incident.setGpsSource("MANUAL_DEVICE");
+        incident.setCameraStatus("UNAVAILABLE");
+        em.persist(incident);
+    }
+
+    @Test
     void pagesSortedByCreatedAtDescending() {
         Page<LockerOrder> page = repository.findAll(all(), PageRequest.of(0, 2,
                 Sort.by(Sort.Direction.DESC, "createdAt").and(Sort.by(Sort.Direction.DESC, "id"))));

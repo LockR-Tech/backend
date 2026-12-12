@@ -125,7 +125,17 @@ public record AdminOrderResponse(
         List<ComplaintSummary> complaints,
         /// Người xác nhận & ghi chú trả kiện cho người gửi (đơn drone thất bại).
         Person parcelReturnedBy,
-        String parcelReturnNote) {
+        String parcelReturnNote,
+        /// Sự cố rơi kiện của đơn drone (null khi không có) — trang "Đồ lưu kho" dẫn sang trang sự cố (F1-G27).
+        DropIncident dropIncident) {
+
+    /// atHub: kiện đã niêm phong về hub và sự cố chưa đóng ⇒ đơn hiện ở "Đồ lưu kho".
+    /// hubName: trạm/tủ KTV bàn giao kiện về (recoveryLockerId).
+    public record DropIncident(
+            Long id, String incidentCode, String status, String parcelStatus, String redeliveryStatus,
+            String compensationStatus, boolean atHub, LocalDateTime returnedToHubAt, Long returnedToHubByUserId,
+            String returnedToHubByName, Long hubLockerId, String hubName) {
+    }
 
     public record DelegateInfo(String name, String phone, String note, LocalDateTime delegatedAt) {
     }

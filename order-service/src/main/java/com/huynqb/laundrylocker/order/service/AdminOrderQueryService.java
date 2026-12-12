@@ -10,6 +10,7 @@ import com.huynqb.laundrylocker.order.dto.admin.AdminOrderResponse;
 import com.huynqb.laundrylocker.order.dto.admin.AdminOrderResponse.ComplaintSummary;
 import com.huynqb.laundrylocker.order.dto.admin.AdminOrderResponse.DelegateInfo;
 import com.huynqb.laundrylocker.order.dto.admin.AdminOrderResponse.DroneInfo;
+import com.huynqb.laundrylocker.order.dto.admin.AdminOrderResponse.DropIncident;
 import com.huynqb.laundrylocker.order.dto.admin.AdminOrderResponse.Fees;
 import com.huynqb.laundrylocker.order.dto.admin.AdminOrderResponse.Handover;
 import com.huynqb.laundrylocker.order.dto.admin.AdminOrderResponse.IncidentPolicy;
@@ -27,6 +28,7 @@ import com.huynqb.laundrylocker.order.dto.admin.OrderBriefResponse;
 import com.huynqb.laundrylocker.order.dto.admin.OrderPaymentSummary;
 import com.huynqb.laundrylocker.order.dto.admin.StoreInfo;
 import com.huynqb.laundrylocker.order.model.DroneMission;
+import com.huynqb.laundrylocker.order.model.DroneParcelIncident;
 import com.huynqb.laundrylocker.order.model.LockerOrder;
 import com.huynqb.laundrylocker.order.model.OrderComplaint;
 import com.huynqb.laundrylocker.order.model.OrderDetail;
@@ -34,6 +36,7 @@ import com.huynqb.laundrylocker.order.model.OrderRating;
 import com.huynqb.laundrylocker.order.model.OrderStatusHistory;
 import com.huynqb.laundrylocker.order.model.StorageHandover;
 import com.huynqb.laundrylocker.order.repository.DroneMissionRepository;
+import com.huynqb.laundrylocker.order.repository.DroneParcelIncidentRepository;
 import com.huynqb.laundrylocker.order.repository.LockerOrderRepository;
 import com.huynqb.laundrylocker.order.repository.OrderComplaintRepository;
 import com.huynqb.laundrylocker.order.repository.OrderDetailRepository;
@@ -82,6 +85,7 @@ public class AdminOrderQueryService {
     private final StorageHandoverRepository handoverRepository;
     private final OrderRatingRepository ratingRepository;
     private final OrderComplaintRepository complaintRepository;
+    private final DroneParcelIncidentRepository incidentRepository;
 
     private BusinessTime time = BusinessTime.system();
 
@@ -105,13 +109,22 @@ public class AdminOrderQueryService {
             String q,
             String sort,
             /// Giai đoạn lưu kho của đơn EXPIRED; IN_STORAGE gồm cả đơn luồng cũ (null).
-            List<String> storageStages) {
+            List<String> storageStages,
+            /// Lý do nằm ở "Đồ lưu kho": OVERDUE (đơn EXPIRED) | DRONE_DROP (kiện rơi đã về hub, sự cố còn mở).
+            List<String> storageReasons) {
 
         public SearchCriteria(int page, int size, List<String> statuses, List<String> types, List<String> paymentStatuses,
                               String from, String to, Long userId, Long receiverUserId, Long lockerId, Long storeId,
                               String q, String sort) {
             this(page, size, statuses, types, paymentStatuses, from, to, userId, receiverUserId, lockerId, storeId, q, sort,
-                    null);
+                    null, null);
+        }
+
+        public SearchCriteria(int page, int size, List<String> statuses, List<String> types, List<String> paymentStatuses,
+                              String from, String to, Long userId, Long receiverUserId, Long lockerId, Long storeId,
+                              String q, String sort, List<String> storageStages) {
+            this(page, size, statuses, types, paymentStatuses, from, to, userId, receiverUserId, lockerId, storeId, q, sort,
+                    storageStages, null);
         }
     }
 
@@ -125,6 +138,15 @@ public class AdminOrderQueryService {
         }
         LocalDateTime from = time.parseFrom(criteria.from());
         LocalDateTime to = time.parseToExclusive(criteria.to());
+        if (criteria.storageReasons() != null) {
+            for (String reason : criteria.storageReasons()) {
+                if (reason != null && !reason.isBlank()
+                        && !OrderSpecifications.STORAGE_REASONS.contains(reason.trim().toUpperCase(java.util.Locale.ROOT))) {
+                    throw new BusinessException("INVALID_STORAGE_REASON",
+                            "storageReason must be one of " + OrderSpecifications.STORAGE_REASONS);
+                }
+            }
+        }
 
         Collection<Long> lockerIdsOfStore = List.of();
         if (criteria.storeId() != null) {
@@ -141,6 +163,7 @@ public class AdminOrderQueryService {
                         OrderSpecifications.typeIn(criteria.types()),
                         OrderSpecifications.paymentStatusIn(criteria.paymentStatuses()),
                         OrderSpecifications.storageStageIn(criteria.storageStages()),
+                        OrderSpecifications.storageReasonIn(criteria.storageReasons()),
                         OrderSpecifications.createdBetween(from, to),
                         OrderSpecifications.user(criteria.userId()),
                         OrderSpecifications.receiver(criteria.receiverUserId()),
@@ -211,6 +234,10 @@ public class AdminOrderQueryService {
                 ? Map.of()
                 : missionRepository.findByOrderIdIn(droneOrderIds).stream()
                         .collect(Collectors.toMap(DroneMission::getOrderId, m -> m, (a, b) -> a));
+        Map<Long, DroneParcelIncident> incidents = droneOrderIds.isEmpty()
+                ? Map.of()
+                : incidentRepository.findByOrderIdIn(droneOrderIds).stream()
+                        .collect(Collectors.toMap(DroneParcelIncident::getOrderId, i -> i, (a, b) -> a));
 
         Map<Long, List<OrderStatusHistory>> histories = withTimeline
                 ? orderIds.stream().collect(Collectors.toMap(id -> id, historyRepository::findByOrderIdOrderByCreatedAtAsc))
@@ -253,6 +280,10 @@ public class AdminOrderQueryService {
             boxIds.add(order.getReservedBoxId());
         }
         missions.values().forEach(m -> lockerIds.add(m.getSourceLockerId()));
+        incidents.values().forEach(i -> {
+            userIds.add(i.getReturnedToHubByUserId());
+            lockerIds.add(i.getRecoveryLockerId());
+        });
         histories.values().forEach(list -> list.forEach(h -> userIds.add(h.getChangedByUserId())));
         storedEvents.values().forEach(h -> userIds.add(h.getChangedByUserId()));
         handovers.values().forEach(h -> userIds.add(h.getHandedOverByUserId()));
@@ -280,8 +311,26 @@ public class AdminOrderQueryService {
                         storedEvents.get(order.getId()), handovers.get(order.getId()),
                         withTimeline ? ratings.get(order.getId()) : null,
                         withTimeline ? complaints.getOrDefault(order.getId(), List.of()) : null,
-                        users, lockers, boxes, stores, payments))
+                        incidents.get(order.getId()), users, lockers, boxes, stores, payments))
                 .toList();
+    }
+
+    private static DropIncident dropIncident(
+            DroneParcelIncident incident, Lookup<UserSummary> users, Lookup<LockerInfo> lockers) {
+        if (incident == null) {
+            return null;
+        }
+        UserSummary returnedBy = users.get(incident.getReturnedToHubByUserId());
+        LockerInfo hub = lockers.get(incident.getRecoveryLockerId());
+        String hubName = incident.getRecoveryStationName() != null && !incident.getRecoveryStationName().isBlank()
+                ? incident.getRecoveryStationName()
+                : hub == null ? null : hub.name() != null && !hub.name().isBlank() ? hub.name() : hub.code();
+        return new DropIncident(
+                incident.getId(), incident.getIncidentCode(), incident.getStatus(), incident.getParcelStatus(),
+                incident.getRedeliveryStatus(), incident.getCompensationStatus(),
+                OrderSpecifications.dropParcelAtHub(incident), incident.getReturnedToHubAt(),
+                incident.getReturnedToHubByUserId(), returnedBy == null ? null : returnedBy.fullName(),
+                incident.getRecoveryLockerId(), hubName);
     }
 
     /// Dòng lịch sử chuyển sang EXPIRED gần nhất của từng đơn đang EXPIRED. Trang chi tiết đã nạp lịch sử
@@ -345,6 +394,7 @@ public class AdminOrderQueryService {
             StorageHandover handover,
             OrderRating rating,
             List<OrderComplaint> complaints,
+            DroneParcelIncident incident,
             Lookup<UserSummary> users,
             Lookup<LockerInfo> lockers,
             Lookup<BoxInfo> boxes,
@@ -452,7 +502,8 @@ public class AdminOrderQueryService {
                 ratingSummary(rating),
                 complaints == null ? null : complaints.stream().map(AdminOrderQueryService::complaintSummary).toList(),
                 person(users.get(o.getParcelReturnedByUserId())),
-                o.getParcelReturnNote());
+                o.getParcelReturnNote(),
+                dropIncident(incident, users, lockers));
     }
 
     private static DelegateInfo delegateInfo(LockerOrder o) {

@@ -13,6 +13,8 @@ import java.util.Optional;
 public interface DroneParcelIncidentRepository extends JpaRepository<DroneParcelIncident, Long> {
     Optional<DroneParcelIncident> findByIncidentCode(String incidentCode);
     Optional<DroneParcelIncident> findByOrderId(Long orderId);
+    /// Sự cố của các đơn trong một trang danh sách admin (nạp theo lô).
+    List<DroneParcelIncident> findByOrderIdIn(java.util.Collection<Long> orderIds);
     Optional<DroneParcelIncident> findByIdempotencyKey(String idempotencyKey);
     /// Sự cố mà đơn này là đơn giao lại của nó.
     Optional<DroneParcelIncident> findFirstByRedeliveryOrderId(Long redeliveryOrderId);
