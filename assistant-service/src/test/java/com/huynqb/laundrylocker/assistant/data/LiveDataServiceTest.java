@@ -61,11 +61,13 @@ class LiveDataServiceTest {
                 "CUSTOMER", List.of("/api/orders/", "/api/payments/my-", "/api/lockers", "/api/loyalty/",
                         "/api/wallet/", "/api/promotions/", "/api/notifications", "/api/stores", "/api/user/",
                         "/api/settings/"),
-                "LOCKER_TECHNICIAN", List.of("/api/locker-technician/", "/api/maintenance/"),
+                // `/api/settings/{scope}/public` công khai, không cần đăng nhập — mọi vai trò đọc được.
+                "LOCKER_TECHNICIAN", List.of("/api/locker-technician/", "/api/maintenance/", "/api/settings/"),
                 // Gateway cho KTV drone vào /api/locker-technician/drone-recoveries (thu hồi kiện được giao).
                 "DRONE_TECHNICIAN", List.of("/api/drone-technician/", "/api/maintenance/",
-                        "/api/locker-technician/drone-recoveries"),
-                "ADMIN", List.of("/api/admin/"));
+                        "/api/locker-technician/drone-recoveries", "/api/settings/"),
+                // Trang Điều khiển tủ của web admin gọi thẳng API tủ (gateway: ADMIN gồm mọi vai trò).
+                "ADMIN", List.of("/api/admin/", "/api/locker-technician/cabinet/"));
         for (DataTool tool : DataToolCatalog.all()) {
             if (DataTool.ORDER_CONTEXT.equals(tool.service())) {
                 assertEquals("CUSTOMER", tool.role());
@@ -83,7 +85,9 @@ class LiveDataServiceTest {
                 "/api/lockers/reports/{reportId}/logs",      // LockerService.assertReporter
                 "/api/orders/drone-incidents/{incidentId}",  // DroneParcelIncidentService.assertCanView
                 "/api/lockers/{lockerId}/boxes/available",   // danh sách ô trống công khai
-                "/api/promotions/validate/{code}");          // chỉ kiểm mã, readOnly
+                "/api/promotions/validate/{code}",           // chỉ kiểm mã, readOnly
+                "/api/orders/{orderId}/drone-delivery/weather", // DroneDeliveryQueryService.get: ORDER_FORBIDDEN
+                "/api/settings/{scope}/public");             // quy tắc công khai, scope trong danh sách cố định
         DataToolCatalog.forRole("CUSTOMER").forEach(tool -> {
             tool.params().forEach(param ->
                     assertFalse(param.name().toLowerCase().contains("user") || param.name().equals("id"),
@@ -182,6 +186,26 @@ class LiveDataServiceTest {
                 Map.of("X-User-Id", "42", "X-User-Roles", "CUSTOMER", "X-Account-Id", "7"), call.headers()));
         assertTrue(badPeriod.error());
         assertEquals(3, calls.size());
+    }
+
+    @Test
+    void settingsToolsCallTheServiceThatOwnsTheScope() {
+        tools("ADMIN").call("admin_settings", Map.of("scope", "iot"));
+        tools("ADMIN").call("admin_settings_audits", Map.of("scope", "assistant"));
+        tools("CUSTOMER").call("public_rules", Map.of("scope", "locker"));
+        tools("LOCKER_TECHNICIAN").call("ktv_rules", Map.of("scope", "order"));
+        ToolOutput badScope = tools("DRONE_TECHNICIAN").call("drone_rules", Map.of("scope", "../admin"));
+
+        assertEquals("iot-service", calls.get(0).service());
+        assertEquals("/api/admin/settings/iot", calls.get(0).path());
+        assertEquals("assistant-service", calls.get(1).service());
+        assertEquals("/api/admin/settings/assistant/audits", calls.get(1).path());
+        assertEquals("locker-service", calls.get(2).service());
+        assertEquals("/api/settings/locker/public", calls.get(2).path());
+        assertEquals("order-service", calls.get(3).service());
+        assertTrue(badScope.error());
+        assertEquals(4, calls.size());
+        assertEquals(DataTool.SETTINGS_SCOPES.length, DataTool.SETTINGS_SERVICES.size());
     }
 
     @Test

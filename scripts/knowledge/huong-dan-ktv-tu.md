@@ -256,6 +256,16 @@ Tài sản chỉ được khôi phục khi không còn phiếu mở nào khác g
 - Việc **không** làm từ app: mở / đóng nắp, gán bộ điều khiển và cấu hình phần cứng chỉ KTV phụ trách tủ và admin; chạy nắp nhiều vòng và chỉnh thông số nắp chỉ admin làm trên web.
 - App KTV **không có** lịch sử sửa chữa của tủ và không có nút xin dời lịch kiểm tra định kỳ; cần thì liên hệ admin.
 
+## Vì sao mở thử ô bị báo ô đang giữ hàng?
+
+Cách hỏi khác: "không mở thử được ô", "mở thử báo đang giữ hàng của đơn", "ô hỏng mà không cho mở thử".
+
+- **Mở thử** chỉ dành cho ô **không giữ đơn**. Ô đang có đồ của khách (**Có đồ**), kể cả ô bị báo **Hỏng** khi vẫn còn đồ bên trong, không mở thử được: mở thử không ghi nhận ai lấy gì, nên dễ thất lạc đồ của khách.
+- App báo "Ô đang giữ hàng của đơn nên không mở thử. Cần lấy hàng ra thì dùng Mở khẩn cấp."; máy chủ trả "Ô N đang giữ hàng của một đơn — không mở thử" hoặc "Ô N đang báo sự cố nhưng vẫn còn hàng của một đơn — không mở thử".
+- Cần lấy đồ ra để sửa: dùng **Mở khẩn cấp** trong phiếu sự cố (có lý do, ảnh, ghi nhật ký) rồi điều chuyển đồ sang ô khác hoặc bàn giao trực tiếp cho khách.
+- Chỉ cần thử khoá / cảm biến: đợi khách lấy đồ xong (ô về **Trống**) rồi mới mở thử, hoặc thử ô trống khác của tủ.
+- Nút **Mở thử ô sau sửa** khi nghiệm thu phiếu cũng chỉ hiện với ô không giữ đơn.
+
 ## Quy trình lắp đặt và nghiệm thu tủ mới gồm những bước nào?
 
 1. Admin lập hồ sơ lắp đặt, chọn KTV và lịch hẹn. Tủ chuyển sang chờ lắp đặt, khách chưa thấy; KTV lắp đặt thành KTV phụ trách tủ.

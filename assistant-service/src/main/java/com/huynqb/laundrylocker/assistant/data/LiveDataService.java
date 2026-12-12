@@ -102,7 +102,10 @@ public class LiveDataService {
                     return orderContext(input);
                 }
                 Request request = request(tool, input);
-                String body = caller.get(tool.service(), request.path(), request.query(), headers());
+                String service = DataTool.SETTINGS_BY_SCOPE.equals(tool.service())
+                        ? DataTool.SETTINGS_SERVICES.get(String.valueOf(input.get("scope")))
+                        : tool.service();
+                String body = caller.get(service, request.path(), request.query(), headers());
                 log.info("Assistant tool {} ({}) answered for user {}", name, role, userId);
                 return ToolOutput.ok(formatter.format(body));
             } catch (InvalidInput ex) {
