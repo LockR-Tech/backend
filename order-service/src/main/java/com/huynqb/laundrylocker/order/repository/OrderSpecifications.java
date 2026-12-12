@@ -1,7 +1,10 @@
 package com.huynqb.laundrylocker.order.repository;
 
+import com.huynqb.laundrylocker.order.model.DroneParcelIncident;
 import com.huynqb.laundrylocker.order.model.LockerOrder;
 import jakarta.persistence.criteria.Predicate;
+import jakarta.persistence.criteria.Root;
+import jakarta.persistence.criteria.Subquery;
 import org.springframework.data.jpa.domain.Specification;
 
 import java.time.LocalDateTime;
@@ -9,6 +12,8 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 /// Điều kiện lọc cho tìm kiếm đơn phía admin. Hàm trả null khi tham số rỗng.
 public final class OrderSpecifications {
@@ -37,6 +42,47 @@ public final class OrderSpecifications {
         return (root, query, cb) -> withLegacy
                 ? cb.or(root.get("storageStage").in(stages), cb.isNull(root.get("storageStage")))
                 : root.get("storageStage").in(stages);
+    }
+
+    /// Lý do đơn nằm ở "Đồ lưu kho": đơn quá hạn đã dời vào kho (EXPIRED).
+    public static final String STORAGE_OVERDUE = "OVERDUE";
+    /// Lý do đơn nằm ở "Đồ lưu kho": kiện rơi đã niêm phong về hub, sự cố chưa đóng (F1-G27).
+    public static final String STORAGE_DRONE_DROP = "DRONE_DROP";
+    public static final Set<String> STORAGE_REASONS = Set.of(STORAGE_OVERDUE, STORAGE_DRONE_DROP);
+    /// Sự cố đã xong việc ⇒ không còn nằm ở trang lưu kho dù kiện vẫn ghi "đã về hub".
+    public static final Set<String> DROP_INCIDENT_DONE = Set.of("RESOLVED", "CLOSED");
+
+    /// Kiện của sự cố rơi kiện đang ở hub (KTV đã xác nhận niêm phong về hub) và sự cố còn mở.
+    public static boolean dropParcelAtHub(DroneParcelIncident incident) {
+        return incident != null && "RETURNED_TO_HUB".equals(incident.getParcelStatus())
+                && !DROP_INCIDENT_DONE.contains(incident.getStatus());
+    }
+
+    /// Đơn của trang "Đồ lưu kho" theo lý do (OR giữa các lý do); không có lý do nào ⇒ không lọc.
+    public static Specification<LockerOrder> storageReasonIn(Collection<String> reasons) {
+        Set<String> wanted = reasons == null ? Set.of() : reasons.stream()
+                .filter(v -> v != null && !v.isBlank())
+                .map(v -> v.trim().toUpperCase(Locale.ROOT))
+                .filter(STORAGE_REASONS::contains)
+                .collect(Collectors.toSet());
+        if (wanted.isEmpty()) {
+            return null;
+        }
+        return (root, query, cb) -> {
+            List<Predicate> any = new ArrayList<>();
+            if (wanted.contains(STORAGE_OVERDUE)) {
+                any.add(cb.equal(cb.upper(root.get("status")), "EXPIRED"));
+            }
+            if (wanted.contains(STORAGE_DRONE_DROP)) {
+                Subquery<Long> atHub = query.subquery(Long.class);
+                Root<DroneParcelIncident> incident = atHub.from(DroneParcelIncident.class);
+                atHub.select(incident.get("orderId")).where(
+                        cb.equal(incident.get("parcelStatus"), "RETURNED_TO_HUB"),
+                        cb.not(incident.get("status").in(DROP_INCIDENT_DONE)));
+                any.add(root.get("id").in(atHub));
+            }
+            return cb.or(any.toArray(Predicate[]::new));
+        };
     }
 
     public static Specification<LockerOrder> createdBetween(LocalDateTime from, LocalDateTime toExclusive) {

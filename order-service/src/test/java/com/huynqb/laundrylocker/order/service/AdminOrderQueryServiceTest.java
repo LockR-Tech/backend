@@ -14,7 +14,9 @@ import com.huynqb.laundrylocker.order.model.LockerOrder;
 import com.huynqb.laundrylocker.order.model.OrderComplaint;
 import com.huynqb.laundrylocker.order.model.OrderRating;
 import com.huynqb.laundrylocker.order.model.OrderStatusHistory;
+import com.huynqb.laundrylocker.order.model.DroneParcelIncident;
 import com.huynqb.laundrylocker.order.repository.DroneMissionRepository;
+import com.huynqb.laundrylocker.order.repository.DroneParcelIncidentRepository;
 import com.huynqb.laundrylocker.order.repository.LockerOrderRepository;
 import com.huynqb.laundrylocker.order.repository.OrderComplaintRepository;
 import com.huynqb.laundrylocker.order.repository.OrderDetailRepository;
@@ -67,6 +69,7 @@ class AdminOrderQueryServiceTest {
     @Mock private StorageHandoverRepository handoverRepository;
     @Mock private OrderRatingRepository ratingRepository;
     @Mock private OrderComplaintRepository complaintRepository;
+    @Mock private DroneParcelIncidentRepository incidentRepository;
 
     private AdminOrderQueryService service;
 
@@ -74,7 +77,8 @@ class AdminOrderQueryServiceTest {
     void setUp() {
         service = new AdminOrderQueryService(
                 orderRepository, detailRepository, historyRepository, missionRepository,
-                resolver, qrTokenService, handoverRepository, ratingRepository, complaintRepository);
+                resolver, qrTokenService, handoverRepository, ratingRepository, complaintRepository,
+                incidentRepository);
         service.setTime(new BusinessTime(ZoneOffset.UTC, BusinessTime.DEFAULT_BUSINESS_ZONE,
                 Clock.fixed(Instant.parse("2026-09-15T05:00:00Z"), ZoneOffset.UTC)));
     }
@@ -349,6 +353,57 @@ class AdminOrderQueryServiceTest {
         row.setChangedByUserId(actorId);
         row.setCreatedAt(at);
         return row;
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void dropParcelAtHubCarriesIncidentLinkForStoragePage() {
+        LockerOrder drone = order(143L, "DRONE_DELIVERY", 44L);
+        drone.setStatus("CANCELED");
+        drone.setDeliveryStage("DROP_REPORTED");
+        DroneParcelIncident incident = new DroneParcelIncident();
+        incident.setId(10L);
+        incident.setOrderId(143L);
+        incident.setIncidentCode("DPI-143-1793288403320");
+        incident.setStatus("RESOLUTION_IN_PROGRESS");
+        incident.setParcelStatus("RETURNED_TO_HUB");
+        incident.setRedeliveryStatus("PREPARING");
+        incident.setCompensationStatus("PAID");
+        incident.setReturnedToHubAt(LocalDateTime.of(2026, 10, 29, 9, 30));
+        incident.setReturnedToHubByUserId(61L);
+        incident.setRecoveryLockerId(8L);
+
+        when(orderRepository.findAll(any(Specification.class), any(Pageable.class)))
+                .thenReturn(new PageImpl<>(List.of(drone), PageRequest.of(0, 20), 1));
+        when(incidentRepository.findByOrderIdIn(List.of(143L))).thenReturn(List.of(incident));
+        when(resolver.users(anyCollection())).thenReturn(lookup(Map.of(61L, user(61L, "KTV Thu Hồi"))));
+        when(resolver.lockers(anyCollection())).thenReturn(lookup(Map.of(8L, locker(8L, 3L))));
+        when(resolver.boxes(anyCollection())).thenReturn(lookup(Map.of()));
+        when(resolver.stores(anyCollection())).thenReturn(lookup(Map.of()));
+        when(resolver.paymentSummaries(anyCollection())).thenReturn(lookup(Map.of()));
+
+        AdminOrderResponse.DropIncident drop = service.search(new AdminOrderQueryService.SearchCriteria(
+                0, 20, null, null, null, null, null, null, null, null, null, "6SB", null, null,
+                List.of("OVERDUE", "DRONE_DROP"))).content().get(0).dropIncident();
+
+        assertEquals(10L, drop.id());
+        assertEquals("DPI-143-1793288403320", drop.incidentCode());
+        assertTrue(drop.atHub());
+        assertEquals("KTV Thu Hồi", drop.returnedToHubByName());
+        assertEquals("Tủ 8", drop.hubName());
+        assertEquals(LocalDateTime.of(2026, 10, 29, 9, 30), drop.returnedToHubAt());
+
+        // Sự cố đã xong ⇒ vẫn trả thông tin sự cố nhưng không còn "đang ở hub".
+        incident.setStatus("RESOLVED");
+        assertTrue(!service.search(criteria(0, 20, null)).content().get(0).dropIncident().atHub());
+    }
+
+    @Test
+    void unknownStorageReasonIsRejected() {
+        BusinessException error = assertThrows(BusinessException.class, () -> service.search(
+                new AdminOrderQueryService.SearchCriteria(0, 20, null, null, null, null, null, null, null, null, null,
+                        null, null, null, List.of("LOST"))));
+        assertEquals("INVALID_STORAGE_REASON", error.getCode());
     }
 
     private AdminOrderQueryService.SearchCriteria criteria(int page, int size, String sort) {
