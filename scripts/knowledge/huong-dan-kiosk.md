@@ -91,10 +91,30 @@ Không có ô **Trống** nào thì chọn tủ khác hoặc quay lại sau; ứ
 ## Thanh toán VietQR trên kiosk thế nào, chờ bao lâu?
 
 - Mở ứng dụng ngân hàng, quét mã VietQR trên màn hình; **giữ nguyên số tiền và nội dung chuyển khoản**.
-- Kiosk chờ tiền về tối đa 10 phút, tự kiểm tra vài giây một lần và tự mở ô khi nhận được tiền — không cần bấm gì.
-- Hết 10 phút chưa thấy tiền: nếu **đã chuyển**, bấm **Kiểm tra lại** để kiosk chờ thêm 10 phút; nếu **chưa chuyển** và không muốn thuê nữa, bấm **Huỷ & Trả lại ô tủ**.
+- Kiosk tự kiểm tra vài giây một lần và tự mở ô khi nhận được tiền — không cần bấm gì. Đồng hồ **Chờ thanh toán thêm** đếm tới hạn trả tiền của đơn: tối đa 10 phút, và không quá mốc **Tự huỷ đơn chưa thanh toán sau** do quản trị viên đặt (mặc định 15 phút).
+- Hết giờ chưa thấy tiền: nếu **đã chuyển**, bấm **Kiểm tra lại** để kiosk chờ thêm 2 phút (kiosk vẫn tự kiểm tra thưa hơn để bắt tiền về muộn); nếu **chưa chuyển** và không muốn thuê nữa, bấm **Huỷ & Trả lại ô tủ**.
+- Quá mốc tự huỷ mà chưa trả, hệ thống huỷ đơn và trả lại ô. Kiosk thấy ngay: mã QR biến mất, màn hình ghi **Đơn đã huỷ** và tự về màn hình chờ sau 30 giây. Lúc đó **đừng chuyển khoản nữa**; nếu đã lỡ chuyển, liên hệ hỗ trợ Lock.R để được hoàn tiền.
 - Đã chuyển tiền rồi thì **đừng bấm Huỷ** hoặc mũi tên quay lại — cả hai đều huỷ đơn.
 - Không tạo được mã VietQR: bấm **Chuyển khoản VietQR** để tạo lại, hoặc **Hủy đặt & Trả lại ô tủ**.
+
+## Vì sao kiosk không cho thuê ô hoặc gửi hàng lúc này?
+
+Kiosk theo dõi tủ vài giây một lần. Khi tủ chưa nhận đơn mới, thẻ **Gửi Đồ / Thuê Tủ** mờ đi kèm nhãn **Tạm ngưng nhận đơn**, dòng dưới thông tin tủ ghi lý do, và nút đặt ô bị khoá. Các lý do:
+
+- **Tủ đang bảo trì** hoặc **đang được lắp đặt**.
+- **Chưa có kỹ thuật viên phụ trách** tủ.
+- **Tủ đang mất kết nối**: bộ điều khiển của tủ không gửi tín hiệu về hệ thống, nên mở ô có thể không được.
+- **Kiosk đang mất kết nối máy chủ**: mạng tại tủ chập chờn.
+
+Trong mọi trường hợp trên, **Mở Tủ / Nhận Đồ** bằng mã vẫn dùng được cho đơn đã có. Khi tủ nhận đơn lại, kiosk tự mở lại thẻ thuê mà không cần làm gì. Muốn thuê ngay, dùng ứng dụng Lock.R chọn tủ khác gần đó.
+
+## Nhãn "Online", "Mất kết nối", "Tủ mất kết nối" ở góc trên kiosk nghĩa là gì?
+
+- **Online** (chấm xanh): kiosk và tủ đều kết nối bình thường.
+- **Mất kết nối** (chấm đỏ): kiosk không gọi được máy chủ quá 15 giây; sơ đồ ô có thể chưa mới, kiosk tạm khoá thuê / gửi mới.
+- **Tủ mất kết nối** (chấm đỏ): máy chủ không nhận được tín hiệu từ bộ điều khiển của tủ; tạm khoá thuê / gửi mới.
+
+Đang đặt dở mà ô vừa chọn bị người khác đặt qua ứng dụng, báo lỗi hoặc đang mở cửa, kiosk báo **Ô … vừa không còn trống** và đưa bạn về sơ đồ để chọn ô khác.
 
 ## Đã trả tiền ở kiosk mà ô không mở thì làm gì?
 
