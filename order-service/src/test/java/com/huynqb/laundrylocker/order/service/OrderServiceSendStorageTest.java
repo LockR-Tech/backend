@@ -77,6 +77,7 @@ class OrderServiceSendStorageTest {
         // 48 giờ đã gồm trong 15.000đ; giờ vượt: 5.000đ/giờ, trần 50.000đ/ngày.
         OrderRules rules = TestOrderRules.of(Map.of(
                 "app.order.send-base-fee", 15000,
+                "app.order.send-base-fee-xl", 30000,
                 "app.order.send-pickup-hours-limit", 48,
                 "app.order.send-storage-max-hours", 168,
                 "app.order.rental-rate-standard", 5000,
@@ -117,14 +118,15 @@ class OrderServiceSendStorageTest {
     @Test
     void sendingIntoALuggageCellChargesExtraHoursAtTheLuggageRate() {
         OrderResponse included = orderService.createSend(send(302L, null), 44L);
-        assertEquals(0, new BigDecimal("15000").compareTo(included.totalPrice()));
+        // Ô vali có phí gửi riêng, đắt hơn ô thường (30.000 so với 15.000).
+        assertEquals(0, new BigDecimal("30000").compareTo(included.totalPrice()));
         assertEquals("XL", stored.get().getRentalCellType());
         assertEquals("XL", included.rentalCellType());
 
         stored.set(null);
         OrderResponse longer = orderService.createSend(send(302L, 72), 44L);
-        // 15.000 + 24 giờ vượt ở ô vali (10.000 × 24 = 240.000, trần ngày 80.000).
-        assertEquals(0, new BigDecimal("95000").compareTo(longer.totalPrice()));
+        // 30.000 + 24 giờ vượt ở ô vali (10.000 × 24 = 240.000, trần ngày 80.000).
+        assertEquals(0, new BigDecimal("110000").compareTo(longer.totalPrice()));
     }
 
     @Test
@@ -142,7 +144,7 @@ class OrderServiceSendStorageTest {
 
         OrderResponse response = orderService.createSend(request, 44L);
 
-        assertEquals(0, new BigDecimal("95000").compareTo(response.totalPrice()));
+        assertEquals(0, new BigDecimal("110000").compareTo(response.totalPrice()));
         assertEquals(302L, stored.get().getSendBoxId());
     }
 

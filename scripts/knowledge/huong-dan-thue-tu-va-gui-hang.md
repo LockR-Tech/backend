@@ -52,7 +52,7 @@ Lưu ý khi gia hạn:
 
 ## Gửi hàng qua tủ: chọn thời gian giữ hàng và tính phí thế nào?
 
-- Phí gửi mỗi đơn đã gồm một số giờ giữ hàng, như nhau cho ô thường và ô vali. Chọn giữ lâu hơn thì trả thêm phần giờ vượt, tính theo giá thuê của loại ô đã chọn: ô thường theo giá ô thường, **ô vali (XL) theo giá ô vali** (cũng được hưởng giá ngày). Gia hạn giữ hàng cũng tính theo loại ô của đơn.
+- Phí gửi mỗi đơn đã gồm một số giờ giữ hàng. **Ô vali (XL) có phí gửi riêng, đắt hơn ô thường.** Chọn giữ lâu hơn thì trả thêm phần giờ vượt, tính theo giá thuê của loại ô đã chọn: ô thường theo giá ô thường, **ô vali (XL) theo giá ô vali** (cũng được hưởng giá ngày). Gia hạn giữ hàng cũng tính theo loại ô của đơn.
 - Thời gian giữ bắt đầu tính từ lúc bạn **xác nhận đã bỏ hàng vào ô**, không phải lúc đặt đơn. Tổng thời gian giữ, kể cả gia hạn, có mức tối đa.
 - Gửi hàng dùng ô thường cỡ nhỏ, vừa, lớn hoặc **ô vali (XL)** cho kiện to như vali. Trong ứng dụng, thẻ **Ô vali (XL)** hiện dưới ba cỡ ô thường khi tủ có ô vali; trên sơ đồ tủ, chạm ô vali cũng có nút **Gửi hàng**. Ô drone không nhận đơn gửi.
 - Email người nhận là **bắt buộc** để mã lấy hàng luôn tới được người nhận, kể cả khi họ chưa dùng Lock.R.

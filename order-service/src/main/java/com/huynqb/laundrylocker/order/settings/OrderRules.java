@@ -22,6 +22,13 @@ public class OrderRules {
         return BigDecimal.valueOf(settings.getLong(SEND_BASE_FEE));
     }
 
+    /// Phí gửi gốc theo loại ô: ô vali (XL) có phí riêng, đắt hơn ô thường (F2-G18).
+    public BigDecimal sendBaseFee(String cellType) {
+        return "XL".equalsIgnoreCase(cellType)
+                ? BigDecimal.valueOf(settings.getLong(SEND_BASE_FEE_XL))
+                : sendBaseFee();
+    }
+
     public BigDecimal droneDeliveryFee() {
         return BigDecimal.valueOf(settings.getLong(DRONE_DELIVERY_FEE));
     }
@@ -97,12 +104,12 @@ public class OrderRules {
         return Math.max(sendPickupHours(), settings.getInt(SEND_STORAGE_MAX_HOURS));
     }
 
-    /// Giá đơn gửi hàng giữ [hours] giờ ở ô loại [cellType]: phí gửi (như nhau mọi loại ô) đã gồm
-    /// [#sendPickupHours] giờ, phần giờ vượt tính như thuê ô cùng loại — ô vali (XL) theo giá thuê ô vali, ô
-    /// thường theo giá ô STANDARD (giá giờ, trần giá ngày). F2-G18: đơn gửi dùng được cả ô vali.
+    /// Giá đơn gửi hàng giữ [hours] giờ ở ô loại [cellType]: phí gửi của loại ô (ô vali có phí riêng, đắt hơn)
+    /// đã gồm [#sendPickupHours] giờ, phần giờ vượt tính như thuê ô cùng loại — ô vali (XL) theo giá thuê ô vali,
+    /// ô thường theo giá ô STANDARD (giá giờ, trần giá ngày). F2-G18: đơn gửi dùng được cả ô vali.
     public BigDecimal sendStoragePrice(String cellType, int hours) {
         String type = "XL".equalsIgnoreCase(cellType) ? "XL" : "STANDARD";
-        return sendBaseFee().add(rentalPrice(type, Math.max(0, hours - sendPickupHours())));
+        return sendBaseFee(type).add(rentalPrice(type, Math.max(0, hours - sendPickupHours())));
     }
 
     public int dronePickupHours() {
