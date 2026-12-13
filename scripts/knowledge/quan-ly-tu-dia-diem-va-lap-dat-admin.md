@@ -46,7 +46,7 @@ Một tủ chỉ nhận đơn mới (gửi, thuê, drone) khi **đang Hoạt đ�
 ## Thêm ô, sửa công năng ô và sắp sơ đồ
 
 - **Thêm ô tủ**: một ô hoặc hàng loạt ("3, 6, 9" hoặc "1-6"). Số ô trên admin phải trùng số khoá của bộ điều khiển: ô số N điều khiển khoá thứ N.
-- Loại ô: **tiêu chuẩn** (gửi, thuê), **vali XL** (thuê giá XL), **tiếp nhận drone** (chỉ nhận hàng drone). Hàng 1 cột 1 là màn hình kiosk.
+- Loại ô: **tiêu chuẩn** (gửi, thuê), **vali XL** (thuê giá XL; nhận cả gửi hàng với phí gửi riêng "Phí gửi hàng vào ô vali", giờ giữ vượt mức tính giá XL), **tiếp nhận drone** (chỉ nhận hàng drone). Hàng 1 cột 1 là màn hình kiosk.
 - **Chỉnh sửa công năng**: đổi số, cỡ, loại, vị trí. Số ô trùng trong cùng tủ bị từ chối. Ô đang giữ hàng hoặc giữ chỗ thì không đổi trạng thái tay được; trạng thái giữ chỗ / đang dùng do đơn hàng tự quản lý.
 - **Tự sắp xếp** chỉ dùng khi sơ đồ lệch với tủ thật; xem trước số ô bị đổi.
 - **Xoá ô** bắt buộc lý do; không xoá được ô đang chứa hàng hoặc đã giữ chỗ. **Xóa tất cả ô** cũng vậy.

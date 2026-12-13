@@ -94,6 +94,9 @@ class OrderServiceBenefitsTest {
                 promotionRepository, promotionUsageRepository, promotionClaimRepository, rabbitTemplate,
                 userClient, lockerClient, lockerCellClient, lockerLookupClient, notificationClient, qrTokenService,
                 rules, benefits, views, paidEffects);
+        // Đơn gửi chỉ định ô: máy chủ tra loại ô thật để tính giá (F2-G18) — ở đây mọi ô là ô thường.
+        when(lockerCellClient.getCell(anyLong())).thenAnswer(inv -> ApiResponse.ok(new com.huynqb.laundrylocker.order.dto.CellDto(
+                inv.getArgument(0), 1, "MEDIUM", "STANDARD", 1, 1, "AVAILABLE", null, 5L)));
 
         when(orderRepository.save(any(LockerOrder.class))).thenAnswer(inv -> {
             LockerOrder order = inv.getArgument(0);

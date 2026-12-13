@@ -48,7 +48,8 @@ public final class CellType {
     /**
      * Ô vali cỡ lớn — khu bên trái (col_index = 0), chiếm chiều cao 2 hàng.
      *
-     * <p>Chấp nhận: thuê tủ giữ đồ (loại XL). Không dùng cho gửi hàng C2C hay giặt ủi.
+     * <p>Chấp nhận: thuê tủ giữ đồ (loại XL) và gửi hàng C2C (F2-G18 — phí gửi như ô thường, phần giờ giữ vượt
+     * mức đã gồm tính theo giá thuê ô vali). Không dùng cho giặt ủi.
      * Kích thước: 30 × 80 × 40 cm.
      * Hiển thị trên mobile với label "Ô vali (XL)", rate 10.000đ/giờ.
      */

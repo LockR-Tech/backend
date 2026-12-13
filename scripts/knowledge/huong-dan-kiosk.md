@@ -28,10 +28,10 @@ Những việc cần ứng dụng: giao bằng drone, **gia hạn thuê**, trả
 Được. Tạo đơn gửi ngay tại tủ, không cần ứng dụng:
 
 1. Chạm **Gửi Đồ / Thuê Tủ** và đăng nhập bằng mã OTP (số điện thoại hoặc email).
-2. Trên sơ đồ tủ, chạm một ô **Trống** loại **ô tiêu chuẩn** rồi bấm **Tiếp tục đặt tủ**. Gửi hàng chỉ dùng ô tiêu chuẩn; chọn ô lớn (XL) thì không tạo được đơn gửi.
+2. Trên sơ đồ tủ, chạm một ô **Trống** loại **ô tiêu chuẩn** hoặc **ô vali (XL)** rồi bấm **Tiếp tục đặt tủ**. Chỉ ô drone là không tạo được đơn gửi.
 3. Ở đầu màn thông tin đơn, chọn **Gửi hàng cho người khác** (mặc định là **Thuê ô cất đồ**).
 4. Nhập **Số điện thoại người nhận** (10 số, bắt đầu bằng 0) và **Email người nhận** — cả hai bắt buộc; **Tên người nhận** tuỳ chọn. Người nhận chưa có tài khoản Lock.R vẫn nhận được mã qua email.
-5. Chọn **Thời gian giữ hàng**: phí gửi đã gồm một số giờ giữ hàng tính từ lúc bỏ hàng, mốc dài hơn tính thêm như thuê ô tiêu chuẩn; giá hiện trên từng mốc. Nhập **Mã giảm giá** nếu có rồi bấm **Tạo đơn gửi hàng**.
+5. Chọn **Thời gian giữ hàng**: phí gửi đã gồm một số giờ giữ hàng tính từ lúc bỏ hàng, mốc dài hơn tính thêm theo giá thuê của loại ô đã chọn (ô vali theo giá ô vali); giá hiện trên từng mốc. Nhập **Mã giảm giá** nếu có rồi bấm **Tạo đơn gửi hàng**.
 6. Quét mã VietQR, giữ nguyên số tiền và nội dung. Tiền về, kiosk tự mở ô.
 7. Đặt hàng vào ô, đóng cửa rồi bấm **Đã bỏ hàng xong**. Lock.R gửi mã lấy hàng cho người nhận qua email ngay lúc này.
 

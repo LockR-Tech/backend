@@ -7,7 +7,7 @@ Lock.R là hệ thống tủ khoá thông minh với ba dịch vụ: **Gửi hà
 - **Gửi hàng**: bạn bỏ hàng vào ô, người nhận tới lấy bằng mã riêng. Dùng khi muốn gửi đồ cho người khác mà hai bên không cần gặp nhau.
 - **Thuê tủ**: giữ đồ của chính bạn trong một ô theo giờ hoặc theo ngày, mở ra đóng vào nhiều lần bằng cùng một mã.
 - **Giao bằng drone**: kỹ thuật viên tới tận nhà lấy kiện, drone chở tới tủ nhận có bãi đáp, người nhận lấy tại tủ.
-- Ô thường dùng cho cả gửi hàng và thuê. **Ô vali (XL)** chỉ để thuê giữ đồ, không nhận gửi hàng. Ô dành cho drone không cho thuê.
+- Ô thường và **ô vali (XL)** đều dùng được cho gửi hàng và thuê. Gửi hàng vào ô vali: phí gửi riêng, đắt hơn ô thường, giờ giữ vượt mức tính theo giá ô vali. Ô dành cho drone không cho thuê, không nhận đơn gửi.
 
 ## Đăng nhập và đăng ký bằng cách nào?
 

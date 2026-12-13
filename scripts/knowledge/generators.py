@@ -167,7 +167,7 @@ def prices(public, title: str, today: date | None = None) -> str:
     xl, xl_day = int(o("rental-rate-xl")), int(o("rental-daily-rate-xl"))
     included, longest = int(o("send-pickup-hours-limit")), int(o("send-storage-max-hours"))
     longest = max(longest, included)
-    base = int(o("send-base-fee"))
+    base, base_xl = int(o("send-base-fee")), int(o("send-base-fee-xl"))
     extra = included + 24
     release = int(o("overdue-release-hours"))
     rental_release = bool(o("rental-auto-release-enabled"))
@@ -185,9 +185,12 @@ def prices(public, title: str, today: date | None = None) -> str:
 
     section(
         "Giá gửi hàng qua tủ bao nhiêu",
-        f"Phí gửi hàng qua tủ: **{money(base)} mỗi đơn**, đã gồm {hours(included)} giữ hàng tính từ lúc bỏ hàng vào ô.",
-        f"Muốn giữ lâu hơn thì trả thêm phần giờ vượt theo giá thuê ô Tiêu chuẩn. Ví dụ giữ {hours(extra)}: "
-        f"{money(base + rental_price(std, std_day, extra - included))}." if longest > included else "",
+        f"Phí gửi hàng qua tủ: ô Tiêu chuẩn **{money(base)} mỗi đơn**, ô vali (XL) **{money(base_xl)} mỗi đơn**; "
+        f"đã gồm {hours(included)} giữ hàng tính từ lúc bỏ hàng vào ô. Ô drone không nhận đơn gửi.",
+        f"Muốn giữ lâu hơn thì trả thêm phần giờ vượt theo giá thuê của loại ô: ô Tiêu chuẩn theo giá ô Tiêu chuẩn, "
+        f"ô vali (XL) theo giá ô XL. Ví dụ giữ {hours(extra)}: ô Tiêu chuẩn "
+        f"{money(base + rental_price(std, std_day, extra - included))}, ô vali "
+        f"{money(base_xl + rental_price(xl, xl_day, extra - included))}." if longest > included else "",
         f"Tổng thời gian giữ hàng tối đa (kể cả gia hạn): {hours(longest)}.",
         "Mức chọn nhanh khi đặt: " + ", ".join(hours(h) for h in o("send-storage-quick-hours")) + ".")
     section(

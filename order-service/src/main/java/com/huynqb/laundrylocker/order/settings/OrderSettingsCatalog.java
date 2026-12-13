@@ -18,6 +18,7 @@ import static com.huynqb.laundrylocker.common.settings.SettingDefinition.string;
 public class OrderSettingsCatalog implements SettingsCatalog {
 
     public static final String SEND_BASE_FEE = "app.order.send-base-fee";
+    public static final String SEND_BASE_FEE_XL = "app.order.send-base-fee-xl";
     public static final String DRONE_DELIVERY_FEE = "app.order.drone-delivery-fee";
     public static final String RENTAL_RATE_STANDARD = "app.order.rental-rate-standard";
     public static final String RENTAL_RATE_XL = "app.order.rental-rate-xl";
@@ -137,7 +138,13 @@ public class OrderSettingsCatalog implements SettingsCatalog {
     public List<SettingDefinition> definitions() {
         return List.of(
                 integer(SEND_BASE_FEE, PRICING, "Phí gửi hàng qua tủ",
-                        "Giá mỗi đơn gửi hàng qua tủ. Áp dụng cho đơn tạo sau khi lưu.", 15000, 0, 100_000_000, "VND").asPublic(),
+                        "Giá mỗi đơn gửi hàng vào ô thường; đã gồm số giờ ở \"Hạn người nhận lấy hàng gửi\". Giờ giữ hàng "
+                                + "vượt mức tính theo giá thuê ô tiêu chuẩn. Ô vali có phí riêng. Áp dụng cho đơn tạo sau khi lưu.",
+                        15000, 0, 100_000_000, "VND").asPublic(),
+                integer(SEND_BASE_FEE_XL, PRICING, "Phí gửi hàng vào ô vali",
+                        "Giá mỗi đơn gửi hàng vào ô vali (XL), thường cao hơn phí gửi ô thường; đã gồm số giờ ở \"Hạn người "
+                                + "nhận lấy hàng gửi\". Giờ giữ hàng vượt mức tính theo giá thuê ô XL. Áp dụng cho đơn tạo sau khi lưu.",
+                        30000, 0, 100_000_000, "VND").asPublic(),
                 integer(DRONE_DELIVERY_FEE, PRICING, "Phí giao hàng drone",
                         "Giá cơ bản mỗi đơn giao bằng drone, đã gồm khối lượng cơ bản.", 15000, 0, 100_000_000, "VND").asPublic(),
                 integer(DRONE_WEIGHT_STEP_FEE, PRICING, "Phụ phí drone mỗi nấc khối lượng",
@@ -146,7 +153,7 @@ public class OrderSettingsCatalog implements SettingsCatalog {
                 integer(RENTAL_RATE_STANDARD, PRICING, "Giá thuê ô tiêu chuẩn",
                         "Giá mỗi giờ thuê ô tiêu chuẩn (mọi loại ô không phải XL).", 5000, 0, 10_000_000, "VND/giờ").asPublic(),
                 integer(RENTAL_RATE_XL, PRICING, "Giá thuê ô XL",
-                        "Giá mỗi giờ thuê ô cỡ XL.", 10000, 0, 10_000_000, "VND/giờ").asPublic(),
+                        "Giá mỗi giờ thuê ô cỡ XL (ô vali); cũng là giá mỗi giờ giữ hàng vượt mức của đơn gửi vào ô vali.", 10000, 0, 10_000_000, "VND/giờ").asPublic(),
                 integer(RENTAL_DAILY_RATE_STANDARD, PRICING, "Giá thuê ô tiêu chuẩn theo ngày",
                         "Giá mỗi 24 giờ thuê ô tiêu chuẩn, cũng là trần của phần giờ lẻ trong ngày: thuê 30 giờ = "
                                 + "1 ngày + min(6 × giá giờ, giá ngày). 0 = không có giá ngày, chỉ tính theo giờ.",
@@ -166,7 +173,7 @@ public class OrderSettingsCatalog implements SettingsCatalog {
 
                 integer(SEND_PICKUP_HOURS, DEADLINES, "Hạn người nhận lấy hàng gửi",
                         "Số giờ giữ hàng đã gồm trong phí gửi, tính từ lúc người gửi bỏ hàng vào ô. Người gửi chọn "
-                                + "giữ lâu hơn thì trả thêm phần giờ vượt theo giá thuê ô thường.", 48, 1, 720, "giờ").asPublic(),
+                                + "giữ lâu hơn thì trả thêm phần giờ vượt theo giá thuê của loại ô.", 48, 1, 720, "giờ").asPublic(),
                 integer(SEND_STORAGE_MAX_HOURS, DEADLINES, "Số giờ giữ hàng gửi tối đa",
                         "Tổng số giờ người gửi được chọn (kể cả gia hạn). Nhỏ hơn hạn lấy hàng gửi thì coi bằng hạn đó.",
                         168, 1, 8760, "giờ").asPublic(),
