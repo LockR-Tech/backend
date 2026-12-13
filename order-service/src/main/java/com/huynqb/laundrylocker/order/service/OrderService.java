@@ -3409,7 +3409,8 @@ public class OrderService {
                 extendedHours > 0 ? extendedHours : null,
                 initialDurationHours,
                 "EXPIRED".equals(order.getStatus()) ? order.getStorageStage() : null,
-                "EXPIRED".equals(order.getStatus()) ? storagePlaceOf(order) : null);
+                "EXPIRED".equals(order.getStatus()) ? storagePlaceOf(order) : null,
+                order.getRentalCellType());
     }
 
     /// Chỉ khi KTV chưa cầm kiện: sau đó mã không còn dùng vào việc gì.

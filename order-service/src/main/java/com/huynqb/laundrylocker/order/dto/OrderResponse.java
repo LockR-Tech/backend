@@ -109,7 +109,10 @@ public record OrderResponse(
         /// về) → IN_STORAGE (đã ở quầy, tới nhận được). Null ở trạng thái khác.
         String storageStage,
         /// Quầy nhận đồ lưu kho (chỉ đơn EXPIRED; null khi không tra được cửa hàng).
-        StoragePlace storagePlace) {
+        StoragePlace storagePlace,
+        /// Loại ô tính giá của đơn thuê / gửi hàng (`XL` = ô vali, `STANDARD`); null ở đơn cũ và đơn khác.
+        /// App dùng để báo đúng giá gia hạn (F2-G18: đơn gửi vào ô vali tính giờ vượt theo giá ô vali).
+        String rentalCellType) {
 
     /// Bản trả cho người xem `viewerId`. Đơn gửi hàng đã bỏ hàng vào ô (`STORING`): mã lấy hàng mới chỉ dành cho
     /// người nhận (gửi qua email / thông báo của họ), nên người gửi nhận bản không có PIN / QR — cả khi người nhận
@@ -134,6 +137,6 @@ public record OrderResponse(
                 deliveryBlockReason, deliveryBlockReasonLabel, deliveryBlockedAt, failureReason, failureReasonLabel,
                 failedAt, pointsUsed, pointsDiscount, overtimeRatePerHour, overtimeCapped, boxIncidentOpenedAt,
                 dronePickupCode, pendingExtensionHours, pendingExtensionFee, extendedHours, initialDurationHours,
-                storageStage, storagePlace);
+                storageStage, storagePlace, rentalCellType);
     }
 }

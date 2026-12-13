@@ -119,6 +119,7 @@ class OrderServiceSendStorageTest {
         OrderResponse included = orderService.createSend(send(302L, null), 44L);
         assertEquals(0, new BigDecimal("15000").compareTo(included.totalPrice()));
         assertEquals("XL", stored.get().getRentalCellType());
+        assertEquals("XL", included.rentalCellType());
 
         stored.set(null);
         OrderResponse longer = orderService.createSend(send(302L, 72), 44L);
