@@ -265,8 +265,18 @@ public class OrderService {
         assertNotSendingToSelf(receiverUserId, userId);
         int storageHours = requestedSendHours(request.storageHours());
         Long boxId = request.boxId();
+        String cellType;
         if (boxId == null) {
-            boxId = findAvailableCell(request.lockerId(), request.size(), "STANDARD");
+            // Cỡ "XL" = ô vali; các cỡ khác chọn trong ô thường (F2-G18: đơn gửi dùng được cả ô vali).
+            boolean luggage = "XL".equalsIgnoreCase(request.size());
+            cellType = luggage ? "XL" : "STANDARD";
+            boxId = findAvailableCell(request.lockerId(), luggage ? null : request.size(), cellType);
+        } else {
+            // Khách chọn ô cụ thể: giá theo loại ô thật. Ô drone chỉ nhận hàng drone thả.
+            cellType = actualCellType(boxId);
+            if ("DRONE".equals(cellType)) {
+                throw new BusinessException("DRONE_CELL_RESTRICTED", "Ô drone chỉ nhận hàng giao bằng drone");
+            }
         }
         // Giá gửi hàng luôn theo cấu hình admin — không tin totalPrice client gửi lên.
         OrderResponse created = create(
@@ -276,7 +286,7 @@ public class OrderService {
                         null, request.receiverPhone(), request.receiverName(),
                         null, null, request.note(), null, null, null, request.promotionCode(), null, null,
                         request.pointsToUse()),
-                rules.sendStoragePrice(storageHours));
+                rules.sendStoragePrice(cellType, storageHours));
 
         // Email người nhận ghi sau khi tạo, giống cách createRental đặt số giờ thuê:
         // CreateOrderRequest là record vị trí dùng chung cho mọi loại đơn, thêm trường
@@ -284,6 +294,8 @@ public class OrderService {
         LockerOrder order = find(created.id());
         order.setReceiverEmail(request.receiverEmail().trim());
         order.setRentalDurationHours(storageHours);
+        // Loại ô của đơn gửi: gia hạn giữ hàng tính giờ thêm theo đúng loại ô này.
+        order.setRentalCellType("XL".equals(cellType) ? "XL" : "STANDARD");
         if (receiverUserId != null) {
             order.setReceiverId(receiverUserId);
             order.setReceiverUserId(receiverUserId);
@@ -532,7 +544,10 @@ public class OrderService {
             throw new BusinessException("SEND_STORAGE_HOURS_INVALID",
                     "Tổng thời gian giữ hàng tối đa " + max + " giờ (đơn đang giữ " + current + " giờ).");
         }
-        BigDecimal fee = rules.sendStoragePrice(current + hours).subtract(rules.sendStoragePrice(current))
+        // Đơn gửi tạo trước F2-G18 không ghi loại ô ⇒ ô thường (lúc đó đơn gửi chỉ dùng ô thường).
+        String cellType = order.getRentalCellType();
+        BigDecimal fee = rules.sendStoragePrice(cellType, current + hours)
+                .subtract(rules.sendStoragePrice(cellType, current))
                 .max(BigDecimal.ZERO);
         boolean nothingPaid = paidAmountOf(order).signum() <= 0 && !isOrderPaid(order);
         if (fee.signum() > 0) {

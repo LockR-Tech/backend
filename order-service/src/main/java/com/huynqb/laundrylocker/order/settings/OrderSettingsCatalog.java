@@ -137,7 +137,8 @@ public class OrderSettingsCatalog implements SettingsCatalog {
     public List<SettingDefinition> definitions() {
         return List.of(
                 integer(SEND_BASE_FEE, PRICING, "Phí gửi hàng qua tủ",
-                        "Giá mỗi đơn gửi hàng qua tủ. Áp dụng cho đơn tạo sau khi lưu.", 15000, 0, 100_000_000, "VND").asPublic(),
+                        "Giá mỗi đơn gửi hàng qua tủ, như nhau cho ô thường và ô vali; đã gồm số giờ ở \"Hạn người nhận lấy hàng gửi\". "
+                                + "Giờ giữ hàng vượt mức tính theo giá thuê của loại ô. Áp dụng cho đơn tạo sau khi lưu.", 15000, 0, 100_000_000, "VND").asPublic(),
                 integer(DRONE_DELIVERY_FEE, PRICING, "Phí giao hàng drone",
                         "Giá cơ bản mỗi đơn giao bằng drone, đã gồm khối lượng cơ bản.", 15000, 0, 100_000_000, "VND").asPublic(),
                 integer(DRONE_WEIGHT_STEP_FEE, PRICING, "Phụ phí drone mỗi nấc khối lượng",
@@ -146,7 +147,7 @@ public class OrderSettingsCatalog implements SettingsCatalog {
                 integer(RENTAL_RATE_STANDARD, PRICING, "Giá thuê ô tiêu chuẩn",
                         "Giá mỗi giờ thuê ô tiêu chuẩn (mọi loại ô không phải XL).", 5000, 0, 10_000_000, "VND/giờ").asPublic(),
                 integer(RENTAL_RATE_XL, PRICING, "Giá thuê ô XL",
-                        "Giá mỗi giờ thuê ô cỡ XL.", 10000, 0, 10_000_000, "VND/giờ").asPublic(),
+                        "Giá mỗi giờ thuê ô cỡ XL (ô vali); cũng là giá mỗi giờ giữ hàng vượt mức của đơn gửi vào ô vali.", 10000, 0, 10_000_000, "VND/giờ").asPublic(),
                 integer(RENTAL_DAILY_RATE_STANDARD, PRICING, "Giá thuê ô tiêu chuẩn theo ngày",
                         "Giá mỗi 24 giờ thuê ô tiêu chuẩn, cũng là trần của phần giờ lẻ trong ngày: thuê 30 giờ = "
                                 + "1 ngày + min(6 × giá giờ, giá ngày). 0 = không có giá ngày, chỉ tính theo giờ.",

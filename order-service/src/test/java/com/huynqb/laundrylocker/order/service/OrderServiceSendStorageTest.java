@@ -80,7 +80,9 @@ class OrderServiceSendStorageTest {
                 "app.order.send-pickup-hours-limit", 48,
                 "app.order.send-storage-max-hours", 168,
                 "app.order.rental-rate-standard", 5000,
-                "app.order.rental-daily-rate-standard", 50000));
+                "app.order.rental-daily-rate-standard", 50000,
+                "app.order.rental-rate-xl", 10000,
+                "app.order.rental-daily-rate-xl", 80000));
         PromotionViews views = new PromotionViews(lockerLookupClient);
         OrderBenefitService benefits = new OrderBenefitService(
                 promotionRepository, promotionUsageRepository, promotionClaimRepository, orderRepository,
@@ -105,6 +107,60 @@ class OrderServiceSendStorageTest {
         when(orderRepository.findByIdForUpdate(21L)).thenAnswer(inv -> Optional.ofNullable(stored.get()));
         when(lockerLookupClient.getLockers(any())).thenReturn(ApiResponse.ok(List.of(
                 OrderBenefitServiceTest.locker(7L, "TU07", "Tủ Thư viện"))));
+        // Ô 301 là ô thường, 302 là ô vali, 303 là ô drone.
+        when(lockerCellClient.getCell(301L)).thenReturn(ApiResponse.ok(cell(301L, "STANDARD")));
+        when(lockerCellClient.getCell(302L)).thenReturn(ApiResponse.ok(cell(302L, "XL")));
+        when(lockerCellClient.getCell(303L)).thenReturn(ApiResponse.ok(cell(303L, "DRONE")));
+    }
+
+    /// F2-G18: gửi hàng vào ô vali — phí gửi như ô thường, giờ vượt mức đã gồm tính theo giá thuê ô vali.
+    @Test
+    void sendingIntoALuggageCellChargesExtraHoursAtTheLuggageRate() {
+        OrderResponse included = orderService.createSend(send(302L, null), 44L);
+        assertEquals(0, new BigDecimal("15000").compareTo(included.totalPrice()));
+        assertEquals("XL", stored.get().getRentalCellType());
+
+        stored.set(null);
+        OrderResponse longer = orderService.createSend(send(302L, 72), 44L);
+        // 15.000 + 24 giờ vượt ở ô vali (10.000 × 24 = 240.000, trần ngày 80.000).
+        assertEquals(0, new BigDecimal("95000").compareTo(longer.totalPrice()));
+    }
+
+    @Test
+    void sendingIntoAStandardCellKeepsTheStandardRate() {
+        OrderResponse response = orderService.createSend(send(301L, 72), 44L);
+        assertEquals(0, new BigDecimal("65000").compareTo(response.totalPrice()));
+        assertEquals("STANDARD", stored.get().getRentalCellType());
+    }
+
+    @Test
+    void luggageSizeWithoutABoxPicksALuggageCell() {
+        when(lockerCellClient.findAvailable(5L, null, "XL")).thenReturn(ApiResponse.ok(cell(302L, "XL")));
+        SendOrderRequest request = new SendOrderRequest(5L, null, "XL", "0901234567", "Người nhận",
+                "nhan@example.com", null, null, null, null, 72);
+
+        OrderResponse response = orderService.createSend(request, 44L);
+
+        assertEquals(0, new BigDecimal("95000").compareTo(response.totalPrice()));
+        assertEquals(302L, stored.get().getSendBoxId());
+    }
+
+    @Test
+    void droneCellsStillCannotTakeASendOrder() {
+        BusinessException ex = assertThrows(BusinessException.class, () -> orderService.createSend(send(303L, null), 44L));
+        assertEquals("DRONE_CELL_RESTRICTED", ex.getCode());
+    }
+
+    @Test
+    void extendingALuggageSendChargesTheLuggageRate() {
+        storingPaidOrder(LocalDateTime.now().plusHours(10).truncatedTo(ChronoUnit.SECONDS));
+        stored.get().setSendBoxId(302L);
+        stored.get().setRentalCellType("XL");
+
+        OrderResponse extended = orderService.extendSend(21L, 44L, 24);
+
+        // 24 giờ thêm ở ô vali: 10.000 × 24 = 240.000, trần ngày 80.000.
+        assertEquals(0, new BigDecimal("80000").compareTo(extended.pendingExtensionFee()));
     }
 
     @Test
@@ -349,7 +405,16 @@ class OrderServiceSendStorageTest {
     }
 
     private static SendOrderRequest send(Integer storageHours) {
-        return new SendOrderRequest(5L, 301L, null, "0901234567", "Người nhận", "nhan@example.com", null, null,
+        return send(301L, storageHours);
+    }
+
+    private static SendOrderRequest send(Long boxId, Integer storageHours) {
+        return new SendOrderRequest(5L, boxId, null, "0901234567", "Người nhận", "nhan@example.com", null, null,
                 null, null, storageHours);
+    }
+
+    private static com.huynqb.laundrylocker.order.dto.CellDto cell(Long id, String cellType) {
+        return new com.huynqb.laundrylocker.order.dto.CellDto(id, id.intValue() - 300, "MEDIUM", cellType, 1, 1,
+                "AVAILABLE", null, 5L);
     }
 }
