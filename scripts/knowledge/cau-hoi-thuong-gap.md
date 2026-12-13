@@ -41,7 +41,7 @@ Bấm **trái tim** ở danh sách hoặc trang chi tiết điểm gửi để l
 ## Chọn ô cỡ nào, ô vali và ô drone dùng để làm gì?
 
 - **Ô tiêu chuẩn**: gửi hàng và thuê cất đồ.
-- **Ô lớn (XL) / vali**: chỉ để thuê cất đồ, không nhận gửi hàng.
+- **Ô lớn (XL) / vali**: thuê cất đồ và cả gửi hàng. Gửi hàng vào ô vali trả cùng phí gửi như ô tiêu chuẩn; giữ quá số giờ đã gồm thì giờ thêm tính theo giá thuê ô vali.
 - **Ô drone**: chỉ nhận hàng giao bằng drone, không cho thuê.
 
 Kích thước ô hiện trong bảng đặt ô của tủ; xem thêm tài liệu "Bảng giá và thời hạn đang áp dụng". Hàng phải vừa ô, đóng được kín cửa.
