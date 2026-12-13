@@ -196,6 +196,48 @@ class LockerServiceForceOpenAndIncidentTest {
         verify(repairLogRepository, never()).save(any());
     }
 
+    @Test
+    void relocateTargetAllowsOpeningAvailableBoxAndLogsNewBoxTag() {
+        LockerBox target = new LockerBox();
+        target.setId(6L);
+        target.setLockerId(LOCKER_ID);
+        target.setBoxNumber(8);
+        target.setStatus("AVAILABLE");
+        target.setCellType("STANDARD");
+        when(boxRepository.findById(6L)).thenReturn(Optional.of(target));
+        when(iotClient.forceUnlock(any())).thenReturn(ApiResponse.ok(Map.of("accepted", true, "status", "OPENED")));
+
+        Map<String, Object> result = service.forceOpen(
+                6L, TECH, new ForceOpenRequest("Mở ô mới để bỏ hàng điều chuyển", null, null, 100L, true), false);
+
+        assertEquals(true, result.get("accepted"));
+        assertEquals(100L, result.get("reportId"));
+        ArgumentCaptor<RepairLog> logs = ArgumentCaptor.forClass(RepairLog.class);
+        verify(repairLogRepository, times(2)).save(logs.capture());
+        String note = logs.getValue().getNote();
+        assertTrue(note.startsWith("[MỞ KHẨN CẤP Ô MỚI] Ô #8 — Đã mở ô"), note);
+        assertTrue(note.contains("Lý do: Mở ô mới để bỏ hàng điều chuyển"), note);
+    }
+
+    @Test
+    void relocateTargetRejectsNonAvailableOrSameBox() {
+        BusinessException sameEx = assertThrows(BusinessException.class, () -> service.forceOpen(
+                BOX_ID, TECH, new ForceOpenRequest("Mở ô mới", null, null, 100L, true), false));
+        assertEquals("TARGET_BOX_SAME_AS_INCIDENT", sameEx.getCode());
+
+        LockerBox occupied = new LockerBox();
+        occupied.setId(6L);
+        occupied.setLockerId(LOCKER_ID);
+        occupied.setBoxNumber(8);
+        occupied.setStatus("OCCUPIED");
+        when(boxRepository.findById(6L)).thenReturn(Optional.of(occupied));
+
+        BusinessException occEx = assertThrows(BusinessException.class, () -> service.forceOpen(
+                6L, TECH, new ForceOpenRequest("Mở ô mới", null, null, 100L, true), false));
+        assertEquals("TARGET_BOX_NOT_AVAILABLE", occEx.getCode());
+        verifyNoInteractions(iotClient);
+    }
+
     // ─── Xử lý sự cố ô ───
 
     @Test

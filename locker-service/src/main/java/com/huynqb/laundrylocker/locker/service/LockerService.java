@@ -7375,16 +7375,23 @@ public class LockerService {
         LockerBox box = findBox(boxId);
         String reason = request == null ? null : normalizeText(request.reason());
         String note = request == null ? null : normalizeText(request.note());
-        RepairLog reportLog = request == null ? null : openForceOpenLog(box, request, reason, note, actorUserId, admin);
+        boolean relocateTarget = request != null && Boolean.TRUE.equals(request.relocateTarget());
+        RepairLog reportLog = request == null
+                ? null
+                : openForceOpenLog(box, request, reason, note, actorUserId, admin, relocateTarget);
         Map<String, Object> result = sendForceOpen(box, actorUserId, reason, note);
         if (reportLog != null) {
-            completeForceOpenLog(reportLog, box, result, reason, note);
+            completeForceOpenLog(reportLog, box, result, reason, note, relocateTarget);
             result.put("reportId", reportLog.getReportId());
             result.put("repairLogId", reportLog.getId());
         }
         String outcomeStatus = String.valueOf(result.getOrDefault("status", Boolean.TRUE.equals(result.get("accepted")) ? "OPENED" : "FAILED"));
         StringBuilder forceNote = new StringBuilder();
+        if (relocateTarget) {
+            forceNote.append("Mở ô mới điều chuyển");
+        }
         if (reason != null) {
+            if (!forceNote.isEmpty()) forceNote.append(" · ");
             forceNote.append("Lý do: ").append(reason);
         }
         if (note != null) {
@@ -7427,10 +7434,16 @@ public class LockerService {
     /// Kiểm phiếu (cùng tủ, chưa hoàn tất) + quyền gắn ảnh, rồi lưu dòng nhật ký "đang mở" kèm ảnh.
     /// Không có phiếu thì không có chỗ lưu ảnh ⇒ báo lỗi thay vì bỏ ảnh âm thầm.
     private RepairLog openForceOpenLog(
-            LockerBox box, ForceOpenRequest request, String reason, String note, Long actorUserId, boolean admin) {
+            LockerBox box,
+            ForceOpenRequest request,
+            String reason,
+            String note,
+            Long actorUserId,
+            boolean admin,
+            boolean relocateTarget) {
         boolean hasAttachments = request.attachments() != null && !request.attachments().isEmpty();
         if (request.reportId() == null) {
-            if (hasAttachments) {
+            if (hasAttachments || relocateTarget) {
                 throw new BusinessException(
                         "FORCE_OPEN_REPORT_REQUIRED", "Ảnh mở khẩn cấp chỉ lưu được vào một phiếu sự cố — cần reportId");
             }
@@ -7444,12 +7457,32 @@ public class LockerService {
             throw new BusinessException(
                     "FORCE_OPEN_REPORT_MISMATCH", "Phiếu RPT-" + report.getId() + " không thuộc tủ của ô đang mở");
         }
-        // Phiếu báo đúng một ô ⇒ chỉ ô đó được mở theo phiếu. Nhật ký phiếu hiện cho người báo,
-        // nên lần mở thử ô khác (KTV kiểm tra cả tủ) không được ghi vào đây — dùng Kiểm tra tủ.
-        if (report.getBoxId() != null && !report.getBoxId().equals(box.getId())) {
-            throw new BusinessException(
-                    "FORCE_OPEN_REPORT_BOX_MISMATCH",
-                    "Phiếu RPT-" + report.getId() + " chỉ cho mở ô đã báo — ô khác hãy mở ở Kiểm tra tủ, không gắn phiếu");
+        if (relocateTarget) {
+            if (report.getBoxId() != null && report.getBoxId().equals(box.getId())) {
+                throw new BusinessException(
+                        "TARGET_BOX_SAME_AS_INCIDENT", "Ô đích phải khác ô gặp sự cố");
+            }
+            if (!"AVAILABLE".equalsIgnoreCase(box.getStatus())) {
+                throw new BusinessException(
+                        "TARGET_BOX_NOT_AVAILABLE", "Ô đích không còn ở trạng thái trống");
+            }
+            if (CellType.DRONE.equalsIgnoreCase(box.getCellType())) {
+                LockerBox reportedBox = report.getBoxId() == null
+                        ? null
+                        : boxRepository.findById(report.getBoxId()).orElse(null);
+                if (reportedBox == null || !CellType.DRONE.equalsIgnoreCase(reportedBox.getCellType())) {
+                    throw new BusinessException(
+                            "TARGET_BOX_DRONE", "Ô #" + box.getBoxNumber() + " là ô drone, hãy chọn ô thường hoặc XL");
+                }
+            }
+        } else {
+            // Phiếu báo đúng một ô ⇒ chỉ ô đó được mở theo phiếu. Nhật ký phiếu hiện cho người báo,
+            // nên lần mở thử ô khác (KTV kiểm tra cả tủ) không được ghi vào đây — dùng Kiểm tra tủ.
+            if (report.getBoxId() != null && !report.getBoxId().equals(box.getId())) {
+                throw new BusinessException(
+                        "FORCE_OPEN_REPORT_BOX_MISMATCH",
+                        "Phiếu RPT-" + report.getId() + " chỉ cho mở ô đã báo — ô khác hãy mở ở Kiểm tra tủ, không gắn phiếu");
+            }
         }
         if (!admin && (actorUserId == null || !actorUserId.equals(report.getAssignedToUserId()))) {
             throw new BusinessException(
@@ -7462,7 +7495,7 @@ public class LockerService {
         RepairLog entry = new RepairLog();
         entry.setReportId(report.getId());
         entry.setActorUserId(actorUserId);
-        entry.setNote(forceOpenNote(box, "đang gửi lệnh mở", reason, note));
+        entry.setNote(forceOpenNote(box, "đang gửi lệnh mở", reason, note, relocateTarget));
         RepairLog saved = repairLogRepository.save(entry);
         if (hasAttachments) {
             try {
@@ -7478,12 +7511,12 @@ public class LockerService {
     }
 
     private void completeForceOpenLog(
-            RepairLog entry, LockerBox box, Map<String, Object> result, String reason, String note) {
+            RepairLog entry, LockerBox box, Map<String, Object> result, String reason, String note, boolean relocateTarget) {
         boolean opened = Boolean.TRUE.equals(result.get("accepted"));
         String outcome = opened
                 ? "Đã mở ô"
                 : "Không mở được ô (" + result.get("status") + "): " + result.get("message");
-        entry.setNote(forceOpenNote(box, outcome, reason, note));
+        entry.setNote(forceOpenNote(box, outcome, reason, note, relocateTarget));
         try {
             repairLogRepository.save(entry);
         } catch (Exception ex) {
@@ -7491,8 +7524,10 @@ public class LockerService {
         }
     }
 
-    private static String forceOpenNote(LockerBox box, String outcome, String reason, String note) {
-        String text = "[MỞ KHẨN CẤP] Ô #" + box.getBoxNumber() + " — " + outcome
+    private static String forceOpenNote(
+            LockerBox box, String outcome, String reason, String note, boolean relocateTarget) {
+        String prefix = relocateTarget ? "[MỞ KHẨN CẤP Ô MỚI] Ô #" : "[MỞ KHẨN CẤP] Ô #";
+        String text = prefix + box.getBoxNumber() + " — " + outcome
                 + (reason != null ? ". Lý do: " + reason : "")
                 + (note != null ? ". Ghi chú: " + note : "");
         return text.length() <= 2000 ? text : text.substring(0, 2000);
