@@ -219,8 +219,9 @@ public class OrderController {
     public ApiResponse<OrderResponse> relocateBox(
             @PathVariable Long id,
             @RequestParam Long newBoxId,
-            @RequestParam(required = false) Integer newBoxNumber) {
-        return ApiResponse.ok("ORDER_RELOCATED", "Order relocated to new box", orderService.relocateBox(id, newBoxId, newBoxNumber));
+            @RequestParam(required = false) Integer newBoxNumber,
+            @RequestParam(required = false) Long oldBoxId) {
+        return ApiResponse.ok("ORDER_RELOCATED", "Order relocated to new box", orderService.relocateBox(id, newBoxId, newBoxNumber, oldBoxId));
     }
 
     @PostMapping("/internal/orders/{id}/direct-handover")

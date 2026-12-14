@@ -107,6 +107,13 @@ public class OrderService {
     /// Giao phiếu cho KTV tủ / tra cửa hàng — tuỳ chọn để các test dựng OrderService bằng tay không phải truyền.
     private LockerTaskClient lockerTaskClient;
     private StoreLookupClient storeLookupClient;
+    private ReceiverOrderQueryService receiverOrderQueryService;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    @org.springframework.context.annotation.Lazy
+    void setReceiverOrderQueryService(ReceiverOrderQueryService receiverOrderQueryService) {
+        this.receiverOrderQueryService = receiverOrderQueryService;
+    }
 
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     void setLockerTaskClient(LockerTaskClient lockerTaskClient) {
@@ -1255,26 +1262,63 @@ public class OrderService {
     @Transactional
     public OrderResponse resetPin(Long id, Long userId) {
         LockerOrder order = find(id);
-        assertOwner(order, userId);
-        // Chỉ đổi khi mã còn dùng được: đơn chưa đóng và đang có PIN. Đơn drone cấp PIN lúc kiện
-        // vào ô nhận, không đổi qua đây (khớp điều kiện nút "Đổi mã PIN" trên app).
+        boolean isSend = "SEND".equalsIgnoreCase(order.getType());
+        boolean isDrone = "DRONE_DELIVERY".equalsIgnoreCase(order.getType());
+        boolean handedOverToReceiver = (isSend && "STORING".equalsIgnoreCase(order.getStatus())) || isDrone;
+        boolean selfDroneRecipient = isDrone
+                && userId != null
+                && userId.equals(order.getUserId())
+                && !StringUtils.hasText(order.getDelegatePhone())
+                && (userId.equals(order.getReceiverUserId()) || userId.equals(order.getReceiverId()));
+        if (handedOverToReceiver) {
+            // Đơn gửi đã bỏ vào tủ hoặc đơn drone giao nhận tại tủ: chỉ người nhận (hoặc người lấy hộ, hoặc
+            // chủ đơn drone tự gửi cho mình) mới được đổi PIN nhận hàng.
+            if (!holdsReceiverPickupCode(order, userId) && !selfDroneRecipient) {
+                throw new BusinessException(
+                        "ORDER_FORBIDDEN",
+                        "Chỉ người nhận mới có thể đổi mã PIN của đơn này",
+                        HttpStatus.FORBIDDEN);
+            }
+        } else {
+            assertOwner(order, userId);
+        }
+        // Chỉ đổi khi mã còn dùng được: đơn chưa đóng, đang có PIN, đơn drone đã vào ô nhận (READY_FOR_PICKUP),
+        // và không bị khoá bởi sự cố ô.
         validateStatus(order, PIN_RESETTABLE);
-        if ("DRONE_DELIVERY".equalsIgnoreCase(order.getType()) || !StringUtils.hasText(order.getPinCode())) {
+        if (!StringUtils.hasText(order.getPinCode())
+                || (isDrone && (!"STORING".equalsIgnoreCase(order.getStatus())
+                        || !"READY_FOR_PICKUP".equalsIgnoreCase(order.getDeliveryStage())))) {
             throw new BusinessException("ORDER_PIN_RESET_INVALID", "Đơn này không có mã PIN để đổi");
         }
-        order.setPinCode(generatePinCode());
+        assertNoBlockingBoxIncident(order);
+        String previousPin = order.getPinCode();
+        String newPin;
+        do {
+            newPin = generatePinCode();
+        } while (newPin.equals(previousPin));
+        order.setPinCode(newPin);
         order.setPinCodeIssuedAt(LocalDateTime.now());
         LockerOrder saved = orderRepository.save(order);
         // Thư 3/4: hàng đã trong tủ thì mã người nhận đang giữ vừa hết hiệu lực — gửi mã mới cho họ. Đơn đã ủy
         // quyền thì mã thuộc người lấy hộ, không gửi cho người nhận.
-        if ("SEND".equalsIgnoreCase(saved.getType())
-                && Set.of("STORING", "RETURNED").contains(saved.getStatus())
-                && !StringUtils.hasText(saved.getDelegatePhone())) {
+        if (handedOverToReceiver && !StringUtils.hasText(saved.getDelegatePhone())) {
             emailReceiverAfterCommit(saved, "Mã mở tủ mới cho đơn " + saved.getOrderCode(),
                     () -> receiverEmailBody(saved, senderName(saved), pickupPlace(saved),
                             formatDeadline(saved.getPickupDeadline())));
         }
         return toResponse(saved);
+    }
+
+    private boolean holdsReceiverPickupCode(LockerOrder order, Long userId) {
+        if (order == null || userId == null) {
+            return false;
+        }
+        if (receiverOrderQueryService != null) {
+            return receiverOrderQueryService.holdsPickupCode(order, userId);
+        }
+        return !userId.equals(order.getUserId())
+                && !StringUtils.hasText(order.getDelegatePhone())
+                && (userId.equals(order.getReceiverUserId()) || userId.equals(order.getReceiverId()));
     }
 
     /// Người gửi đơn gửi hàng bấm "Gửi lại thông tin cho người nhận" (có thể kèm email mới): gửi lại thư tới
@@ -3315,7 +3359,8 @@ public class OrderService {
 
     private OrderSummary toSummary(LockerOrder order) {
         return new OrderSummary(order.getId(), order.getUserId(), order.getStatus(), order.getTotalPrice(), order.getType(),
-                order.getOrderCode(), OrderAccessPolicy.boxIncidentBlocksAccess(order));
+                order.getOrderCode(), OrderAccessPolicy.boxIncidentBlocksAccess(order),
+                paidAmountOf(order), amountDue(order));
     }
 
     private OrderResponse toResponse(LockerOrder order) {
@@ -3685,8 +3730,13 @@ public class OrderService {
 
     @Transactional
     public OrderResponse relocateBox(Long orderId, Long newBoxId, Integer newBoxNumber) {
+        return relocateBox(orderId, newBoxId, newBoxNumber, null);
+    }
+
+    @Transactional
+    public OrderResponse relocateBox(Long orderId, Long newBoxId, Integer newBoxNumber, Long explicitOldBoxId) {
         LockerOrder order = find(orderId);
-        Long oldBoxId = activeBoxId(order);
+        Long oldBoxId = explicitOldBoxId != null ? explicitOldBoxId : activeBoxId(order);
         // Đổi mọi trường đang trỏ ô cũ: đơn gửi đã bỏ hàng có cả sendBoxId lẫn receiveBoxId là ô cũ — chỉ đổi
         // một trường thì lúc lấy hàng vẫn mở ô hỏng, và đơn vẫn bị tra ra là "đang nằm trong ô cũ".
         boolean moved = false;
@@ -3702,10 +3752,33 @@ public class OrderService {
             order.setReservedBoxId(newBoxId);
             moved = true;
         }
+        if (oldBoxId != null && oldBoxId.equals(order.getSourceBoxId())) {
+            order.setSourceBoxId(newBoxId);
+            moved = true;
+        }
+        if (!moved) {
+            Long fallbackOldBoxId = activeBoxId(order);
+            if (fallbackOldBoxId != null && fallbackOldBoxId.equals(order.getSendBoxId())) {
+                order.setSendBoxId(newBoxId);
+                moved = true;
+            }
+            if (fallbackOldBoxId != null && fallbackOldBoxId.equals(order.getReceiveBoxId())) {
+                order.setReceiveBoxId(newBoxId);
+                moved = true;
+            }
+            if (fallbackOldBoxId != null && fallbackOldBoxId.equals(order.getReservedBoxId())) {
+                order.setReservedBoxId(newBoxId);
+                moved = true;
+            }
+        }
         if (!moved) {
             order.setReservedBoxId(newBoxId);
         }
-        String newPin = generatePinCode();
+        String previousPin = order.getPinCode();
+        String newPin;
+        do {
+            newPin = generatePinCode();
+        } while (newPin.equals(previousPin));
         order.setPinCode(newPin);
         order.setPinCodeIssuedAt(LocalDateTime.now());
         String boxLabel = newBoxNumber != null ? ("#" + newBoxNumber) : ("#" + newBoxId);

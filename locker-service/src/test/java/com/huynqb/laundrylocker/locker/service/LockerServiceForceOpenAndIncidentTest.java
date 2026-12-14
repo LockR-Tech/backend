@@ -294,7 +294,7 @@ class LockerServiceForceOpenAndIncidentTest {
                 TECH, "LOCKER_TECHNICIAN"));
 
         assertEquals("TARGET_BOX_DRONE", ex.getCode());
-        verify(orderClient, never()).relocateBox(any(), any(), any());
+        verify(orderClient, never()).relocateBox(any(), any(), any(), any());
         assertEquals("AVAILABLE", drone.getStatus());
     }
 

@@ -22,7 +22,12 @@ public interface OrderClient {
     ApiResponse<Map<String, Object>> relocateBox(
             @PathVariable("id") Long id,
             @RequestParam("newBoxId") Long newBoxId,
-            @RequestParam(value = "newBoxNumber", required = false) Integer newBoxNumber);
+            @RequestParam(value = "newBoxNumber", required = false) Integer newBoxNumber,
+            @RequestParam(value = "oldBoxId", required = false) Long oldBoxId);
+
+    default ApiResponse<Map<String, Object>> relocateBox(Long id, Long newBoxId, Integer newBoxNumber) {
+        return relocateBox(id, newBoxId, newBoxNumber, null);
+    }
 
     @PostMapping("/{id}/direct-handover")
     ApiResponse<Map<String, Object>> directHandover(
