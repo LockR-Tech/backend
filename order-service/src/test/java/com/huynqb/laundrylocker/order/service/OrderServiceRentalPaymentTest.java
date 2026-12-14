@@ -25,6 +25,8 @@ import org.springframework.test.util.ReflectionTestUtils;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
+import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -461,5 +463,66 @@ class OrderServiceRentalPaymentTest {
         assertEquals(BigDecimal.valueOf(102000), summary.totalPrice());
         assertEquals(BigDecimal.valueOf(8000), summary.paidAmount());
         assertEquals(BigDecimal.valueOf(94000), summary.amountDue());
+    }
+
+    @Test
+    void releaseBoxesAfterCompletionNeverReleasesBoxHeldByActiveOverdueOrder() {
+        LockerOrder oldCompleted = new LockerOrder();
+        oldCompleted.setId(100L);
+        oldCompleted.setStatus("COMPLETED");
+        oldCompleted.setSendBoxId(500L);
+
+        LockerOrder activeOverdue = new LockerOrder();
+        activeOverdue.setId(328L);
+        activeOverdue.setStatus("STORING");
+        activeOverdue.setSendBoxId(500L);
+
+        LockerOrder oldFreeCompleted = new LockerOrder();
+        oldFreeCompleted.setId(101L);
+        oldFreeCompleted.setStatus("COMPLETED");
+        oldFreeCompleted.setSendBoxId(501L);
+
+        when(orderRepository.findByStatusOrderByCreatedAtDesc("INITIALIZED")).thenReturn(List.of());
+        when(orderRepository.findByStatusOrderByCreatedAtDesc("AWAITING_DISPATCH")).thenReturn(List.of());
+        when(orderRepository.findByStatusOrderByCreatedAtDesc("STORING")).thenReturn(List.of(activeOverdue));
+        when(orderRepository.findByStatusOrderByCreatedAtDesc("RETURNED")).thenReturn(List.of());
+        when(orderRepository.findByStatusOrderByCreatedAtDesc("COMPLETED"))
+                .thenReturn(List.of(oldCompleted, oldFreeCompleted));
+
+        var result = orderService.releaseBoxesAfterCompletion();
+
+        verify(lockerClient, never()).releaseBox(500L);
+        verify(lockerClient).releaseBox(501L);
+        assertEquals(1, result.get("releasedBoxes"));
+        assertEquals(1, result.get("skippedHeldBoxes"));
+    }
+
+    @Test
+    void heldBoxStatesForLockerMapsActiveAndAwaitingRetrievalBoxes() {
+        LockerOrder storingRental = new LockerOrder();
+        storingRental.setId(328L);
+        storingRental.setLockerId(1L);
+        storingRental.setStatus("STORING");
+        storingRental.setSendBoxId(5L);
+
+        LockerOrder initSend = new LockerOrder();
+        initSend.setId(329L);
+        initSend.setLockerId(1L);
+        initSend.setStatus("INITIALIZED");
+        initSend.setSendBoxId(4L);
+
+        LockerOrder expiredAwaiting = new LockerOrder();
+        expiredAwaiting.setId(330L);
+        expiredAwaiting.setLockerId(1L);
+        expiredAwaiting.setStatus("EXPIRED");
+        expiredAwaiting.setStorageStage("AWAITING_RETRIEVAL");
+        expiredAwaiting.setStorageRetrievalBoxId(6L);
+
+        when(orderRepository.findHeldBoxOrdersByLockerId(1L))
+                .thenReturn(List.of(storingRental, initSend, expiredAwaiting));
+
+        Map<Long, String> states = orderService.heldBoxStatesForLocker(1L);
+
+        assertEquals(Map.of(5L, "OCCUPIED", 4L, "RESERVED", 6L, "OCCUPIED"), states);
     }
 }

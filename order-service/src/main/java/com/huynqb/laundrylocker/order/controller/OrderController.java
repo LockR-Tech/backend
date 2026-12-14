@@ -210,6 +210,11 @@ public class OrderController {
         return ApiResponse.ok(orderService.getActiveOrderByBox(boxId));
     }
 
+    @GetMapping("/internal/orders/lockers/{lockerId}/held-boxes")
+    public ApiResponse<java.util.Map<Long, String>> getHeldBoxStatesByLocker(@PathVariable Long lockerId) {
+        return ApiResponse.ok(orderService.heldBoxStatesForLocker(lockerId));
+    }
+
     @GetMapping("/internal/orders/drone-technicians/busy-ids")
     public ApiResponse<java.util.Set<Long>> getBusyDroneTechnicianIds() {
         return ApiResponse.ok(dronePickupService.getBusyDroneTechnicianIds());

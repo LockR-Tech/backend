@@ -2427,8 +2427,70 @@ public class OrderService {
 
     @Transactional
     public Map<String, Object> releaseBoxesAfterCompletion() {
-        orderRepository.findByStatusOrderByCreatedAtDesc("COMPLETED").forEach(this::releaseBoxes);
-        return Map.of("status", "completed");
+        Set<Long> heldBoxIds = collectHeldBoxIds();
+        Set<Long> releasedBoxIds = new LinkedHashSet<>();
+        int skipped = 0;
+        for (LockerOrder order : orderRepository.findByStatusOrderByCreatedAtDesc("COMPLETED")) {
+            for (Long boxId : allBoxIdsOf(order)) {
+                if (boxId == null) {
+                    continue;
+                }
+                if (heldBoxIds.contains(boxId)) {
+                    skipped++;
+                    continue;
+                }
+                if (releasedBoxIds.add(boxId)) {
+                    lockerClient.releaseBox(boxId);
+                }
+            }
+        }
+        return Map.of("status", "completed", "releasedBoxes", releasedBoxIds.size(), "skippedHeldBoxes", skipped);
+    }
+
+    private Set<Long> collectHeldBoxIds() {
+        List<LockerOrder> activeOrders = new ArrayList<>();
+        for (String status : List.of("INITIALIZED", "AWAITING_DISPATCH", "STORING", "RETURNED")) {
+            activeOrders.addAll(orderRepository.findByStatusOrderByCreatedAtDesc(status));
+        }
+        Set<Long> heldBoxIds = new java.util.HashSet<>();
+        for (LockerOrder order : activeOrders) {
+            heldBoxIds.addAll(allBoxIdsOf(order));
+        }
+        for (LockerOrder order : orderRepository.findByStatusAndStorageStageOrderByCreatedAtDesc(
+                "EXPIRED", STORAGE_AWAITING_RETRIEVAL)) {
+            if (order.getStorageRetrievalBoxId() != null) {
+                heldBoxIds.add(order.getStorageRetrievalBoxId());
+            } else {
+                Long boxId = activeBoxId(order);
+                if (boxId != null) {
+                    heldBoxIds.add(boxId);
+                }
+            }
+        }
+        for (LockerOrder order : orderRepository
+                .findByTypeAndStatusAndParcelDroppedAtIsNotNullAndParcelReturnedAtIsNull("DRONE_DELIVERY", "CANCELED")) {
+            if (order.getSourceBoxId() != null) {
+                heldBoxIds.add(order.getSourceBoxId());
+            }
+        }
+        return heldBoxIds;
+    }
+
+    private static List<Long> allBoxIdsOf(LockerOrder order) {
+        List<Long> ids = new ArrayList<>(4);
+        if (order.getSendBoxId() != null) {
+            ids.add(order.getSendBoxId());
+        }
+        if (order.getReceiveBoxId() != null) {
+            ids.add(order.getReceiveBoxId());
+        }
+        if (order.getReservedBoxId() != null) {
+            ids.add(order.getReservedBoxId());
+        }
+        if (order.getSourceBoxId() != null) {
+            ids.add(order.getSourceBoxId());
+        }
+        return ids;
     }
 
     // G3: nhắc + tính phí quá hạn là chưa đủ — ô bị chiếm vô thời hạn tới khi có
@@ -2888,28 +2950,59 @@ public class OrderService {
 
         int reclaimed = 0;
         for (LockerOrder order : activeOrders) {
-            Long boxId = order.getReceiveBoxId() != null ? order.getReceiveBoxId() : order.getSendBoxId();
-            if (boxId == null || !"AVAILABLE".equalsIgnoreCase(boxStatusById.get(boxId))) {
-                continue;
-            }
             String freshStatus =
                     orderRepository.findById(order.getId()).map(LockerOrder::getStatus).orElse("");
-            try {
-                if ("INITIALIZED".equals(freshStatus)) {
-                    lockerClient.reserveBox(boxId, null);
-                } else if ("AWAITING_DISPATCH".equals(freshStatus)) {
-                    lockerClient.reserveBox(
-                            boxId, "DRONE_DELIVERY".equals(order.getType()) ? "DRONE" : null);
-                } else if ("STORING".equals(freshStatus) || "RETURNED".equals(freshStatus)) {
-                    lockerClient.occupyBox(boxId);
-                } else {
+            boolean shouldOccupy = "STORING".equals(freshStatus) || "RETURNED".equals(freshStatus);
+            boolean shouldReserve = "INITIALIZED".equals(freshStatus) || "AWAITING_DISPATCH".equals(freshStatus);
+            if (!shouldOccupy && !shouldReserve) {
+                continue;
+            }
+            for (Long boxId : new LinkedHashSet<>(allBoxIdsOf(order))) {
+                String currentBoxStatus = boxStatusById.get(boxId);
+                boolean needsOccupy = shouldOccupy
+                        && ("AVAILABLE".equalsIgnoreCase(currentBoxStatus)
+                                || "RESERVED".equalsIgnoreCase(currentBoxStatus));
+                boolean needsReserve = shouldReserve && "AVAILABLE".equalsIgnoreCase(currentBoxStatus);
+                if (!needsOccupy && !needsReserve) {
                     continue;
                 }
+                try {
+                    if (needsOccupy) {
+                        lockerClient.occupyBox(boxId);
+                        boxStatusById.put(boxId, "OCCUPIED");
+                    } else {
+                        lockerClient.reserveBox(
+                                boxId, "DRONE_DELIVERY".equals(order.getType()) ? "DRONE" : null);
+                        boxStatusById.put(boxId, "RESERVED");
+                    }
+                    reclaimed++;
+                    log.warn("Reconcile: re-held {} box {} for active order {} ({})",
+                            currentBoxStatus, boxId, order.getId(), freshStatus);
+                } catch (Exception ex) {
+                    log.warn("Reconcile: could not re-hold box {} for order {}: {}",
+                            boxId, order.getId(), ex.getMessage());
+                }
+            }
+        }
+        for (LockerOrder order : orderRepository.findByStatusAndStorageStageOrderByCreatedAtDesc(
+                "EXPIRED", STORAGE_AWAITING_RETRIEVAL)) {
+            Long boxId = order.getStorageRetrievalBoxId() != null
+                    ? order.getStorageRetrievalBoxId()
+                    : activeBoxId(order);
+            String currentBoxStatus = boxId == null ? null : boxStatusById.get(boxId);
+            if (boxId == null
+                    || (!"AVAILABLE".equalsIgnoreCase(currentBoxStatus)
+                            && !"RESERVED".equalsIgnoreCase(currentBoxStatus))) {
+                continue;
+            }
+            try {
+                lockerClient.occupyBox(boxId);
+                boxStatusById.put(boxId, "OCCUPIED");
                 reclaimed++;
-                log.warn("Reconcile: re-held AVAILABLE box {} for active order {} ({})",
-                        boxId, order.getId(), freshStatus);
+                log.warn("Reconcile: re-held {} box {} for EXPIRED awaiting-retrieval order {}",
+                        currentBoxStatus, boxId, order.getId());
             } catch (Exception ex) {
-                log.warn("Reconcile: could not re-hold box {} for order {}: {}",
+                log.warn("Reconcile: could not re-hold retrieval box {} for order {}: {}",
                         boxId, order.getId(), ex.getMessage());
             }
         }
@@ -3666,10 +3759,22 @@ public class OrderService {
 
     private void publish(String eventName, LockerOrder order, Map<String, Object> payload) {
         try {
+            Map<String, Object> enriched = payload != null ? new HashMap<>(payload) : new HashMap<>();
+            if (order != null) {
+                if (order.getLockerId() != null) {
+                    enriched.putIfAbsent("lockerId", order.getLockerId());
+                }
+                if (order.getSourceLockerId() != null) {
+                    enriched.putIfAbsent("sourceLockerId", order.getSourceLockerId());
+                }
+                if (order.getDestinationLockerId() != null) {
+                    enriched.putIfAbsent("destinationLockerId", order.getDestinationLockerId());
+                }
+            }
             rabbitTemplate.convertAndSend(
                     DomainEventNames.EXCHANGE,
                     eventName,
-                    DomainEvent.of(eventName, "order-service", payload));
+                    DomainEvent.of(eventName, "order-service", enriched));
         } catch (AmqpException ex) {
             log.warn("Could not publish {} for order {}: {}", eventName, order.getId(), ex.getMessage());
         }
@@ -3691,6 +3796,38 @@ public class OrderService {
 
     private Long firstNonNull(Long primary, Long fallback) {
         return primary != null ? primary : fallback;
+    }
+
+    @Transactional(readOnly = true)
+    public Map<Long, String> heldBoxStatesForLocker(Long lockerId) {
+        if (lockerId == null) {
+            return Map.of();
+        }
+        Map<Long, String> states = new HashMap<>();
+        for (LockerOrder order : orderRepository.findHeldBoxOrdersByLockerId(lockerId)) {
+            String status = order.getStatus() == null ? "" : order.getStatus().toUpperCase(Locale.ROOT);
+            if ("EXPIRED".equals(status) && STORAGE_AWAITING_RETRIEVAL.equals(order.getStorageStage())) {
+                Long boxId = order.getStorageRetrievalBoxId() != null
+                        ? order.getStorageRetrievalBoxId()
+                        : activeBoxId(order);
+                if (boxId != null) {
+                    states.put(boxId, "OCCUPIED");
+                }
+                continue;
+            }
+            if ("DRONE_DELIVERY".equalsIgnoreCase(order.getType()) && "CANCELED".equals(status)) {
+                if (order.getSourceBoxId() != null) {
+                    states.put(order.getSourceBoxId(), "OCCUPIED");
+                }
+                continue;
+            }
+            String boxStatus = ("STORING".equals(status) || "RETURNED".equals(status)) ? "OCCUPIED" : "RESERVED";
+            for (Long boxId : allBoxIdsOf(order)) {
+                // OCCUPIED thắng RESERVED nếu có trùng dữ liệu cũ.
+                states.merge(boxId, boxStatus, (a, b) -> "OCCUPIED".equals(a) || "OCCUPIED".equals(b) ? "OCCUPIED" : b);
+            }
+        }
+        return states;
     }
 
     @Transactional(readOnly = true)

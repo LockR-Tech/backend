@@ -405,6 +405,27 @@ class NotificationServiceTest {
         verify(notificationRepository, never()).save(any());
     }
 
+    @Test
+    @DisplayName("sự kiện phần cứng/sơ đồ/đơn hàng có lockerId: đẩy cả topic công khai lẫn luồng SSE kiosk")
+    void lockerRelatedDomainEventsRelayToPublicAvailabilityAndKioskSse() {
+        PublicLockerEventStreamService streamService = org.mockito.Mockito.mock(PublicLockerEventStreamService.class);
+        service.setPublicLockerEventStreamService(streamService);
+
+        service.consumeDomainEvent(DomainEvent.of(DomainEventNames.IOT_DEVICE_STATUS_CHANGED, "iot-service",
+                Map.of("deviceId", "box-5", "lockerId", 12L, "status", "OPEN")));
+        service.consumeDomainEvent(DomainEvent.of(DomainEventNames.LOCKER_LAYOUT_UPDATED, "locker-service",
+                Map.of("lockerId", 12L, "boxId", 5L, "boxNumber", 5, "status", "FAULT")));
+        service.consumeDomainEvent(DomainEvent.of(DomainEventNames.ORDER_STATUS_CHANGED, "order-service",
+                Map.of("orderId", 99L, "userId", 7L, "lockerId", 12L, "destinationLockerId", 15L, "status", "STORING")));
+
+        verify(streamService).publishLockerUpdate(12L, DomainEventNames.IOT_DEVICE_STATUS_CHANGED);
+        verify(streamService).publishLockerUpdate(12L, DomainEventNames.LOCKER_LAYOUT_UPDATED);
+        verify(streamService).publishLockerUpdate(12L, DomainEventNames.ORDER_STATUS_CHANGED);
+        verify(streamService).publishLockerUpdate(15L, DomainEventNames.ORDER_STATUS_CHANGED);
+        verify(webSocketNotificationService, times(4))
+                .sendToDestination(eq(NotificationService.LOCKER_AVAILABILITY_TOPIC), anyMap());
+    }
+
     private NotificationMessage savedNotification() {
         org.mockito.ArgumentCaptor<NotificationMessage> captor =
                 org.mockito.ArgumentCaptor.forClass(NotificationMessage.class);
