@@ -663,6 +663,31 @@ public class LockerService {
                     "BOX_DOOR_OPEN", "Cửa ô #" + box.getBoxNumber() + " đang mở, vui lòng chọn ô khác",
                     HttpStatus.CONFLICT);
         }
+        // Chặn tuyệt đối trường hợp ô bị lệch về AVAILABLE trong khi order-service vẫn còn đơn
+        // đang giữ/quá hạn tại ô này (vd. đơn thuê quá giờ chờ thanh toán phạt để lấy đồ).
+        ActiveBoxOrderDto activeOrder = lookupActiveOrderBestEffort(box.getId());
+        if (activeOrder != null) {
+            String healedStatus = isOccupiedOrderStatus(activeOrder.status()) ? "OCCUPIED" : "RESERVED";
+            box.setStatus(healedStatus);
+            if ("OCCUPIED".equals(healedStatus)) {
+                box.setReservedUntil(null);
+            }
+            boxRepository.save(box);
+            syncBoxStateQuietly(box, healedStatus);
+            throw new BusinessException(
+                    "BOX_NOT_AVAILABLE",
+                    "Ô #" + box.getBoxNumber() + " đang có đơn hàng (" + activeOrder.orderCode() + ") chưa kết thúc");
+        }
+        String heldByLocker = heldBoxStatesForLocker(box.getLockerId()).get(box.getId());
+        if (heldByLocker != null && ORDER_HELD_BOX_STATUSES.contains(heldByLocker)) {
+            box.setStatus(heldByLocker);
+            if ("OCCUPIED".equals(heldByLocker)) {
+                box.setReservedUntil(null);
+            }
+            boxRepository.save(box);
+            syncBoxStateQuietly(box, heldByLocker);
+            throw new BusinessException("BOX_NOT_AVAILABLE", "Ô #" + box.getBoxNumber() + " đang giữ hàng cho đơn khác");
+        }
         box.setStatus("RESERVED");
         box.setReservedUntil(LocalDateTime.now().plusHours(rules.reservedTtlHours()));
         LockerBox saved = boxRepository.save(box);
@@ -700,17 +725,56 @@ public class LockerService {
     public int sweepExpiredReservations() {
         List<LockerBox> expired = boxRepository.findByStatusAndReservedUntilBeforeAndCellTypeNot(
                 "RESERVED", LocalDateTime.now(), CellType.DRONE);
+        int released = 0;
+        Map<Long, Map<Long, String>> heldByLockerCache = new HashMap<>();
         for (LockerBox box : expired) {
+            if (orderClient != null) {
+                ActiveBoxOrderDto activeOrder;
+                try {
+                    var res = orderClient.getActiveOrderByBox(box.getId());
+                    activeOrder = res != null ? res.data() : null;
+                } catch (Exception ex) {
+                    log.warn("Skip sweep for box {}: cannot verify active order ({})", box.getId(), ex.getMessage());
+                    continue;
+                }
+                if (activeOrder != null) {
+                    box.setReservedUntil(null);
+                    if (isOccupiedOrderStatus(activeOrder.status())) {
+                        box.setStatus("OCCUPIED");
+                        LockerBox saved = boxRepository.save(box);
+                        syncBoxStateQuietly(saved, "OCCUPIED");
+                    } else {
+                        boxRepository.save(box);
+                    }
+                    continue;
+                }
+                Map<Long, String> heldByLocker = heldByLockerCache.computeIfAbsent(
+                        box.getLockerId(), this::heldBoxStatesForLocker);
+                String heldStatus = heldByLocker.get(box.getId());
+                if (heldStatus != null && ORDER_HELD_BOX_STATUSES.contains(heldStatus)) {
+                    box.setReservedUntil(null);
+                    if ("OCCUPIED".equals(heldStatus)) {
+                        box.setStatus("OCCUPIED");
+                        LockerBox saved = boxRepository.save(box);
+                        syncBoxStateQuietly(saved, "OCCUPIED");
+                    } else {
+                        boxRepository.save(box);
+                    }
+                    continue;
+                }
+            }
             box.setReservedUntil(null);
             if (holdForOpenDoorTicket(box)) {
+                released++;
                 continue;
             }
             box.setStatus("AVAILABLE");
             LockerBox saved = boxRepository.save(box);
             syncBoxStateQuietly(saved, "AVAILABLE");
             log.warn("Released box {} stuck RESERVED past TTL (backstop sweep)", box.getId());
+            released++;
         }
-        return expired.size();
+        return released;
     }
 
     @Transactional
@@ -1102,11 +1166,14 @@ public class LockerService {
                 lockerRepository.findById(lockerId).orElseThrow(() -> new NotFoundException("Locker", lockerId));
         List<LockerBox> boxes = boxRepository.findByLockerIdOrderByRowIndexAscColIndexAsc(lockerId);
         Map<Long, IotClient.BoxHardwareStatus> hwByBox = fetchHardwareStatuses(lockerId);
-        List<CellResponse> cells = boxes.stream().map(b -> toCell(b, hwByBox.get(b.getId()))).toList();
+        Map<Long, String> heldStates = heldBoxStatesForLocker(lockerId);
+        List<CellResponse> cells = boxes.stream()
+                .map(b -> toCell(b, hwByBox.get(b.getId()), heldStates))
+                .toList();
         Set<Long> doorOpen = doorOpenBoxIds(boxes, hwByBox);
         long available = acceptsNewOrders(locker)
                 ? boxes.stream()
-                        .filter(b -> Boolean.TRUE.equals(b.getActive()) && "AVAILABLE".equalsIgnoreCase(b.getStatus()))
+                        .filter(b -> "AVAILABLE".equalsIgnoreCase(displayStatus(b, heldStates)))
                         .filter(b -> !doorOpen.contains(b.getId()))
                         .count()
                 : 0;
@@ -1272,7 +1339,8 @@ public class LockerService {
     /// Ô trống đầu tiên (theo số ô) đúng loại/cỡ, bỏ qua ô đang mở cửa (F3-G26). Không có ô nào mở cửa thì
     /// dùng thẳng truy vấn cũ.
     private Optional<LockerBox> firstAvailableBox(Long lockerId, String cellType, String size, Set<Long> doorOpen) {
-        if (doorOpen.isEmpty()) {
+        Map<Long, String> heldStates = heldBoxStatesForLocker(lockerId);
+        if (doorOpen.isEmpty() && heldStates.isEmpty()) {
             return size == null
                     ? boxRepository.findFirstByLockerIdAndStatusAndCellTypeAndActiveTrueOrderByBoxNumberAsc(
                             lockerId, "AVAILABLE", cellType)
@@ -1281,6 +1349,7 @@ public class LockerService {
         }
         return boxRepository.findByLockerIdAndStatusAndActiveTrue(lockerId, "AVAILABLE").stream()
                 .filter(b -> !doorOpen.contains(b.getId()))
+                .filter(b -> !heldStates.containsKey(b.getId()))
                 .filter(b -> cellType.equalsIgnoreCase(b.getCellType()))
                 .filter(b -> size == null || size.equalsIgnoreCase(b.getSize()))
                 .min(Comparator.comparing(LockerBox::getBoxNumber, Comparator.nullsLast(Comparator.naturalOrder())));
@@ -1356,7 +1425,10 @@ public class LockerService {
 
     @Transactional(readOnly = true)
     public List<LockerBoxSummary> listBoxes(Long lockerId) {
-        return boxRepository.findByLockerId(lockerId).stream().map(this::toSummary).toList();
+        Map<Long, String> heldStates = heldBoxStatesForLocker(lockerId);
+        return boxRepository.findByLockerId(lockerId).stream()
+                .map(b -> toSummary(b, heldStates))
+                .toList();
     }
 
     @Transactional(readOnly = true)
@@ -1366,8 +1438,10 @@ public class LockerService {
             return List.of();
         }
         Set<Long> doorOpen = doorOpenBoxIds(lockerId);
+        Map<Long, String> heldStates = heldBoxStatesForLocker(lockerId);
         return boxRepository.findByLockerIdAndStatusAndActiveTrue(lockerId, "AVAILABLE").stream()
                 .filter(b -> !doorOpen.contains(b.getId()))
+                .filter(b -> !heldStates.containsKey(b.getId()))
                 .map(this::toSummary)
                 .toList();
     }
@@ -6945,14 +7019,23 @@ public class LockerService {
     }
 
     private LockerBoxSummary toSummary(LockerBox box) {
-        return new LockerBoxSummary(box.getLockerId(), box.getId(), null, box.getBoxNumber(), displayStatus(box));
+        return toSummary(box, null);
+    }
+
+    private LockerBoxSummary toSummary(LockerBox box, Map<Long, String> heldStates) {
+        return new LockerBoxSummary(
+                box.getLockerId(), box.getId(), null, box.getBoxNumber(), displayStatus(box, heldStates));
     }
 
     private CellResponse toCell(LockerBox box) {
-        return toCell(box, null);
+        return toCell(box, null, null);
     }
 
     private CellResponse toCell(LockerBox box, IotClient.BoxHardwareStatus hw) {
+        return toCell(box, hw, null);
+    }
+
+    private CellResponse toCell(LockerBox box, IotClient.BoxHardwareStatus hw, Map<Long, String> heldStates) {
         Boolean doorOpen = hw != null && "OPEN".equalsIgnoreCase(hw.hwState());
         String hwState = hw != null ? hw.hwState() : null;
         return new CellResponse(
@@ -6962,7 +7045,7 @@ public class LockerService {
                 box.getCellType(),
                 box.getRowIndex(),
                 box.getColIndex(),
-                displayStatus(box),
+                displayStatus(box, heldStates),
                 box.getFaultReason(),
                 doorOpen,
                 hwState,
@@ -6984,6 +7067,49 @@ public class LockerService {
             return "OUT_OF_SERVICE";
         }
         return box.getStatus();
+    }
+
+    static String displayStatus(LockerBox box, Map<Long, String> heldStates) {
+        String base = displayStatus(box);
+        if ("AVAILABLE".equalsIgnoreCase(base) && heldStates != null) {
+            String held = heldStates.get(box.getId());
+            if (held != null && ORDER_HELD_BOX_STATUSES.contains(held)) {
+                return held;
+            }
+        }
+        return base;
+    }
+
+    private static boolean isOccupiedOrderStatus(String orderStatus) {
+        return "STORING".equalsIgnoreCase(orderStatus)
+                || "RETURNED".equalsIgnoreCase(orderStatus)
+                || "EXPIRED".equalsIgnoreCase(orderStatus);
+    }
+
+    private ActiveBoxOrderDto lookupActiveOrderBestEffort(Long boxId) {
+        if (boxId == null || orderClient == null) {
+            return null;
+        }
+        try {
+            var res = orderClient.getActiveOrderByBox(boxId);
+            return res != null ? res.data() : null;
+        } catch (Exception ex) {
+            log.debug("Could not verify active order for box {}: {}", boxId, ex.getMessage());
+            return null;
+        }
+    }
+
+    private Map<Long, String> heldBoxStatesForLocker(Long lockerId) {
+        if (lockerId == null || orderClient == null) {
+            return Map.of();
+        }
+        try {
+            var res = orderClient.getHeldBoxStatesByLocker(lockerId);
+            return res != null && res.data() != null ? res.data() : Map.of();
+        } catch (Exception ex) {
+            log.debug("Could not fetch held box states for locker {}: {}", lockerId, ex.getMessage());
+            return Map.of();
+        }
     }
 
     private void publishBoxFault(LockerBox box, String reason) {

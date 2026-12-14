@@ -640,6 +640,25 @@ class JwtGatewayFilterTest {
         assertEquals("42", customer.get().getRequest().getHeaders().getFirst("X-User-Id"));
     }
 
+    @Test
+    void allowsPublicGetNotificationSseStreamWithoutJwtAndBlocksPrivateOrPost() {
+        assertPublicGet("/api/notifications/public/lockers/7/events");
+
+        MockServerWebExchange privateNotifs =
+                MockServerWebExchange.from(MockServerHttpRequest.get("/api/notifications").build());
+        AtomicBoolean privateCalled = new AtomicBoolean(false);
+        filter.filter(privateNotifs, chainThatMarks(privateCalled)).block();
+        assertEquals(HttpStatus.UNAUTHORIZED, privateNotifs.getResponse().getStatusCode());
+        assertFalse(privateCalled.get());
+
+        MockServerWebExchange publicPost = MockServerWebExchange.from(
+                MockServerHttpRequest.post("/api/notifications/public/lockers/7/events").build());
+        AtomicBoolean postCalled = new AtomicBoolean(false);
+        filter.filter(publicPost, chainThatMarks(postCalled)).block();
+        assertEquals(HttpStatus.UNAUTHORIZED, publicPost.getResponse().getStatusCode());
+        assertFalse(postCalled.get());
+    }
+
     private JwtGatewayFilter newFilter(AccountStatusChecker checker) {
         JwtGatewayFilter created = new JwtGatewayFilter(new MockEnvironment(), checker);
         ReflectionTestUtils.setField(created, "secret", SECRET);

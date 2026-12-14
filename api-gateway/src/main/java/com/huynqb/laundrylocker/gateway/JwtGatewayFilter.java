@@ -340,6 +340,7 @@ public class JwtGatewayFilter implements GlobalFilter, Ordered {
                 && (PUBLIC_SETTINGS_PATH.matcher(path).matches()
                 || path.startsWith("/api/stores")
                 || path.startsWith("/api/lockers")
+                || path.startsWith("/api/notifications/public/")
                 || path.startsWith("/api/services")
                 || path.startsWith("/api/laundry-services")
                 || (path.startsWith("/api/promotions")

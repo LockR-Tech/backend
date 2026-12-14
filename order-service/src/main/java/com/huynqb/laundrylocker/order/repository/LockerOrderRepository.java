@@ -71,6 +71,13 @@ public interface LockerOrderRepository extends JpaRepository<LockerOrder, Long>,
     @Query("select o from LockerOrder o where (o.sendBoxId = :boxId or o.receiveBoxId = :boxId or o.reservedBoxId = :boxId or o.sourceBoxId = :boxId) and o.status not in ('COMPLETED', 'CANCELED', 'EXPIRED') order by o.createdAt desc")
     List<LockerOrder> findActiveByBoxId(@Param("boxId") Long boxId);
 
+    /// Các đơn đang thực sự giữ ô tại một tủ (kể cả đơn quá hạn đang chờ KTV mang về kho).
+    @Query("select o from LockerOrder o where (o.lockerId = :lockerId or o.sourceLockerId = :lockerId or o.destinationLockerId = :lockerId) "
+            + "and (o.status in ('INITIALIZED', 'AWAITING_DISPATCH', 'STORING', 'RETURNED') "
+            + "or (o.status = 'EXPIRED' and o.storageStage = 'AWAITING_RETRIEVAL') "
+            + "or (o.type = 'DRONE_DELIVERY' and o.status = 'CANCELED' and o.parcelDroppedAt is not null and o.parcelReturnedAt is null))")
+    List<LockerOrder> findHeldBoxOrdersByLockerId(@Param("lockerId") Long lockerId);
+
     /// Đơn người khác gửi cho `userId`: theo tài khoản người nhận, hoặc theo số điện thoại người nhận
     /// (so sau khi bỏ dấu cách, gạch, chấm, ngoặc — xem PhoneNumbers). `allStatuses = false` ⇒ chỉ
     /// lấy các trạng thái trong `statuses`. `phones` không được rỗng.

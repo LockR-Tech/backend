@@ -17,6 +17,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.amqp.AmqpException;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
@@ -48,6 +49,12 @@ public class NotificationService {
     public static final String ADMIN_CHANGES_TOPIC = "/topic/admin/changes";
     private final FcmPushNotificationService fcmPushNotificationService;
     private final WebSocketNotificationService webSocketNotificationService;
+    private PublicLockerEventStreamService publicLockerEventStreamService;
+
+    @Autowired(required = false)
+    public void setPublicLockerEventStreamService(PublicLockerEventStreamService publicLockerEventStreamService) {
+        this.publicLockerEventStreamService = publicLockerEventStreamService;
+    }
 
     @Transactional
     public NotificationResponse create(NotificationRequest request) {
@@ -347,6 +354,7 @@ public class NotificationService {
             wsMsg.put("timestamp", java.time.LocalDateTime.now().toString());
             webSocketNotificationService.sendToDestination("/topic/notifications", wsMsg);
             webSocketNotificationService.sendToDestination("/topic/lockers", wsMsg);
+            notifyPublicLockers(payload, event.type());
         }
 
         if (DomainEventNames.TECHNICIAN_PRESENCE_UPDATED.equals(event.type())) {
@@ -355,10 +363,7 @@ public class NotificationService {
 
         // Số ô trống đổi: chỉ đẩy mã tủ (không có đơn, PIN hay người dùng) cho màn đặt đơn tải lại.
         if (DomainEventNames.LOCKER_AVAILABILITY_CHANGED.equals(event.type())) {
-            Map<String, Object> wsMsg = new HashMap<>();
-            wsMsg.put("lockerId", payload.get("lockerId"));
-            wsMsg.put("timestamp", java.time.LocalDateTime.now().toString());
-            webSocketNotificationService.sendToDestination(LOCKER_AVAILABILITY_TOPIC, wsMsg);
+            notifyPublicLockers(payload, event.type());
             return;
         }
 
@@ -373,6 +378,7 @@ public class NotificationService {
             wsMsg.put("lockerId", payload.get("lockerId"));
             wsMsg.put("timestamp", java.time.LocalDateTime.now().toString());
             webSocketNotificationService.sendToDestination(STAFF_MAINTENANCE_TOPIC, wsMsg);
+            notifyPublicLockers(payload, event.type());
             return;
         }
 
@@ -404,6 +410,9 @@ public class NotificationService {
             if (receiverUserId != null && !receiverUserId.equals(userId)) {
                 webSocketNotificationService.sendOrderUpdateToUser(receiverUserId, wsOrderMsg);
             }
+            notifyPublicLockers(payload, event.type());
+        } else if (DomainEventNames.ORDER_COMPLETED.equals(event.type())) {
+            notifyPublicLockers(payload, event.type());
         }
 
         if (userId == null) {
@@ -578,6 +587,32 @@ public class NotificationService {
                             Map.of("notificationId", notification.getId(), "userId", notification.getUserId())));
         } catch (AmqpException ex) {
             log.warn("Could not publish notification.requested: {}", ex.getMessage());
+        }
+    }
+
+    private void notifyPublicLockers(Map<String, Object> payload, String eventType) {
+        if (payload == null) {
+            return;
+        }
+        java.util.LinkedHashSet<Long> lockerIds = new java.util.LinkedHashSet<>();
+        for (String key : List.of("lockerId", "sourceLockerId", "destinationLockerId")) {
+            Long id = asLong(payload.get(key));
+            if (id != null && id > 0) {
+                lockerIds.add(id);
+            }
+        }
+        if (lockerIds.isEmpty()) {
+            return;
+        }
+        String now = java.time.LocalDateTime.now().toString();
+        for (Long lockerId : lockerIds) {
+            Map<String, Object> wsMsg = new HashMap<>();
+            wsMsg.put("lockerId", lockerId);
+            wsMsg.put("timestamp", now);
+            webSocketNotificationService.sendToDestination(LOCKER_AVAILABILITY_TOPIC, wsMsg);
+            if (publicLockerEventStreamService != null) {
+                publicLockerEventStreamService.publishLockerUpdate(lockerId, eventType);
+            }
         }
     }
 

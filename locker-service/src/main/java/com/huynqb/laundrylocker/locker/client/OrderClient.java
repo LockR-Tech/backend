@@ -18,6 +18,9 @@ public interface OrderClient {
     @GetMapping("/active-by-box/{boxId}")
     ApiResponse<ActiveBoxOrderDto> getActiveOrderByBox(@PathVariable("boxId") Long boxId);
 
+    @GetMapping("/lockers/{lockerId}/held-boxes")
+    ApiResponse<Map<Long, String>> getHeldBoxStatesByLocker(@PathVariable("lockerId") Long lockerId);
+
     @PostMapping("/{id}/relocate-box")
     ApiResponse<Map<String, Object>> relocateBox(
             @PathVariable("id") Long id,
