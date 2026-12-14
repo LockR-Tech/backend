@@ -440,4 +440,26 @@ class OrderServiceRentalPaymentTest {
         assertNull(reordered.pickupDeadline());
         assertEquals(BigDecimal.valueOf(5000L * 720), reordered.totalPrice());
     }
+
+    @Test
+    void getSummaryIncludesPaidAmountAndAmountDueAfterOvertimeAssessment() {
+        LockerOrder order = new LockerOrder();
+        order.setId(328L);
+        order.setOrderCode("ORD-20261212-JJDHS6");
+        order.setUserId(44L);
+        order.setType("RENTAL");
+        order.setStatus("STORING");
+        order.setTotalPrice(BigDecimal.valueOf(102000));
+        order.setExtraFee(BigDecimal.valueOf(94000));
+        order.setPaidAmount(BigDecimal.valueOf(8000));
+        order.setPaymentStatus("UNPAID");
+
+        when(orderRepository.findById(328L)).thenReturn(Optional.of(order));
+
+        var summary = orderService.getSummary(328L);
+
+        assertEquals(BigDecimal.valueOf(102000), summary.totalPrice());
+        assertEquals(BigDecimal.valueOf(8000), summary.paidAmount());
+        assertEquals(BigDecimal.valueOf(94000), summary.amountDue());
+    }
 }

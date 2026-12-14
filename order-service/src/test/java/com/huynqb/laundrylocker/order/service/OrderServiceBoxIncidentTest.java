@@ -28,6 +28,7 @@ import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -314,5 +315,101 @@ class OrderServiceBoxIncidentTest {
         assertEquals(0, result.get("expiredOrders"));
         assertEquals("STORING", order.getStatus());
         assertEquals(906L, order.getSendBoxId());
+    }
+
+    /// Sau khi điều chuyển sang ô mới, PIN mới phải khác PIN cũ, mã PIN/QR cũ không còn tìm/mở được đơn nữa.
+    @Test
+    void relocatingRotatesPinAndInvalidatesOldPinAndQrToken() {
+        LockerOrder order = storingRental(LocalDateTime.now().plusHours(3));
+        String oldPin = order.getPinCode();
+        when(qrTokenService.parseOrderId("LLQR.old.sig")).thenReturn(96L);
+
+        OrderResponse relocated = service.relocateBox(96L, 907L, 3, 906L);
+
+        assertNotNull(relocated.pinCode());
+        assertNotEquals(oldPin, relocated.pinCode());
+        assertEquals(relocated.pinCode(), order.getPinCode());
+        assertEquals(907L, order.getSendBoxId());
+
+        when(orderRepository.findByPinCode(oldPin)).thenReturn(Optional.empty());
+        assertEquals("ORDER_NOT_FOUND",
+                assertThrows(BusinessException.class, () -> service.getByAccess(oldPin)).getCode());
+
+        assertEquals("INVALID_ACCESS_CODE",
+                assertThrows(BusinessException.class, () -> service.getByAccess("LLQR.old.sig")).getCode());
+    }
+
+    /// Đơn liên tủ / có sendBoxId != receiveBoxId: truyền đúng oldBoxId để chỉ thay ô hỏng (receiveBoxId)
+    /// thay vì thay nhầm sendBoxId, tránh ô cũ vẫn còn gắn trên đơn.
+    @Test
+    void relocatingWithExplicitOldBoxIdReplacesFaultyReceiveBoxSoOldBoxCannotReopen() {
+        LockerOrder order = storingRental(LocalDateTime.now().plusHours(3));
+        order.setType("SEND");
+        order.setSendBoxId(101L);
+        order.setReceiveBoxId(906L);
+
+        service.relocateBox(96L, 907L, 3, 906L);
+
+        assertEquals(101L, order.getSendBoxId());
+        assertEquals(907L, order.getReceiveBoxId());
+        assertNotEquals(906L, order.getSendBoxId());
+        assertNotEquals(906L, order.getReceiveBoxId());
+        assertNotEquals(906L, order.getReservedBoxId());
+    }
+
+    /// Sau khi KTV chuyển đồ sang ô mới (#3 / id 907), khách bấm "Đổi mã PIN" phải giữ nguyên ô mới (907),
+    /// mã mới mở đúng ô mới và không mở lại ô cũ (906); lúc ô đang khóa sự cố chưa xử lý thì không cho đổi PIN.
+    @Test
+    void resettingPinDuringBlockingIncidentIsRejectedAndAfterRelocateAlwaysTargetsNewBox() {
+        LockerOrder order = storingRental(LocalDateTime.now().plusHours(3));
+        order.setBoxIncidentOpenedAt(LocalDateTime.now().minusMinutes(5));
+        order.setBoxIncidentBlocksAccess(true);
+
+        assertEquals("ORDER_BOX_INCIDENT_OPEN",
+                assertThrows(BusinessException.class, () -> service.resetPin(96L, 44L)).getCode());
+
+        OrderResponse relocated = service.relocateBox(96L, 907L, 3, 906L);
+        String relocatedPin = relocated.pinCode();
+
+        OrderResponse afterReset = service.resetPin(96L, 44L);
+        String finalPin = afterReset.pinCode();
+
+        assertNotNull(finalPin);
+        assertNotEquals(relocatedPin, finalPin);
+        assertEquals(907L, afterReset.sendBoxId());
+        assertNotEquals(906L, order.getSendBoxId());
+        assertNotEquals(906L, order.getReceiveBoxId());
+
+        when(orderRepository.findByPinCode(finalPin)).thenReturn(Optional.of(order));
+        OrderResponse lookup = service.getByAccess(finalPin);
+        assertEquals(907L, lookup.sendBoxId());
+    }
+
+    /// Đơn DRONE_DELIVERY đã giao vào ô (READY_FOR_PICKUP): KTV RELOCATE chuyển đồ sang ô mới (907)
+    /// và người nhận đổi PIN sau điều chuyển thì mã mới giữ nguyên ô mới (907), không mở lại ô cũ (906).
+    @Test
+    void droneOrderRelocateAndReceiverPinResetBehaveLikeLockerOrder() {
+        LockerOrder order = storingRental(LocalDateTime.now().plusHours(3));
+        order.setType("DRONE_DELIVERY");
+        order.setDeliveryStage("READY_FOR_PICKUP");
+        order.setSendBoxId(null);
+        order.setReceiveBoxId(906L);
+        order.setReservedBoxId(906L);
+        order.setReceiverUserId(88L);
+        order.setReceiverEmail("nhan@example.com");
+        order.setBoxIncidentOpenedAt(LocalDateTime.now().minusMinutes(5));
+        order.setBoxIncidentBlocksAccess(true);
+
+        OrderResponse relocated = service.relocateBox(96L, 907L, 3, 906L);
+        assertEquals(907L, relocated.receiveBoxId());
+        assertEquals(907L, order.getReservedBoxId());
+        assertNull(order.getBoxIncidentOpenedAt());
+
+        OrderResponse afterReset = service.resetPin(96L, 88L);
+        assertNotEquals(relocated.pinCode(), afterReset.pinCode());
+        assertEquals(907L, afterReset.receiveBoxId());
+        assertEquals(907L, order.getReservedBoxId());
+        assertNotEquals(906L, order.getReceiveBoxId());
+        assertNotEquals(906L, order.getReservedBoxId());
     }
 }

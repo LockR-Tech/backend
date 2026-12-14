@@ -131,13 +131,10 @@ public class PaymentService {
                     "Ô của đơn đang chờ KTV xử lý sự cố — phí quá giờ đang tạm dừng, bạn chưa cần thanh toán",
                     HttpStatus.CONFLICT);
         }
-        BigDecimal totalAmount = order.totalPrice() == null ? BigDecimal.ZERO : order.totalPrice();
-        BigDecimal completedAmount = repository.findByOrderId(request.orderId()).stream()
-                .filter(p -> "COMPLETED".equals(p.getStatus()))
-                .map(PaymentRecord::getAmount)
-                .filter(java.util.Objects::nonNull)
-                .reduce(BigDecimal.ZERO, BigDecimal::add);
-        BigDecimal amount = totalAmount.subtract(completedAmount).max(BigDecimal.ZERO);
+        List<PaymentRecord> orderPayments = repository.findByOrderId(request.orderId());
+        BigDecimal recordedPaid = sumCompleted(orderPayments);
+        BigDecimal paidSoFar = alreadyPaid(recordedPaid, order);
+        BigDecimal amount = outstanding(recordedPaid, order);
 
         if (amount.compareTo(BigDecimal.ZERO) <= 0) {
             throw new BusinessException("ORDER_ALREADY_PAID", "Đơn này đã được thanh toán");
@@ -145,12 +142,12 @@ public class PaymentService {
 
         String effectiveOrderCode = StringUtils.hasText(request.orderCode())
                 ? request.orderCode()
-                : (order != null ? order.orderCode() : null);
+                : order.orderCode();
         String transferNote = StringUtils.hasText(effectiveOrderCode)
                 ? "PAY-" + request.orderId() + "-" + effectiveOrderCode
                 : "PAY-" + request.orderId();
 
-        PaymentRecord payment = repository.findByOrderId(request.orderId()).stream()
+        PaymentRecord payment = orderPayments.stream()
                 .filter(p -> "PENDING".equalsIgnoreCase(p.getStatus()) && method.equalsIgnoreCase(p.getMethod()))
                 .reduce((first, second) -> second)
                 .orElse(null);
@@ -161,10 +158,13 @@ public class PaymentService {
             payment.setMethod(method);
             payment.setReferenceId(generateReference(request.orderId()));
             payment.setContent(transferNote);
-            payment.setDescription(paymentPurpose(request.description(), request.orderId(), completedAmount));
+            payment.setDescription(paymentPurpose(request.description(), request.orderId(), paidSoFar));
         } else {
             payment.setUserId(userId);
             payment.setContent(transferNote);
+            if (StringUtils.hasText(request.description())) {
+                payment.setDescription(paymentPurpose(request.description(), request.orderId(), paidSoFar));
+            }
         }
         payment.setAmount(amount);
 
@@ -408,15 +408,40 @@ public class PaymentService {
         }
     }
 
-    /// Phần đơn còn phải trả: tổng đơn trừ các khoản đã thu. Đơn đã đủ tiền ⇒ 0.
+    private static BigDecimal alreadyPaid(BigDecimal recordedPaid, OrderSummary order) {
+        BigDecimal recorded = recordedPaid == null ? BigDecimal.ZERO : recordedPaid.max(BigDecimal.ZERO);
+        BigDecimal orderPaid = order != null && order.paidAmount() != null
+                ? order.paidAmount().max(BigDecimal.ZERO)
+                : BigDecimal.ZERO;
+        return recorded.max(orderPaid);
+    }
+
+    /// Phần đơn còn phải trả: tổng đơn trừ phần đã thu (lấy mức lớn hơn giữa payment-service và
+    /// `order.paidAmount` phòng khi hai service lệch sổ), không âm; đồng thời không vượt `order.amountDue`
+    /// khi order-service đã chốt (đơn đã PAID ⇒ 0).
     private BigDecimal outstanding(Long orderId, OrderSummary order) {
+        return outstanding(completedAmount(orderId), order);
+    }
+
+    private static BigDecimal outstanding(BigDecimal recordedPaid, OrderSummary order) {
+        if (order == null) {
+            return BigDecimal.ZERO;
+        }
         BigDecimal total = order.totalPrice() == null ? BigDecimal.ZERO : order.totalPrice();
-        return total.subtract(completedAmount(orderId)).max(BigDecimal.ZERO);
+        BigDecimal remaining = total.subtract(alreadyPaid(recordedPaid, order)).max(BigDecimal.ZERO);
+        if (order.amountDue() != null) {
+            return remaining.min(order.amountDue().max(BigDecimal.ZERO));
+        }
+        return remaining;
     }
 
     private BigDecimal completedAmount(Long orderId) {
-        return repository.findByOrderId(orderId).stream()
-                .filter(p -> "COMPLETED".equals(p.getStatus()))
+        return sumCompleted(repository.findByOrderId(orderId));
+    }
+
+    private static BigDecimal sumCompleted(List<PaymentRecord> payments) {
+        return payments.stream()
+                .filter(p -> "COMPLETED".equalsIgnoreCase(p.getStatus()))
                 .map(PaymentRecord::getAmount)
                 .filter(java.util.Objects::nonNull)
                 .reduce(BigDecimal.ZERO, BigDecimal::add);

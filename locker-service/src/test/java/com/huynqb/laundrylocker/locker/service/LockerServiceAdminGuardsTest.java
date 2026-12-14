@@ -262,6 +262,22 @@ class LockerServiceAdminGuardsTest {
         assertEquals("INSTALLING", installing.getStatus());
     }
 
+    @Test
+    void listBoxesUsesDisplayStatusConsistentWithLayoutWhenInactive() {
+        LockerBox activeAvail = box(1L, 1, "AVAILABLE");
+        activeAvail.setActive(true);
+        LockerBox inactiveAvail = box(2L, 2, "AVAILABLE");
+        inactiveAvail.setActive(false);
+        LockerBox occupied = box(3L, 3, "OCCUPIED");
+        occupied.setActive(false);
+
+        when(boxRepository.findByLockerId(1L)).thenReturn(java.util.List.of(activeAvail, inactiveAvail, occupied));
+
+        var summaries = service.listBoxes(1L);
+        assertEquals(java.util.List.of("AVAILABLE", "OUT_OF_SERVICE", "OCCUPIED"),
+                summaries.stream().map(com.huynqb.laundrylocker.common.dto.LockerBoxSummary::status).toList());
+    }
+
     private static UpdateBoxRequest request(Integer boxNumber, Integer row, Integer col, String status) {
         return new UpdateBoxRequest(boxNumber, null, null, row, col, null, status);
     }

@@ -149,6 +149,35 @@ class OrderServiceBenefitsTest {
     }
 
     @Test
+    void droneOrderPinResetRequiresReadyForPickupAndReceiverOrSelfRecipient() {
+        LockerOrder order = existingOrder("STORING");
+        order.setType("DRONE_DELIVERY");
+        order.setDeliveryStage("IN_TRANSIT");
+        order.setReceiverUserId(88L);
+        order.setPinCode("123456");
+        order.setReceiverEmail("nhan@example.com");
+
+        // Chưa vào ô nhận (chưa READY_FOR_PICKUP): cả người nhận cũng chưa đổi được PIN.
+        assertEquals("ORDER_PIN_RESET_INVALID", assertThrows(BusinessException.class,
+                () -> orderService.resetPin(21L, 88L)).getCode());
+
+        // Hàng đã vào ô nhận (READY_FOR_PICKUP): người gửi khác người nhận bị chặn, người nhận đổi được.
+        order.setDeliveryStage("READY_FOR_PICKUP");
+        assertEquals("ORDER_FORBIDDEN", assertThrows(BusinessException.class,
+                () -> orderService.resetPin(21L, 44L)).getCode());
+
+        orderService.resetPin(21L, 88L);
+        String receiverRotated = order.getPinCode();
+        assertTrue(receiverRotated != null && !"123456".equals(receiverRotated));
+        verify(notificationClient).notifyGuest(any());
+
+        // Tự gửi drone cho chính mình (chưa uỷ quyền): chủ đơn đồng thời là người nhận đổi được PIN.
+        order.setReceiverUserId(44L);
+        orderService.resetPin(21L, 44L);
+        assertTrue(order.getPinCode() != null && !receiverRotated.equals(order.getPinCode()));
+    }
+
+    @Test
     void orderFullyCoveredByDiscountsIsPaidImmediately() {
         when(promotionRepository.findByCodeForUpdate("FREE")).thenReturn(Optional.of(promotion(1L, "FREE", "10000", null)));
         when(loyaltyClient.redeem(any())).thenReturn(ApiResponse.ok(new LoyaltyRedemption.Result(50, new BigDecimal("5000"))));
@@ -357,6 +386,7 @@ class OrderServiceBenefitsTest {
                 () -> orderService.resetPin(21L, 44L)).getCode());
 
         order = existingOrder("STORING");
+        order.setType("RENTAL");
         order.setPinCode("123456");
         orderService.resetPin(21L, 44L);
         assertTrue(order.getPinCode() != null && !"123456".equals(order.getPinCode()));
@@ -568,13 +598,20 @@ class OrderServiceBenefitsTest {
     }
 
     @Test
-    void resettingPinOfStoredParcelEmailsTheNewPinToTheReceiver() {
+    void onlyReceiverCanResetPinOfStoredSendParcelAndEmailsNewPinToReceiver() {
         LockerOrder order = existingOrder("STORING");
+        order.setReceiverUserId(88L);
         order.setPinCode("123456");
         order.setReceiverEmail("nhan@example.com");
 
-        orderService.resetPin(21L, 44L);
+        assertEquals("ORDER_FORBIDDEN", assertThrows(BusinessException.class,
+                () -> orderService.resetPin(21L, 44L)).getCode());
+        assertEquals("123456", order.getPinCode());
+        verify(notificationClient, never()).notifyGuest(any());
 
+        orderService.resetPin(21L, 88L);
+
+        assertTrue(order.getPinCode() != null && !"123456".equals(order.getPinCode()));
         org.mockito.ArgumentCaptor<GuestNotification.Request> sent =
                 org.mockito.ArgumentCaptor.forClass(GuestNotification.Request.class);
         verify(notificationClient).notifyGuest(sent.capture());

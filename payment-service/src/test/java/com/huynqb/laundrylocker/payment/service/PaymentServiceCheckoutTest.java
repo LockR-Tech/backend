@@ -306,6 +306,64 @@ class PaymentServiceCheckoutTest {
         verify(refundRepository, org.mockito.Mockito.never()).save(org.mockito.ArgumentMatchers.any());
     }
 
+    @Test
+    void checkoutOvertimeChargesOnlyOutstandingBalanceWhenOrderReportsPaidAmount() {
+        when(orderClient.getOrder(328L)).thenReturn(ApiResponse.ok(new OrderSummary(
+                328L, 44L, "STORING", BigDecimal.valueOf(102000), "RENTAL", "ORD-20261212-JJDHS6",
+                false, BigDecimal.valueOf(8000), BigDecimal.valueOf(94000))));
+        PaymentRecord stalePending = new PaymentRecord();
+        stalePending.setOrderId(328L);
+        stalePending.setUserId(44L);
+        stalePending.setMethod("SEPAY");
+        stalePending.setStatus("PENDING");
+        stalePending.setAmount(BigDecimal.valueOf(102000));
+        stalePending.setReferenceId("PAY-328-1");
+        when(repository.findByOrderId(328L)).thenReturn(List.of(stalePending));
+        when(repository.save(any(PaymentRecord.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        PaymentResponse response = paymentService.checkout(
+                44L, new CheckoutRequest(328L, "SEPAY", null, "Phí quá hạn"));
+
+        assertEquals(BigDecimal.valueOf(94000), response.amount());
+        assertEquals("Phí quá hạn", response.description());
+        verify(sepayService).createPayment(
+                org.mockito.ArgumentMatchers.argThat(p -> BigDecimal.valueOf(94000).compareTo(p.getAmount()) == 0),
+                any(),
+                org.mockito.ArgumentMatchers.eq(false));
+    }
+
+    @Test
+    void checkoutDoesNotDoubleSubtractWhenBothOrderAndPaymentRecordsHavePaidAmount() {
+        when(orderClient.getOrder(328L)).thenReturn(ApiResponse.ok(new OrderSummary(
+                328L, 44L, "STORING", BigDecimal.valueOf(102000), "RENTAL", "ORD-20261212-JJDHS6",
+                false, BigDecimal.valueOf(8000), BigDecimal.valueOf(94000))));
+        PaymentRecord completed = new PaymentRecord();
+        completed.setOrderId(328L);
+        completed.setAmount(BigDecimal.valueOf(8000));
+        completed.setStatus("COMPLETED");
+        when(repository.findByOrderId(328L)).thenReturn(List.of(completed));
+        when(repository.save(any(PaymentRecord.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        PaymentResponse response = paymentService.checkout(
+                44L, new CheckoutRequest(328L, "SEPAY", null, "Phí quá hạn"));
+
+        assertEquals(BigDecimal.valueOf(94000), response.amount());
+    }
+
+    @Test
+    void checkoutRejectsOrderWhenOrderSummaryReportsZeroAmountDue() {
+        when(orderClient.getOrder(328L)).thenReturn(ApiResponse.ok(new OrderSummary(
+                328L, 44L, "STORING", BigDecimal.valueOf(8000), "RENTAL", "ORD-20261212-JJDHS6",
+                false, BigDecimal.valueOf(8000), BigDecimal.ZERO)));
+        when(repository.findByOrderId(328L)).thenReturn(List.of());
+
+        BusinessException error = assertThrows(
+                BusinessException.class,
+                () -> paymentService.checkout(44L, new CheckoutRequest(328L, "SEPAY", null, null)));
+
+        assertEquals("ORDER_ALREADY_PAID", error.getCode());
+    }
+
     private PaymentService serviceWith(Map<String, ?> overrides) {
         return new PaymentService(
                 repository, refundRepository, userBankAccountRepository, rabbitTemplate,

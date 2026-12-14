@@ -6945,7 +6945,7 @@ public class LockerService {
     }
 
     private LockerBoxSummary toSummary(LockerBox box) {
-        return new LockerBoxSummary(box.getLockerId(), box.getId(), null, box.getBoxNumber(), box.getStatus());
+        return new LockerBoxSummary(box.getLockerId(), box.getId(), null, box.getBoxNumber(), displayStatus(box));
     }
 
     private CellResponse toCell(LockerBox box) {
@@ -8084,7 +8084,7 @@ public class LockerService {
                 }
                 if (activeOrder != null) {
                     try {
-                        orderClient.relocateBox(activeOrder.orderId(), targetBox.getId(), targetBox.getBoxNumber());
+                        orderClient.relocateBox(activeOrder.orderId(), targetBox.getId(), targetBox.getBoxNumber(), box.getId());
                     } catch (Exception ex) {
                         log.error("Failed to relocate order {} to box {}: {}", activeOrder.orderId(), targetBox.getId(), ex.getMessage());
                         throw new BusinessException("ORDER_RELOCATE_FAILED", "Không thể cập nhật đơn hàng sang ô mới: " + ex.getMessage());
