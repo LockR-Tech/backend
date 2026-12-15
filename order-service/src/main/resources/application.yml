@@ -35,6 +35,11 @@ spring:
     create-schemas: true
     schemas: order_schema
     default-schema: order_schema
+  # F1-G29 — Pi tải hộp đen chuyến bay (multipart, file đã nén). Nginx trên VM chặn trên 20 MB.
+  servlet:
+    multipart:
+      max-file-size: ${APP_MULTIPART_MAX_FILE_SIZE:25MB}
+      max-request-size: ${APP_MULTIPART_MAX_REQUEST_SIZE:40MB}
   rabbitmq:
     host: ${SPRING_RABBITMQ_HOST:localhost}
     port: ${SPRING_RABBITMQ_PORT:5672}
@@ -153,3 +158,10 @@ app:
       approach-distance-m: ${APP_DRONE_TELEMETRY_APPROACH_DISTANCE_M:150}
       # Đáp đúng tủ (tủ nhận / trạm về): 0,3–3 m, admin sửa ở Cài đặt (F1-G24).
       arrival-radius-m: ${APP_DRONE_TELEMETRY_ARRIVAL_RADIUS_M:3}
+    # F1-G29 — hộp đen chuyến bay Pi tải lên sau khi đáp (ký bằng khoá drone suy từ telemetry.secret ở trên).
+    # storage-dir: volume Docker drone_flight_logs trên VM (docker-compose.yml) — deploy lại không mất file.
+    flight-log:
+      storage-dir: ${DRONE_FLIGHT_LOG_DIR:/data/drone-flight-logs}
+      # Pi ký lúc gửi (signedAt); lệch giờ quá chừng này giây thì từ chối (chống gửi lại bản cũ).
+      max-clock-skew-seconds: ${APP_DRONE_FLIGHT_LOG_MAX_CLOCK_SKEW_SECONDS:600}
+      max-file-bytes: ${APP_DRONE_FLIGHT_LOG_MAX_FILE_BYTES:26214400}

@@ -501,6 +501,36 @@ class JwtGatewayFilterTest {
         assertFalse(grantForwarded.get());
     }
 
+    /// F1-G29 — Pi trên drone tải hộp đen bằng chữ ký HMAC (order-service kiểm), không có JWT: chỉ POST đúng đường
+    /// tải lên là công khai; trang admin xem hộp đen vẫn cần ADMIN.
+    @Test
+    void droneFlightLogUploadIsPublicButAdminViewsAreNot() {
+        MockServerWebExchange upload =
+                MockServerWebExchange.from(MockServerHttpRequest.post("/api/drone-flight-logs").build());
+        AtomicBoolean uploadForwarded = new AtomicBoolean(false);
+        filter.filter(upload, chainThatMarks(uploadForwarded)).block();
+        assertTrue(uploadForwarded.get(), "drone upload carries no JWT; order-service checks the HMAC signature");
+
+        for (MockServerHttpRequest.BaseBuilder<?> request : List.<MockServerHttpRequest.BaseBuilder<?>>of(
+                MockServerHttpRequest.get("/api/drone-flight-logs"),
+                MockServerHttpRequest.post("/api/drone-flight-logs/1"),
+                MockServerHttpRequest.get("/api/admin/drone-flight-logs"),
+                MockServerHttpRequest.get("/api/admin/drone-flight-logs/1/files/tlog"))) {
+            MockServerWebExchange exchange = MockServerWebExchange.from(request.build());
+            AtomicBoolean chainCalled = new AtomicBoolean(false);
+            filter.filter(exchange, chainThatMarks(chainCalled)).block();
+            assertEquals(HttpStatus.UNAUTHORIZED, exchange.getResponse().getStatusCode());
+            assertFalse(chainCalled.get());
+        }
+
+        MockServerWebExchange customer = exchangeWithBearer(
+                MockServerHttpRequest.get("/api/admin/drone-flight-logs"), token("access", "CUSTOMER"));
+        AtomicBoolean customerForwarded = new AtomicBoolean(false);
+        filter.filter(customer, chainThatMarks(customerForwarded)).block();
+        assertEquals(HttpStatus.FORBIDDEN, customer.getResponse().getStatusCode());
+        assertFalse(customerForwarded.get());
+    }
+
     /// Webhook và trang quay về của SePay không mang JWT nên phải mở; đường VNPay/MoMo đã gỡ
     /// (ngừng hỗ trợ) nên không còn công khai — gọi không token ⇒ 401, không tới payment-service.
     @Test

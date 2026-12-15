@@ -37,4 +37,21 @@ public interface DroneMissionRepository extends JpaRepository<DroneMission, Long
     @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
     @org.springframework.data.jpa.repository.Query("select m from DroneMission m where m.orderId = :orderId")
     Optional<DroneMission> findByOrderIdForUpdate(@org.springframework.data.repository.query.Param("orderId") Long orderId);
+
+    /// F1-G29 — nhiệm vụ của drone được phóng trong [since, until] và chưa kết thúc trước `armedAt`: ứng viên để gắn
+    /// một chuyến bay trong hộp đen (Pi không báo nhiệm vụ) với đơn. Mới phóng nhất trước.
+    @org.springframework.data.jpa.repository.Query("""
+            select m from DroneMission m
+            where upper(m.droneCode) = upper(:droneCode)
+              and m.launchingAt is not null
+              and m.launchingAt >= :since and m.launchingAt <= :until
+              and (m.returnedAt >= :armedAt
+                   or (m.returnedAt is null and (m.endedAt is null or m.endedAt >= :armedAt)))
+            order by m.launchingAt desc, m.id desc
+            """)
+    List<DroneMission> findFlightCandidates(
+            @org.springframework.data.repository.query.Param("droneCode") String droneCode,
+            @org.springframework.data.repository.query.Param("since") java.time.LocalDateTime since,
+            @org.springframework.data.repository.query.Param("until") java.time.LocalDateTime until,
+            @org.springframework.data.repository.query.Param("armedAt") java.time.LocalDateTime armedAt);
 }

@@ -89,6 +89,17 @@ class GatewayRoutesConfigTest {
         assertRoutedTo("/api/admin/drone-locker-logs/active-sessions", "lb://order-service");
     }
 
+    /// F1-G29 — hộp đen chuyến bay: Pi tải lên + trang admin, đều ở order-service (không lẫn /api/admin/drones/**
+    /// của locker-service).
+    @Test
+    void droneFlightLogsRouteToOrderService() {
+        assertRoutedTo("/api/drone-flight-logs", "lb://order-service");
+        assertRoutedTo("/api/admin/drone-flight-logs", "lb://order-service");
+        assertRoutedTo("/api/admin/drone-flight-logs/stats", "lb://order-service");
+        assertRoutedTo("/api/admin/drone-flight-logs/12/files/tlog", "lb://order-service");
+        assertRoutedTo("/api/admin/drones/9", "lb://locker-service");
+    }
+
     private void assertFirstRoutedTo(String path, String expectedUri) {
         List<String> uris = matchingRouteUris(path);
         assertTrue(!uris.isEmpty(), path + " must match a route");
