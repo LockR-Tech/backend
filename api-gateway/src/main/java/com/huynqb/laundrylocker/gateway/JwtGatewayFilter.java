@@ -316,6 +316,12 @@ public class JwtGatewayFilter implements GlobalFilter, Ordered {
                 && org.springframework.http.HttpMethod.GET.equals(method)) {
             return true;
         }
+        // F1-G29 — Pi trên drone tải hộp đen chuyến bay: không có JWT, order-service kiểm chữ ký HMAC của drone
+        // (X-Drone-Signature trên manifest chứa SHA-256 từng file). Chỉ đúng đường này, chỉ POST.
+        if (path.equals("/api/drone-flight-logs")
+                && org.springframework.http.HttpMethod.POST.equals(method)) {
+            return true;
+        }
         if (path.startsWith("/api/auth")
                 || path.startsWith("/api/admin/auth")
                 || path.equals("/")

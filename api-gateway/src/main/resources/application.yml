@@ -43,10 +43,17 @@ spring:
             # Không trùng /api/admin/drones/** của locker-service: "drone-orders" ≠ "drones".
             # drone-locker-logs: nhật ký liên lạc drone ↔ tủ (DroneLockerCommLogController).
             # drone-flight-control: thời tiết, dừng bay từng trạm, lịch sử chặn bay (DroneFlightControlController).
+            # drone-flight-logs: hộp đen chuyến bay (F1-G29, DroneFlightLogAdminController).
             - id: order-service-admin-drone-orders
               uri: lb://order-service
               predicates:
-                - Path=/api/admin/drone-orders,/api/admin/drone-orders/**,/api/admin/drone-incidents,/api/admin/drone-incidents/**,/api/admin/drone-locker-logs,/api/admin/drone-locker-logs/**,/api/admin/drone-flight-control,/api/admin/drone-flight-control/**
+                - Path=/api/admin/drone-orders,/api/admin/drone-orders/**,/api/admin/drone-incidents,/api/admin/drone-incidents/**,/api/admin/drone-locker-logs,/api/admin/drone-locker-logs/**,/api/admin/drone-flight-control,/api/admin/drone-flight-control/**,/api/admin/drone-flight-logs,/api/admin/drone-flight-logs/**
+            # Pi trên drone tải hộp đen lên sau khi đáp (F1-G29). Không JWT — order-service kiểm chữ ký HMAC của drone.
+            - id: order-service-drone-flight-log-upload
+              uri: lb://order-service
+              predicates:
+                - Path=/api/drone-flight-logs
+                - Method=POST
             - id: order-service-locker-technician-recovery
               uri: lb://order-service
               predicates:
