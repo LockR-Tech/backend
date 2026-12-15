@@ -191,10 +191,14 @@ services:
       DRONE_CAMERA_STREAM_URL_TEMPLATE: ${DRONE_CAMERA_STREAM_URL_TEMPLATE:-}
       DRONE_CAMERA_STREAM_SECRET: ${DRONE_CAMERA_STREAM_SECRET:-}
       DRONE_CAMERA_LINK_TTL_SECONDS: ${DRONE_CAMERA_LINK_TTL_SECONDS:-600}
+      # Hộp đen chuyến bay (F1-G29): file .tlog / sự kiện / đường bay Pi tải lên, nằm trên volume bên dưới.
+      DRONE_FLIGHT_LOG_DIR: /data/drone-flight-logs
       # Service lớn nhất (đơn, drone, khuyến mãi, doanh thu) nên heap rộng hơn các service khác.
       # Mọi service: hết bộ nhớ thì thoát hẳn để `restart: unless-stopped` dựng lại, thay vì treo
       # mà container vẫn "running" và mất đăng ký Eureka (gateway trả 503).
       JAVA_OPTS: "-Xms64m -Xmx384m -XX:+UseContainerSupport -XX:+ExitOnOutOfMemoryError"
+    volumes:
+      - drone_flight_logs:/data/drone-flight-logs
     depends_on:
       postgres:
         condition: service_healthy
@@ -497,6 +501,7 @@ services:
 volumes:
   postgres_data:
   assistant_db_data:
+  drone_flight_logs:
 
 networks:
   laundry-ms-network:
