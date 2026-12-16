@@ -102,7 +102,8 @@ Người nhận có tài khoản tự bấm **Gửi lại thông tin qua email**
 Hệ thống từ chối và nói rõ lý do. Các trường hợp thường gặp:
 
 - **"Đơn chưa thanh toán…"**: thanh toán trên ứng dụng rồi mở lại.
-- **"Đã hết thời gian thuê…"** hoặc **"Đơn đã quá hạn lấy hàng…"**: thanh toán phí quá giờ (hoặc gia hạn thuê) trên ứng dụng.
+- **"Đã hết thời gian thuê…"**: thanh toán phí quá giờ (hoặc gia hạn thuê) trên ứng dụng.
+- **"Đơn đã quá hạn lấy hàng…"**: ở kiosk, bấm **Trả phí quá hạn ngay tại đây** để trả bằng VietQR rồi ô tự mở; trên ứng dụng, người nhận bấm **Trả phí quá hạn … & mở ô** trong chi tiết đơn nhận, hoặc người gửi bấm **Trả phí quá hạn thay người nhận** trong đơn gửi hàng.
 - **"Còn phí gia hạn chưa thanh toán…"**: thanh toán phần gia hạn.
 - **"Ô này đang chờ kỹ thuật viên xử lý sự cố…"**: đồ vẫn trong ô, phí quá giờ tạm dừng; chờ thông báo.
 - **"Mã không hợp lệ hoặc đã hết hạn"**: sai mã, mã cũ đã đổi, đơn đã xong/huỷ, hoặc đang ở nhầm tủ.

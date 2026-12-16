@@ -308,7 +308,11 @@ public class JwtGatewayFilter implements GlobalFilter, Ordered {
                 || path.equals("/api/iot/unlock-with-code")
                 // Chỉ có hiệu lực khi ô của đơn vừa được mở thành công bằng chính mã đó.
                 || path.equals("/api/iot/confirm-drop-with-code")
-                || path.equals("/api/iot/end-rental-with-code")) {
+                || path.equals("/api/iot/end-rental-with-code")
+                // F2-G19 — trả phí quá hạn tại kiosk bằng mã lấy hàng (cùng chống dò mã như mở ô).
+                || path.equals("/api/iot/overdue-fee/checkout")
+                || path.equals("/api/iot/overdue-fee/status")
+                || path.equals("/api/iot/overdue-fee/simulate")) {
             return true;
         }
         // Khoá công khai kiểm mã mở ô qua Bluetooth — Pi tải không cần JWT; không phải bí mật.

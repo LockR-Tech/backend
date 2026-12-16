@@ -126,6 +126,21 @@ Trong mọi trường hợp trên, **Mở Tủ / Nhận Đồ** bằng mã vẫn
 
 Nếu kiosk báo giao dịch không hợp lệ (số tiền không khớp với đơn), hãy liên hệ hỗ trợ Lock.R, kèm ảnh biên lai chuyển khoản.
 
+## Nhập mã lấy hàng mà kiosk báo "Đơn đã quá hạn lấy hàng" thì trả phí ở đâu?
+
+Đơn gửi hàng quá hạn lấy còn phụ phí quá hạn thì mã đúng vẫn chưa mở được ô. Trả ngay tại kiosk, không cần đăng nhập:
+
+1. Ở **Mở Tủ / Nhận Đồ**, nhập mã lấy hàng. Kiosk báo "Đơn đã quá hạn lấy hàng…" và giữ nguyên mã trong ô nhập.
+2. Bấm **Trả phí quá hạn ngay tại đây**. Màn **Trả phí quá hạn** hiện mã VietQR, mã đơn, **Số tiền** và **Nội dung chuyển khoản**.
+3. Mở app ngân hàng, quét mã và chuyển đúng số tiền, giữ nguyên nội dung chuyển khoản.
+4. Kiosk tự kiểm tra vài giây một lần; nhận được tiền là ô tự mở bằng chính mã vừa nhập. Lấy hàng rồi đóng cửa ô.
+
+- Đồng hồ **Chờ thanh toán thêm** đếm 10 phút; hết giờ mà đã chuyển khoản thì bấm **Kiểm tra lại**.
+- **Quay lại nhập mã** đưa về màn nhập mã. Đã chuyển khoản rồi thì mã lấy hàng vẫn mở được ô khi tiền tới.
+- Thay vì trả ở kiosk, người nhận có thể trả trên ứng dụng (**Trả phí quá hạn … & mở ô**) hoặc người gửi trả thay (**Trả phí quá hạn thay người nhận**).
+- Sau khi trả có thời gian ân hạn ngắn để lấy hàng; quá thời gian đó mà chưa lấy thì phí tính tiếp.
+- Giao dịch trả ở kiosk đứng tên người gửi (chủ đơn). Người nhận vẫn được báo "Phí quá hạn đã được thanh toán".
+
 ## Mở lại ô đang thuê tại kiosk thế nào?
 
 1. Chạm **Mở Tủ / Nhận Đồ** và nhập mã của lượt thuê.
