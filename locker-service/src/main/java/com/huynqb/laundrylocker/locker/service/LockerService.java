@@ -5750,13 +5750,18 @@ public class LockerService {
     }
 
     private String buildIncidentInspectionDescription(CreateIncidentTicketsRequest request) {
+        // F1-G30 — drone dừng bất thường giữa chuyến: kiểm động cơ, pin, GPS, đường truyền thay vì cơ cấu giữ hàng.
+        boolean stalled = "DRONE_STALLED".equalsIgnoreCase(request.incidentKind());
         StringBuilder value = new StringBuilder()
-                .append("Kiểm tra hook/gripper, servo/actuator, dây điện và cơ cấu giữ hàng. ")
+                .append(stalled
+                        ? "Tới vị trí drone dừng, kiểm tra động cơ, pin, GPS, đường truyền điều khiển và kiện hàng. "
+                        : "Kiểm tra hook/gripper, servo/actuator, dây điện và cơ cấu giữ hàng. ")
                 .append("Sự cố ").append(request.incidentCode())
                 .append(", đơn ").append(request.orderCode()).append(". ")
                 .append(request.reason() == null ? "" : request.reason());
         if (request.latitude() != null && request.longitude() != null) {
-            value.append(" Vị trí báo rơi: ").append(request.latitude()).append(", ").append(request.longitude());
+            value.append(stalled ? " Vị trí drone dừng: " : " Vị trí báo rơi: ")
+                    .append(request.latitude()).append(", ").append(request.longitude());
         }
         if (StringUtils.hasText(request.cameraSnapshotUrl())) {
             value.append(". Ảnh camera được lưu trong hồ sơ incident.");
@@ -5769,40 +5774,9 @@ public class LockerService {
             return new RecoveryAssignment(null, null);
         }
 
-        // Lấy danh sách ID KTV drone đang bận đơn/chuyến bay vận hành từ order-service
-        Set<Long> busyDroneTechIds = Set.of();
-        try {
-            var busyRes = orderClient.getBusyDroneTechnicianIds();
-            if (busyRes != null && busyRes.data() != null) {
-                busyDroneTechIds = busyRes.data();
-            }
-        } catch (Exception ex) {
-            log.warn("Could not query busy drone technician IDs from order-service: {}", ex.getMessage());
-        }
-
-        final Set<Long> finalBusyDroneTechIds = busyDroneTechIds;
-
         // 1. Quét KTV đang trong ca trực (on-duty) có toạ độ GPS gần vị trí rơi nhất:
         //    Bao gồm cả LOCKER_TECHNICIAN và DRONE_TECHNICIAN (với KTV drone thì không được có đơn đang vận hành)
-        var liveCandidate = presenceRepository.findByOnDutyTrue().stream()
-                .filter(p -> p.getLatitude() != null && p.getLongitude() != null)
-                .filter(p -> p.getLastLocatedAt() != null
-                        && p.getLastLocatedAt().isAfter(LocalDateTime.now().minusMinutes(rules.technicianLocationMaxAgeMinutes())))
-                .filter(p -> {
-                    String type = p.getTechnicianType() != null ? p.getTechnicianType().toUpperCase() : "";
-                    if (DRONE_TECHNICIAN.equals(type)) {
-                        return activeTechnician(p.getUserId(), DRONE_TECHNICIAN) != null
-                                && !finalBusyDroneTechIds.contains(p.getUserId())
-                                && !slaRestricted(p.getUserId());
-                    } else {
-                        return activeTechnician(p.getUserId(), LOCKER_TECHNICIAN) != null
-                                && !slaRestricted(p.getUserId());
-                    }
-                })
-                .sorted(Comparator
-                        .comparingDouble((TechnicianPresence p) -> distanceMeters(latitude, longitude, p.getLatitude(), p.getLongitude()))
-                        .thenComparingLong(p -> activeWorkload(p.getUserId())))
-                .findFirst();
+        var liveCandidate = liveRecoveryPresences(latitude, longitude).findFirst();
 
         if (liveCandidate.isPresent()) {
             Long techId = liveCandidate.get().getUserId();
@@ -5831,6 +5805,65 @@ public class LockerService {
                 .orElse(new RecoveryAssignment(null, null));
     }
 
+    /**
+     * F1-G30 — mọi KTV có thể đi thu hồi trong bán kính {@code radiusMeters} quanh điểm sự cố, gần nhất trước:
+     * cùng điều kiện với KTV được chọn tự động (đang trực, GPS còn hiệu lực, tài khoản hoạt động, KTV drone không
+     * bận chuyến, không bị hạn chế nhận việc vì trễ SLA). order-service báo tất cả, ai nhận trước thì đi.
+     */
+    @Transactional(readOnly = true)
+    public List<RecoveryCandidateResponse> recoveryCandidates(double latitude, double longitude, double radiusMeters) {
+        Map<Long, Long> responsibility = new HashMap<>();
+        lockerRepository.findAll().forEach(locker -> {
+            if (locker.getAssignedTechnicianId() != null) {
+                responsibility.putIfAbsent(locker.getAssignedTechnicianId(), locker.getId());
+            }
+        });
+        return liveRecoveryPresences(latitude, longitude)
+                .map(p -> new RecoveryCandidateResponse(
+                        p.getUserId(),
+                        DRONE_TECHNICIAN.equalsIgnoreCase(p.getTechnicianType()) ? DRONE_TECHNICIAN : LOCKER_TECHNICIAN,
+                        (int) Math.round(distanceMeters(latitude, longitude, p.getLatitude(), p.getLongitude())),
+                        DRONE_TECHNICIAN.equalsIgnoreCase(p.getTechnicianType()) ? null : responsibility.get(p.getUserId()),
+                        p.getLatitude(),
+                        p.getLongitude(),
+                        p.getLastLocatedAt()))
+                .filter(candidate -> candidate.distanceM() <= radiusMeters)
+                .toList();
+    }
+
+    /// KTV đang trực có GPS còn hiệu lực và nhận được việc thu hồi, gần {@code (latitude, longitude)} nhất trước
+    /// (bằng khoảng cách thì ít việc đang mở hơn trước).
+    private java.util.stream.Stream<TechnicianPresence> liveRecoveryPresences(double latitude, double longitude) {
+        // Lấy danh sách ID KTV drone đang bận đơn/chuyến bay vận hành từ order-service
+        Set<Long> busyDroneTechIds = Set.of();
+        try {
+            var busyRes = orderClient.getBusyDroneTechnicianIds();
+            if (busyRes != null && busyRes.data() != null) {
+                busyDroneTechIds = busyRes.data();
+            }
+        } catch (Exception ex) {
+            log.warn("Could not query busy drone technician IDs from order-service: {}", ex.getMessage());
+        }
+        final Set<Long> finalBusyDroneTechIds = busyDroneTechIds;
+        LocalDateTime freshSince = LocalDateTime.now().minusMinutes(rules.technicianLocationMaxAgeMinutes());
+        return presenceRepository.findByOnDutyTrue().stream()
+                .filter(p -> p.getLatitude() != null && p.getLongitude() != null)
+                .filter(p -> p.getLastLocatedAt() != null && p.getLastLocatedAt().isAfter(freshSince))
+                .filter(p -> {
+                    String type = p.getTechnicianType() != null ? p.getTechnicianType().toUpperCase() : "";
+                    if (DRONE_TECHNICIAN.equals(type)) {
+                        return activeTechnician(p.getUserId(), DRONE_TECHNICIAN) != null
+                                && !finalBusyDroneTechIds.contains(p.getUserId())
+                                && !slaRestricted(p.getUserId());
+                    } else {
+                        return activeTechnician(p.getUserId(), LOCKER_TECHNICIAN) != null
+                                && !slaRestricted(p.getUserId());
+                    }
+                })
+                .sorted(Comparator
+                        .comparingDouble((TechnicianPresence p) -> distanceMeters(latitude, longitude, p.getLatitude(), p.getLongitude()))
+                        .thenComparingLong(p -> activeWorkload(p.getUserId())));
+    }
     /// KTV đang ở bậc "Hạn chế nhận việc" (đủ số phiếu trễ hạn SLA theo ngưỡng admin) thì không được phân công
     /// việc mới — cùng cách đếm với trang hiệu suất KTV.
     private boolean slaRestricted(Long technicianId) {

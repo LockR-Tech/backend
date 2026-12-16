@@ -968,6 +968,15 @@ public class LockerController {
                 lockerService.createIncidentTickets(request));
     }
 
+    /// F1-G30 — KTV đang trực trong bán kính quanh điểm sự cố drone (order-service báo tất cả, ai nhận trước thì đi).
+    @GetMapping("/internal/drone-incidents/recovery-candidates")
+    public ApiResponse<List<RecoveryCandidateResponse>> recoveryCandidates(
+            @RequestParam double latitude,
+            @RequestParam double longitude,
+            @RequestParam double radiusMeters) {
+        return ApiResponse.ok(lockerService.recoveryCandidates(latitude, longitude, radiusMeters));
+    }
+
     @GetMapping("/internal/drone-incidents/inspection-reports/{id}")
     public ApiResponse<LockerReportResponse> incidentInspectionReport(@PathVariable Long id) {
         LockerReportResponse report = lockerService.getReport(id);
