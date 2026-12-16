@@ -161,6 +161,13 @@ public class OrderController {
         return ApiResponse.ok(orderService.getByAccess(code));
     }
 
+    /// F2-G19 — iot-service (kiosk, sau khi đã kiểm mã lấy hàng ở đúng tủ) chốt phí quá hạn để người cầm mã trả
+    /// bằng VietQR ngay tại tủ. Gateway chặn mọi `/internal/**` từ ngoài.
+    @PostMapping("/internal/orders/{id}/kiosk-overtime")
+    public ApiResponse<KioskOvertimeResponse> kioskOvertime(@PathVariable Long id) {
+        return ApiResponse.ok("ORDER_OVERTIME_ASSESSED", "Overtime fee assessed", orderService.assessOvertimeForKiosk(id));
+    }
+
     /// iot-service hỏi trước khi cấp mã mở ô qua Bluetooth cho đơn (F3-G11) — luôn 200, quyết định trong body.
     @GetMapping("/internal/orders/{id}/ble-access")
     public ApiResponse<OrderBleAccessResponse> bleAccess(@PathVariable Long id, @RequestParam Long userId) {

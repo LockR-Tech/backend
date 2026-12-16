@@ -858,6 +858,21 @@ public class OrderService {
         return receiverDetail(userId, id);
     }
 
+    /// F2-G19 — người cầm mã lấy hàng trả phí quá hạn ngay tại kiosk (không đăng nhập). iot-service đã kiểm mã
+    /// đúng của đơn ở đúng tủ (kèm chống dò mã) rồi mới gọi; ở đây chỉ chốt phí như `assess-overtime`.
+    @Transactional
+    public KioskOvertimeResponse assessOvertimeForKiosk(Long id) {
+        LockerOrder order = find(id);
+        if (isRentalOrder(order) || !"STORING".equalsIgnoreCase(order.getStatus())) {
+            throw new BusinessException("ORDER_NOT_AWAITING_PICKUP",
+                    "Đơn không còn chờ lấy hàng tại tủ nên không có phí quá hạn để trả.", HttpStatus.CONFLICT);
+        }
+        applyOvertimeAssessment(order, null);
+        ReceiverOrderDetailResponse.PickupCharge charge = pickupCharge(order);
+        return new KioskOvertimeResponse(order.getId(), order.getOrderCode(), charge.overtimeFee(),
+                charge.amountDue(), order.getPaymentStatus(), charge.accessBlockReason());
+    }
+
     /// Chi tiết đơn nhận (`GET /api/orders/incoming/{id}`) kèm phí quá hạn, số còn phải trả và lý do mã bị chặn.
     @Transactional(readOnly = true)
     public ReceiverOrderDetailResponse receiverDetail(Long userId, Long orderId) {

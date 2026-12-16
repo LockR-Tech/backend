@@ -21,9 +21,10 @@ Nếu đã chuyển khoản: đợi vài phút, kéo xuống để làm mới đ
 
 ## Báo "Đã hết thời gian thuê" hoặc "Đơn đã quá hạn lấy hàng"
 
-Câu đầy đủ: **"Đã hết thời gian thuê. Vui lòng thanh toán phí quá giờ trên ứng dụng để mở ô."** hoặc **"Đơn đã quá hạn lấy hàng. Người nhận hoặc người gửi thanh toán phụ phí quá hạn trên ứng dụng Lock.R để mở ô."**
+Câu đầy đủ: **"Đã hết thời gian thuê. Vui lòng thanh toán phí quá giờ trên ứng dụng để mở ô."** hoặc **"Đơn đã quá hạn lấy hàng. Trả phụ phí quá hạn tại kiosk của tủ hoặc trên ứng dụng Lock.R (người nhận hay người gửi đều trả được) để mở ô."**
 
 - Đơn thuê ô hoặc đơn bạn tự lấy: mở đơn trên ứng dụng, thanh toán phí quá giờ (nút **Thanh toán phí quá giờ … & Mở ô** hoặc **Thanh toán (…) & Lấy đồ hoàn tất**); đơn thuê có thể **Gia hạn thuê**.
+- Đơn gửi hàng, đang đứng ở tủ: bấm **Trả phí quá hạn ngay tại đây** ngay dưới lời báo trên kiosk, quét VietQR và chuyển đúng số tiền; nhận được tiền là ô tự mở, không cần đăng nhập.
 - Người nhận hàng (đơn người khác gửi cho bạn): vào **Đơn hàng** › **Hàng chờ nhận**, mở đơn, bấm **Trả phí quá hạn … & mở ô**, chuyển khoản VietQR; trả xong app mở ô ngay hoặc nhập lại mã ở kiosk.
 - Người gửi trả thay người nhận: mở đơn gửi hàng trên ứng dụng, bấm **Trả phí quá hạn thay người nhận**. Người gửi chỉ trả tiền, không mở ô; người nhận được báo và dùng mã cũ để lấy hàng.
 - Người nhận chưa có tài khoản Lock.R: nhờ người gửi trả thay, hoặc đăng ký tài khoản bằng đúng số điện thoại người gửi đã nhập để thấy đơn.

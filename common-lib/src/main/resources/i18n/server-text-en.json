@@ -138,7 +138,7 @@
   "Hệ thống đang bận, chưa kiểm tra được mã. Vui lòng thử lại sau ít phút.": "The system is busy and could not check the code. Please try again in a few minutes.",
   "Đơn chưa thanh toán. Vui lòng thanh toán trên ứng dụng trước khi mở ô.": "The order is unpaid. Please pay in the app before opening the box.",
   "Đã hết thời gian thuê. Vui lòng thanh toán phí quá giờ trên ứng dụng để mở ô.": "The rental time is over. Please pay the overtime fee in the app to open the box.",
-  "Đơn đã quá hạn lấy hàng. Người nhận hoặc người gửi thanh toán phụ phí quá hạn trên ứng dụng Lock.R để mở ô.": "The pickup deadline has passed. The receiver or the sender can pay the overdue surcharge in the Lock.R app to open the box.",
+  "Đơn đã quá hạn lấy hàng. Trả phụ phí quá hạn tại kiosk của tủ hoặc trên ứng dụng Lock.R (người nhận hay người gửi đều trả được) để mở ô.": "The pickup deadline has passed. Pay the overdue surcharge at the cabinet's kiosk or in the Lock.R app (the receiver or the sender can pay) to open the box.",
   "Còn phí gia hạn chưa thanh toán. Vui lòng thanh toán trên ứng dụng để mở ô.": "There is an unpaid extension fee. Please pay in the app to open the box.",
   "Ô này đang chờ kỹ thuật viên xử lý sự cố. Đồ của bạn vẫn an toàn trong ô và phí quá giờ đang tạm dừng — Lock.R sẽ báo khi lấy được đồ.": "This box is waiting for a technician to fix an issue. Your items are still safe inside and overtime fees are paused — Lock.R will let you know when you can collect them.",
   "Mã này tạm thời chưa mở được ô.": "This code cannot open the box right now.",

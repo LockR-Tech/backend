@@ -2,6 +2,7 @@ package com.huynqb.laundrylocker.iot.client;
 
 import com.huynqb.laundrylocker.common.dto.ApiResponse;
 import com.huynqb.laundrylocker.common.dto.OrderSummary;
+import com.huynqb.laundrylocker.iot.dto.KioskOvertimeView;
 import com.huynqb.laundrylocker.iot.dto.OrderBleAccessView;
 import com.huynqb.laundrylocker.iot.dto.OrderLookupResponse;
 import org.springframework.cloud.openfeign.FeignClient;
@@ -41,4 +42,8 @@ public interface OrderClient {
     /// Ô của đơn vừa mở để lấy hàng bằng mã / quyền đã xác thực ⇒ order-service chốt đơn thay người nhận.
     @PostMapping("/internal/orders/{orderId}/picked-up")
     ApiResponse<OrderLookupResponse> pickedUp(@PathVariable Long orderId);
+
+    /// F2-G19 — chốt phí quá hạn của đơn đang chờ lấy để người cầm mã trả ngay tại kiosk.
+    @PostMapping("/internal/orders/{orderId}/kiosk-overtime")
+    ApiResponse<KioskOvertimeView> kioskOvertime(@PathVariable Long orderId);
 }

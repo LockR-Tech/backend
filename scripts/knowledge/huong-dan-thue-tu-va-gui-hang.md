@@ -97,6 +97,7 @@ Lưu ý khi gia hạn:
 
 - Phí tính theo **số giờ trọn vẹn** sau hạn lấy hàng (chưa đủ một giờ thì chưa tính), và không vượt cả hai mức trần: trần theo số tiền và trần theo tỉ lệ giá đơn (tính trên giá chưa giảm).
 - Khi đã phát sinh phí, mã lấy hàng tạm không mở được ô (kiosk báo "Đơn đã quá hạn lấy hàng…") cho tới khi phí được trả.
+- **Trả ngay tại kiosk** (không cần đăng nhập): nhập mã lấy hàng ở **Mở Tủ / Nhận Đồ**, kiosk báo "Đơn đã quá hạn lấy hàng…" và hiện nút **Trả phí quá hạn ngay tại đây**. Bấm nút, quét mã VietQR bằng app ngân hàng và chuyển đúng số tiền; nhận được tiền là kiosk tự mở ô bằng chính mã vừa nhập.
 - **Người nhận** trả ngay trên ứng dụng: **Đơn hàng › Hàng chờ nhận**, mở đơn, bấm **Trả phí quá hạn … & mở ô**, chuyển khoản VietQR; trả xong app mở ô hoặc nhập lại mã ở kiosk.
 - **Người gửi** trả thay: mở đơn gửi hàng, bấm **Trả phí quá hạn thay người nhận**. Người gửi chỉ trả tiền, không mở ô; người nhận được báo (ứng dụng và email nếu có) để lấy hàng bằng mã cũ. Người nhận chưa có tài khoản thì nhờ người gửi trả thay.
 - Phí tính tới lúc trả; sau khi trả có thời gian ân hạn ngắn để lấy hàng, quá thời gian đó mà chưa lấy thì phí tính tiếp (vẫn không vượt mức trần) và phải trả phần thêm.

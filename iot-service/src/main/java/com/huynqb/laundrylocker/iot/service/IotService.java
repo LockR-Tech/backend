@@ -491,7 +491,7 @@ public class IotService {
             "Hệ thống đang bận, chưa kiểm tra được mã. Vui lòng thử lại sau ít phút.";
 
     /// Kết quả tra đơn bằng mã ở kiosk: có `order`, hoặc `denial` là câu trả lời từ chối.
-    private record KioskLookup(OrderLookupResponse order, Map<String, Object> denial) {
+    record KioskLookup(OrderLookupResponse order, Map<String, Object> denial) {
         static KioskLookup deny(String message, String reasonCode) {
             return new KioskLookup(null, denied(null, message, reasonCode));
         }
@@ -502,7 +502,7 @@ public class IotService {
 
     /// Mã sai, hoặc mã của tủ khác, được trả lời giống nhau và đều tính vào chống dò mã theo nơi gọi (kiosk
     /// chỉ gửi mã nên chưa có ô nào để đếm).
-    private KioskLookup findOrderAtLocker(UnlockWithCodeRequest request, String callerIp) {
+    KioskLookup findOrderAtLocker(UnlockWithCodeRequest request, String callerIp) {
         try (CodeGuessGuard.Attempt attempt = codeGuessGuard.start(callerIp)) {
             if (attempt.locked()) {
                 return KioskLookup.deny(callerLockedMessage(callerIp), PIN_LOCKED);
@@ -593,7 +593,7 @@ public class IotService {
         return result;
     }
 
-    private static Map<String, Object> denied(Long boxId, String message, String reasonCode) {
+    static Map<String, Object> denied(Long boxId, String message, String reasonCode) {
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("accepted", false);
         if (boxId != null) {
@@ -620,7 +620,7 @@ public class IotService {
 
     /// Lỗi nghiệp vụ từ order-service (VD ORDER_UNPAID) mang theo mã + câu tiếng Việt
     /// trong body JSON — chuyển nguyên cho kiosk thay vì một câu lỗi chung chung.
-    private static Map<String, Object> remoteDenied(Exception ex, String fallbackMessage) {
+    static Map<String, Object> remoteDenied(Exception ex, String fallbackMessage) {
         if (ex instanceof feign.FeignException feignError) {
             try {
                 com.fasterxml.jackson.databind.JsonNode body = JSON.readTree(feignError.contentUTF8());
@@ -641,7 +641,7 @@ public class IotService {
         return switch (reasonCode) {
             case "ORDER_UNPAID" -> "Đơn chưa thanh toán. Vui lòng thanh toán trên ứng dụng trước khi mở ô.";
             case "RENTAL_EXPIRED" -> "Đã hết thời gian thuê. Vui lòng thanh toán phí quá giờ trên ứng dụng để mở ô.";
-            case "OVERTIME_FEE_UNPAID" -> "Đơn đã quá hạn lấy hàng. Người nhận hoặc người gửi thanh toán phụ phí quá hạn trên ứng dụng Lock.R để mở ô.";
+            case "OVERTIME_FEE_UNPAID" -> "Đơn đã quá hạn lấy hàng. Trả phụ phí quá hạn tại kiosk của tủ hoặc trên ứng dụng Lock.R (người nhận hay người gửi đều trả được) để mở ô.";
             case "RENTAL_UNPAID" -> "Còn phí gia hạn chưa thanh toán. Vui lòng thanh toán trên ứng dụng để mở ô.";
             case "BOX_INCIDENT_OPEN" -> "Ô này đang chờ kỹ thuật viên xử lý sự cố. Đồ của bạn vẫn an toàn trong ô và "
                     + "phí quá giờ đang tạm dừng — Lock.R sẽ báo khi lấy được đồ.";

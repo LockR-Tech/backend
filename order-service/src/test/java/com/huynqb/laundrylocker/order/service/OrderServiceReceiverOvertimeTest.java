@@ -10,6 +10,7 @@ import com.huynqb.laundrylocker.order.client.LoyaltyClient;
 import com.huynqb.laundrylocker.order.client.NotificationClient;
 import com.huynqb.laundrylocker.order.client.UserClient;
 import com.huynqb.laundrylocker.order.dto.OrderStatusResponse;
+import com.huynqb.laundrylocker.order.dto.KioskOvertimeResponse;
 import com.huynqb.laundrylocker.order.dto.ReceiverOrderDetailResponse;
 import com.huynqb.laundrylocker.order.model.LockerOrder;
 import com.huynqb.laundrylocker.order.repository.*;
@@ -163,6 +164,27 @@ class OrderServiceReceiverOvertimeTest {
         orderService.notifyPickupFeePaid(order, RECEIVER);
 
         verify(notificationClient, never()).requestNotification(any());
+    }
+
+    @Test
+    void kioskAssessesTheFeeWithoutAnyCodeOrPartyDetailsInTheAnswer() {
+        KioskOvertimeResponse result = orderService.assessOvertimeForKiosk(21L);
+
+        assertEquals(21L, result.orderId());
+        assertEquals(0, new BigDecimal("2500").compareTo(result.overtimeFee()));
+        assertEquals(0, new BigDecimal("2500").compareTo(result.amountDue()));
+        assertEquals("UNPAID", result.paymentStatus());
+        assertEquals(OrderAccessPolicy.OVERTIME_FEE_UNPAID, result.accessBlockReason());
+        assertEquals("UNPAID", order.getPaymentStatus());
+    }
+
+    @Test
+    void kioskCannotChargeAnOrderThatIsNotWaitingAtTheCabinet() {
+        order.setStatus("COMPLETED");
+        BusinessException error =
+                assertThrows(BusinessException.class, () -> orderService.assessOvertimeForKiosk(21L));
+        assertEquals("ORDER_NOT_AWAITING_PICKUP", error.getCode());
+        assertEquals("PAID", order.getPaymentStatus());
     }
 
     @Test

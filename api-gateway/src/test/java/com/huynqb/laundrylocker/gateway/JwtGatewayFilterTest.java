@@ -447,7 +447,8 @@ class JwtGatewayFilterTest {
         for (String path :
                 new String[]{
                         "/api/iot/verify-pin", "/api/iot/verify-access", "/api/iot/unlock", "/api/iot/unlock-with-code",
-                        "/api/iot/confirm-drop-with-code", "/api/iot/end-rental-with-code"
+                        "/api/iot/confirm-drop-with-code", "/api/iot/end-rental-with-code",
+                        "/api/iot/overdue-fee/checkout", "/api/iot/overdue-fee/status", "/api/iot/overdue-fee/simulate"
                 }) {
             MockServerWebExchange exchange =
                     MockServerWebExchange.from(MockServerHttpRequest.post(path).build());
