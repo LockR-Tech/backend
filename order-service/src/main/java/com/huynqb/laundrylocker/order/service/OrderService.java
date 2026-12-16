@@ -1958,7 +1958,7 @@ public class OrderService {
                         .findByPinCode(pinCode)
                         .orElseThrow(() -> new BusinessException("ORDER_NOT_FOUND", "Order not found for PIN"));
         assertAccessCredentialActive(order);
-        assertPaidBeforePickup(order);
+        assertCodeLookupAllowed(order);
         return toResponse(order);
     }
 
@@ -1980,7 +1980,7 @@ public class OrderService {
                 throw new BusinessException("INVALID_ACCESS_CODE", "QR token expired or revoked");
             }
             assertAccessCredentialActive(order);
-            assertPaidBeforePickup(order);
+            assertCodeLookupAllowed(order);
             return toResponse(order);
         }
         return getByPin(trimmed);
@@ -3455,6 +3455,24 @@ public class OrderService {
     /// (`getByAccess`) — ném `ORDER_UNPAID` / `DRONE_PAYMENT_REQUIRED_BEFORE_PICKUP`.
     public void assertPaidBeforeAccess(LockerOrder order) {
         assertPaidBeforePickup(order);
+    }
+
+    /// Tra mã ở kiosk / Pi (`by-access`): đơn chờ lấy hàng (không phải thuê ô, không phải drone) còn nợ phí thì trả về
+    /// đơn kèm `accessBlockReason` (`OVERTIME_FEE_UNPAID` / `ORDER_UNPAID`) thay vì báo lỗi. Trước đây khi phí quá hạn đã
+    /// được chốt (đơn chuyển UNPAID) mà chưa trả, tra mã ném `ORDER_UNPAID`: iot-service coi như mã sai — kiosk báo
+    /// "Mã không hợp lệ", tính vào chống dò mã và không cho trả phí tại kiosk (F2-G19). Ô vẫn không mở vì có lý do chặn.
+    private void assertCodeLookupAllowed(LockerOrder order) {
+        if (awaitingPickupWithBlockReason(order)) {
+            return;
+        }
+        assertPaidBeforePickup(order);
+    }
+
+    private boolean awaitingPickupWithBlockReason(LockerOrder order) {
+        return !isRentalOrder(order)
+                && !"DRONE_DELIVERY".equalsIgnoreCase(order.getType())
+                && ("STORING".equalsIgnoreCase(order.getStatus()) || "RETURNED".equalsIgnoreCase(order.getStatus()))
+                && accessBlockReason(order) != null;
     }
 
     /// Lý do mã của đơn tạm chưa mở được ô, tính đúng như `accessBlockReason` của `/internal/orders/by-access`.

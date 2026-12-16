@@ -9,6 +9,7 @@ import com.huynqb.laundrylocker.order.client.LockerLookupClient;
 import com.huynqb.laundrylocker.order.client.LoyaltyClient;
 import com.huynqb.laundrylocker.order.client.NotificationClient;
 import com.huynqb.laundrylocker.order.client.UserClient;
+import com.huynqb.laundrylocker.order.dto.OrderResponse;
 import com.huynqb.laundrylocker.order.dto.OrderStatusResponse;
 import com.huynqb.laundrylocker.order.dto.KioskOvertimeResponse;
 import com.huynqb.laundrylocker.order.dto.ReceiverOrderDetailResponse;
@@ -176,6 +177,27 @@ class OrderServiceReceiverOvertimeTest {
         assertEquals("UNPAID", result.paymentStatus());
         assertEquals(OrderAccessPolicy.OVERTIME_FEE_UNPAID, result.accessBlockReason());
         assertEquals("UNPAID", order.getPaymentStatus());
+    }
+
+    /// Phí đã chốt (đơn UNPAID) mà chưa trả: tra mã ở kiosk vẫn thấy đơn kèm lý do chặn, không bị coi là mã sai.
+    @Test
+    void codeLookupAfterTheFeeIsAssessedReturnsTheBlockReasonInsteadOfFailing() {
+        order.setPinCode("232280");
+        when(orderRepository.findByPinCode("232280")).thenAnswer(inv -> Optional.of(order));
+        orderService.assessOvertimeForKiosk(21L);
+        assertEquals("UNPAID", order.getPaymentStatus());
+
+        OrderResponse found = orderService.getByAccess("232280");
+
+        assertEquals(21L, found.id());
+        assertEquals(OrderAccessPolicy.OVERTIME_FEE_UNPAID, found.accessBlockReason());
+    }
+
+    /// Hoàn tất đơn vẫn đòi trả đủ: chỉ đường tra mã được nới.
+    @Test
+    void completingTheOrderStillRequiresTheFeeToBePaid() {
+        orderService.assessOvertimeForKiosk(21L);
+        assertThrows(BusinessException.class, () -> orderService.completeAfterLockerPickup(21L));
     }
 
     @Test
