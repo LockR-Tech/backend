@@ -80,7 +80,7 @@ public class OrderPaymentEventListener {
                                 log.info("Order {} marked PAID via payment event", orderId);
                                 // Đơn đã huỷ: khoản này sắp được hoàn, không báo "thanh toán thành công".
                                 if (!canceled) {
-                                    afterPaid(saved);
+                                    afterPaid(saved, payerOf(event.payload()));
                                 }
                             }
                         });
@@ -119,11 +119,17 @@ public class OrderPaymentEventListener {
         order.setPaidAt(LocalDateTime.now());
         LockerOrder saved = orderRepository.save(order);
         log.info("Order {} marked PAID via payment {}", order.getId(), paymentId);
-        afterPaid(saved);
+        afterPaid(saved, payerOf(payload));
         return true;
     }
 
-    private void afterPaid(LockerOrder saved) {
+    /// Tài khoản đã trả lần này (`userId` của giao dịch) — chủ đơn hoặc người nhận trả phí quá hạn (F2-G19).
+    private static Long payerOf(Map<String, Object> payload) {
+        Object raw = payload == null ? null : payload.get("userId");
+        return raw == null ? null : longValue(raw);
+    }
+
+    private void afterPaid(LockerOrder saved, Long payerId) {
         boolean wasExtension = saved.getPendingExtensionHours() != null && saved.getPendingExtensionHours() > 0;
         // Tiền gia hạn giữ hàng / gia hạn thuê vừa về ⇒ cộng giờ vào hạn lấy hàng.
         orderService.applyPaidExtension(saved);
@@ -132,6 +138,8 @@ public class OrderPaymentEventListener {
             orderService.notifyReceiverOrderPaid(saved);
             // Đơn thuê ô: thư kèm mã mở ô cho chính người thuê (bỏ qua với mọi loại đơn khác).
             orderService.notifyRenterOrderPaid(saved);
+            // F2-G19: phí quá hạn của đơn đang chờ lấy đã trả ⇒ báo người nhận mã cũ dùng lại được.
+            orderService.notifyPickupFeePaid(saved, payerId);
         }
     }
 

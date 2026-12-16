@@ -145,7 +145,8 @@ class ReceiverOrderMailServiceTest {
                 (LocalDateTime) f.getOrDefault("completedAt", null),
                 (List) f.getOrDefault("timeline", List.of()),
                 (Integer) f.getOrDefault("extendedHours", null),
-                (Integer) f.getOrDefault("initialDurationHours", null));
+                (Integer) f.getOrDefault("initialDurationHours", null),
+                null, null, null);
     }
 
     private static Map<String, Object> ready() {

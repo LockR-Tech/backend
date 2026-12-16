@@ -79,6 +79,13 @@ public class ReceiverOrderQueryService {
     /// để không lộ đơn của người khác.
     @Transactional(readOnly = true)
     public ReceiverOrderDetailResponse detail(Long userId, Long orderId) {
+        return detail(userId, orderId, null);
+    }
+
+    /// Như [#detail(Long, Long)], kèm phí lấy hàng (`charges`, có thể null ⇒ ba trường phí để null) — F2-G19.
+    @Transactional(readOnly = true)
+    public ReceiverOrderDetailResponse detail(
+            Long userId, Long orderId, Function<LockerOrder, ReceiverOrderDetailResponse.PickupCharge> charges) {
         requireUser(userId);
         String phone = callerPhone(userId);
         LockerOrder order = orderId == null ? null : orderRepository.findById(orderId).orElse(null);
@@ -107,6 +114,7 @@ public class ReceiverOrderQueryService {
         boolean ready = readyForPickup(order) && StringUtils.hasText(order.getPinCode());
         boolean showPin = ready && view.pinVisible();
         boolean active = !TERMINAL_STATUSES.contains(upper(order.getStatus()));
+        ReceiverOrderDetailResponse.PickupCharge charge = charges == null ? null : charges.apply(order);
         return new ReceiverOrderDetailResponse(
                 order.getId(),
                 order.getOrderCode(),
@@ -171,7 +179,10 @@ public class ReceiverOrderQueryService {
                 order.getCompletedAt(),
                 OrderDetailViews.milestones(order, history, false),
                 extendedHours > 0 ? extendedHours : null,
-                initialDurationHours);
+                initialDurationHours,
+                charge == null ? null : charge.overtimeFee(),
+                charge == null ? null : charge.amountDue(),
+                charge == null ? null : charge.accessBlockReason());
     }
 
     /// Hàng đã nằm trong ô và mở được bằng PIN/QR của đơn.

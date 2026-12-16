@@ -175,5 +175,7 @@
   {"question": "Đơn drone để quá hạn lâu bị chuyển về quầy thì tôi nhận lại ở đâu?", "roles": ["CUSTOMER"], "expectedDocumentTitle": "Giao hàng bằng drone cho khách hàng", "mustRefuse": false},
   {"question": "Gửi hàng vào ô vali được không? Giữ quá giờ thì tính giá thế nào?", "roles": ["CUSTOMER"], "expectedDocumentTitle": "Chi tiết chức năng thuê tủ và gửi hàng Lock.R", "mustRefuse": false},
   {"question": "gui hang vao o vali co duoc khong, gio vuot tinh gia o vali hay o thuong", "roles": ["CUSTOMER"], "expectedDocumentTitle": "Chi tiết chức năng thuê tủ và gửi hàng Lock.R", "mustRefuse": false},
-  {"question": "Phí gửi hàng vào ô vali bao nhiêu, có đắt hơn ô thường không?", "roles": ["CUSTOMER"], "expectedDocumentTitle": "Bảng giá và thời hạn đang áp dụng", "mustRefuse": false}
+  {"question": "Phí gửi hàng vào ô vali bao nhiêu, có đắt hơn ô thường không?", "roles": ["CUSTOMER"], "expectedDocumentTitle": "Bảng giá và thời hạn đang áp dụng", "mustRefuse": false},
+  {"question": "Người nhận lấy hàng trễ, kiosk báo đơn đã quá hạn lấy hàng thì trả phí quá hạn ở đâu?", "roles": ["CUSTOMER"], "expectedDocumentTitle": "Chi tiết chức năng thuê tủ và gửi hàng Lock.R", "mustRefuse": false},
+  {"question": "Người gửi có trả phí quá hạn thay người nhận được không?", "roles": ["CUSTOMER"], "expectedDocumentTitle": "Chi tiết chức năng thuê tủ và gửi hàng Lock.R", "mustRefuse": false}
 ]

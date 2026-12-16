@@ -641,7 +641,7 @@ public class IotService {
         return switch (reasonCode) {
             case "ORDER_UNPAID" -> "Đơn chưa thanh toán. Vui lòng thanh toán trên ứng dụng trước khi mở ô.";
             case "RENTAL_EXPIRED" -> "Đã hết thời gian thuê. Vui lòng thanh toán phí quá giờ trên ứng dụng để mở ô.";
-            case "OVERTIME_FEE_UNPAID" -> "Đơn đã quá hạn lấy hàng. Vui lòng thanh toán phụ phí quá hạn trên ứng dụng để mở ô.";
+            case "OVERTIME_FEE_UNPAID" -> "Đơn đã quá hạn lấy hàng. Người nhận hoặc người gửi thanh toán phụ phí quá hạn trên ứng dụng Lock.R để mở ô.";
             case "RENTAL_UNPAID" -> "Còn phí gia hạn chưa thanh toán. Vui lòng thanh toán trên ứng dụng để mở ô.";
             case "BOX_INCIDENT_OPEN" -> "Ô này đang chờ kỹ thuật viên xử lý sự cố. Đồ của bạn vẫn an toàn trong ô và "
                     + "phí quá giờ đang tạm dừng — Lock.R sẽ báo khi lấy được đồ.";

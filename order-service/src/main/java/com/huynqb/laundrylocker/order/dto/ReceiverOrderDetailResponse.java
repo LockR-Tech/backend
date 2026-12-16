@@ -1,5 +1,6 @@
 package com.huynqb.laundrylocker.order.dto;
 
+import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.List;
 
@@ -91,5 +92,15 @@ public record ReceiverOrderDetailResponse(
         List<OrderMilestone> timeline,
         /// Tổng số giờ gia hạn đã áp dụng và thời gian ban đầu (null nếu chưa gia hạn).
         Integer extendedHours,
-        Integer initialDurationHours) {
+        Integer initialDurationHours,
+        /// F2-G19 — phí quá hạn lấy hàng tính tới lúc này (0 khi chưa quá hạn); null khi nơi gọi không tính phí.
+        BigDecimal overtimeFee,
+        /// Số còn phải trả của đơn (đã gồm phí quá hạn đã chốt); null khi nơi gọi không tính phí.
+        BigDecimal amountDue,
+        /// Lý do mã lấy hàng đang bị từ chối (`OrderAccessPolicy`, vd `OVERTIME_FEE_UNPAID`); null khi mở được.
+        String accessBlockReason) {
+
+    /// Phí lấy hàng của đơn ở thời điểm đọc — order-service tính (`OrderService#pickupCharge`).
+    public record PickupCharge(BigDecimal overtimeFee, BigDecimal amountDue, String accessBlockReason) {
+    }
 }

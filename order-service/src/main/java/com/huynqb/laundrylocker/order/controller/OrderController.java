@@ -770,8 +770,10 @@ public class OrderController {
             @PathVariable Long orderId,
             @RequestHeader("X-User-Id") Long userId,
             @RequestHeader(value = "X-User-Roles", required = false) String roles) {
-        orderAccess.requireOwner(orderId, userId, roles);
-        return ApiResponse.ok(orderService.status(orderId, userId));
+        // F2-G19: người nhận trả phí quá hạn cũng hỏi đơn đã PAID chưa — không nhận mã ở đây.
+        orderAccess.requireParticipant(orderId, userId, roles);
+        return ApiResponse.ok(orderService.status(orderId, userId,
+                com.huynqb.laundrylocker.common.security.UserRoles.isAdmin(roles)));
     }
 
     @GetMapping("/api/orders/my-orders")
@@ -795,7 +797,16 @@ public class OrderController {
     @GetMapping("/api/orders/incoming/{orderId}")
     public ApiResponse<ReceiverOrderDetailResponse> receiverOrderDetail(
             @PathVariable Long orderId, @RequestHeader("X-User-Id") Long userId) {
-        return ApiResponse.ok(receiverOrderQueryService.detail(userId, orderId));
+        return ApiResponse.ok(orderService.receiverDetail(userId, orderId));
+    }
+
+    /// F2-G19 — người nhận chốt phí quá hạn tính tới lúc này để trả trên app (rồi trả qua `/api/payments/checkout`
+    /// như mọi đơn). Cùng quyền với chi tiết đơn nhận; trả lại chi tiết đơn nhận kèm số còn phải trả.
+    @PostMapping("/api/orders/incoming/{orderId}/assess-overtime")
+    public ApiResponse<ReceiverOrderDetailResponse> receiverAssessOvertime(
+            @PathVariable Long orderId, @RequestHeader("X-User-Id") Long userId) {
+        return ApiResponse.ok("ORDER_OVERTIME_ASSESSED", "Overtime fee assessed",
+                orderService.assessOvertimeForReceiver(orderId, userId));
     }
 
     /// Người nhận gửi lại thông tin đơn (kèm mã mở tủ khi hàng đã vào tủ) tới email tài khoản của mình. Cùng

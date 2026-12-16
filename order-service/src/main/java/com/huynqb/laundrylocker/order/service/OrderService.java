@@ -332,6 +332,41 @@ public class OrderService {
                 () -> receiverOrderCreatedEmailBody(order, senderName(order), pickupPlace(order), sendStorageHours(order)));
     }
 
+    static final String PICKUP_FEE_PAID_TITLE = "Phí quá hạn đã được thanh toán";
+
+    /// F2-G19 — phí quá hạn của đơn đang chờ lấy (không phải thuê ô) vừa được trả đủ. Người trả không phải người
+    /// nhận (thường là người gửi trả thay) ⇒ báo tài khoản người nhận (cùng loại thông báo "có kiện chờ bạn", bấm mở
+    /// chi tiết đơn nhận) và thư tới email người nhận khai trên đơn, để họ biết mã cũ đã mở được ô. Người nhận tự trả
+    /// thì app đã báo ngay, không gửi thêm. Không bao giờ ném lỗi.
+    public void notifyPickupFeePaid(LockerOrder order, Long payerId) {
+        if (isRentalOrder(order) || !"STORING".equalsIgnoreCase(order.getStatus())
+                || order.getExtraFee() == null || order.getExtraFee().signum() <= 0
+                || order.getPickupDeadline() == null || !LocalDateTime.now().isAfter(order.getPickupDeadline())) {
+            return;
+        }
+        Long receiver = firstNonNull(order.getReceiverUserId(), order.getReceiverId());
+        if (receiver != null && receiver.equals(payerId)) {
+            return;
+        }
+        String message = pickupFeePaidMessage(order, rules.overtimeGracePeriodMinutes());
+        if (receiver != null && !receiver.equals(order.getUserId())) {
+            notifyQuietly(receiver, PICKUP_FEE_PAID_TITLE, message, "ORDER_PARCEL_READY", order.getId());
+        }
+        if (receiver == null || !receiver.equals(order.getUserId())) {
+            emailReceiverAfterCommit(order, PICKUP_FEE_PAID_TITLE + " — đơn " + order.getOrderCode(),
+                    () -> "Xin chào" + (StringUtils.hasText(order.getReceiverName()) ? " " + order.getReceiverName().trim() : "")
+                            + ",\n\n" + message + "\n\nLock.R");
+        }
+    }
+
+    static String pickupFeePaidMessage(LockerOrder order, int graceMinutes) {
+        String text = "Phí quá hạn của đơn " + order.getOrderCode() + " đã được thanh toán. "
+                + "Bạn dùng mã lấy hàng đã nhận để mở ô.";
+        return graceMinutes > 0
+                ? text + " Hãy lấy hàng sớm: sau " + graceMinutes + " phút phí quá hạn sẽ tính tiếp."
+                : text + " Hãy lấy hàng sớm: phí quá hạn vẫn tính tiếp tới khi lấy.";
+    }
+
     /// Đơn thuê ô vừa thanh toán xong (chưa cất đồ) ⇒ gửi NGAY cho email tài khoản người thuê một thư đủ thông
     /// tin: tủ, ô, mã mở ô, số giờ thuê, số tiền. Khách thuê tại kiosk bằng email cần thư này để không mất mã
     /// khi rời màn hình. Tài khoản không có email (đăng nhập bằng số điện thoại) thì bỏ qua — mã xem trong app.
@@ -800,11 +835,50 @@ public class OrderService {
     public OrderResponse assessOvertime(Long id, Long userId) {
         LockerOrder order = find(id);
         assertOwner(order, userId);
+        applyOvertimeAssessment(order, userId);
+        return toResponse(order);
+    }
+
+    /// F2-G19 — người nhận đang giữ mã lấy hàng tự chốt phí quá hạn để trả trên app rồi mở ô. Trước đây chỉ chủ
+    /// đơn (người gửi) gọi được, mà người gửi đơn gửi hàng đã bàn giao lại không có nút trả ⇒ kiosk bảo "thanh toán
+    /// trên ứng dụng" nhưng không ai trả được. Chỉ đơn đang có hàng chờ lấy (không phải thuê ô); đơn không thuộc
+    /// danh sách nhận của người gọi ⇒ 404 như chi tiết đơn nhận.
+    @Transactional
+    public ReceiverOrderDetailResponse assessOvertimeForReceiver(Long id, Long userId) {
+        LockerOrder order = orderRepository.findById(id).orElse(null);
+        if (order == null || userId == null || receiverOrderQueryService == null
+                || !receiverOrderQueryService.holdsPickupCode(order, userId)) {
+            throw new NotFoundException("Order", id);
+        }
+        if (isRentalOrder(order) || !"STORING".equalsIgnoreCase(order.getStatus())) {
+            throw new BusinessException("ORDER_NOT_AWAITING_PICKUP",
+                    "Đơn không còn chờ lấy hàng tại tủ nên không có phí quá hạn để trả.", HttpStatus.CONFLICT);
+        }
+        applyOvertimeAssessment(order, userId);
+        return receiverDetail(userId, id);
+    }
+
+    /// Chi tiết đơn nhận (`GET /api/orders/incoming/{id}`) kèm phí quá hạn, số còn phải trả và lý do mã bị chặn.
+    @Transactional(readOnly = true)
+    public ReceiverOrderDetailResponse receiverDetail(Long userId, Long orderId) {
+        return receiverOrderQueryService.detail(userId, orderId, this::pickupCharge);
+    }
+
+    /// Phí lấy hàng của đơn ở thời điểm đọc — cùng số và cùng luật chặn mà kiosk / Bluetooth dùng.
+    ReceiverOrderDetailResponse.PickupCharge pickupCharge(LockerOrder order) {
+        BigDecimal overtime = calculatePickupOvertimeFee(order);
+        return new ReceiverOrderDetailResponse.PickupCharge(
+                overtime, amountDueOf(order), OrderAccessPolicy.blockReason(order, rules, LocalDateTime.now(), overtime));
+    }
+
+    /// Cộng phí quá hạn tính tới lúc này vào đơn (đơn chuyển UNPAID, chỉ thu phần chênh lệch). `actorId` là người
+    /// bấm trả — chủ đơn hoặc người nhận — ghi vào lịch sử đơn.
+    private void applyOvertimeAssessment(LockerOrder order, Long userId) {
         if (OrderAccessPolicy.hasOpenBoxIncident(order)) {
             if (capOvertimeAtIncident(order)) {
                 orderRepository.save(order);
             }
-            return toResponse(order);
+            return;
         }
         BigDecimal overtime = calculatePickupOvertimeFee(order);
         if (overtime.compareTo(BigDecimal.ZERO) > 0) {
@@ -827,7 +901,6 @@ public class OrderService {
                 orderRepository.save(order);
             }
         }
-        return toResponse(order);
     }
 
     private String cellTypeOfRental(LockerOrder order) {
@@ -1820,9 +1893,18 @@ public class OrderService {
     /// (cùng luật [OrderResponse#forViewer]).
     @Transactional(readOnly = true)
     public OrderStatusResponse status(Long id, Long viewerId) {
+        return status(id, viewerId, true);
+    }
+
+    /// `nonOwnerSeesCode = false`: người xem không phải chủ đơn (người nhận đang trả phí quá hạn hỏi đơn đã PAID
+    /// chưa — F2-G19) không nhận mã ở đây; người nhận xem mã ở `/api/orders/incoming/{id}`.
+    @Transactional(readOnly = true)
+    public OrderStatusResponse status(Long id, Long viewerId, boolean nonOwnerSeesCode) {
         LockerOrder order = find(id);
-        boolean hideCode = "SEND".equalsIgnoreCase(order.getType()) && "STORING".equalsIgnoreCase(order.getStatus())
-                && viewerId != null && viewerId.equals(order.getUserId());
+        boolean owner = viewerId != null && viewerId.equals(order.getUserId());
+        boolean hideCode = ("SEND".equalsIgnoreCase(order.getType()) && "STORING".equalsIgnoreCase(order.getStatus())
+                && owner)
+                || (!nonOwnerSeesCode && viewerId != null && !owner);
         return new OrderStatusResponse(
                 order.getId(),
                 order.getStatus(),
