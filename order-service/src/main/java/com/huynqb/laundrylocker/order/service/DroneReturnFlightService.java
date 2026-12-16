@@ -428,6 +428,39 @@ public class DroneReturnFlightService {
     private void markOverdue(LockerOrder order, DroneMission mission, int timeout) {
         String reason = "Drone " + droneLabel(mission) + " chưa về trạm " + stationName(mission.getReturnStationId())
                 + " sau " + timeout + " phút kể từ khi thả hàng đơn " + order.getOrderCode();
+        raiseFault(order, mission, reason, "DRONE_RETURN_OVERDUE", "Drone chưa về trạm",
+                reason + ". Drone đã chuyển \"Lỗi\" kèm phiếu sự cố — kiểm tra vị trí drone. "
+                        + "Khi drone về, vẫn bấm \"Drone đã về trạm\" ở đơn.");
+    }
+
+    /**
+     * F1-G30 — bộ quét thấy drone đứng yên / mất tín hiệu quá số phút admin đặt khi đang bay về trạm: không chờ hết
+     * hạn bay về (30 phút) mà chuyển drone "Lỗi" kèm phiếu kiểm tra cho KTV drone ngay, báo KTV đã phóng chuyến, KTV
+     * tủ ở trạm về và admin. Không đụng tới khách hay đơn (hàng đã vào tủ). {@code reason} có toạ độ drone dừng.
+     *
+     * @return true khi đã chuyển lỗi; false khi chặng bay về đã đổi hoặc locker-service chưa trả lời (quét lại sau)
+     */
+    public boolean markStalled(Long orderId, String reason) {
+        Boolean raised = transactions.execute(status -> {
+            DroneMission mission = missionRepository.findByOrderIdForUpdate(orderId).orElse(null);
+            if (mission == null || !RETURNING.equals(mission.getReturnStatus())) {
+                return false;
+            }
+            LockerOrder order = orderRepository.findById(orderId).orElse(null);
+            if (order == null) {
+                return false;
+            }
+            mission.setReturnNote(reason.length() <= 500 ? reason : reason.substring(0, 500));
+            return raiseFault(order, mission, reason, "DRONE_RETURN_STALLED", "Drone dừng bất thường khi bay về",
+                    reason + ". Drone đã chuyển \"Lỗi\" kèm phiếu kiểm tra cho KTV drone — tới vị trí drone để xử lý. "
+                            + "Khi drone về, vẫn bấm \"Drone đã về trạm\" ở đơn.");
+        });
+        return Boolean.TRUE.equals(raised);
+    }
+
+    /// RETURNING → FAULT kèm phiếu sự cố bên locker-service, chặng bay về OVERDUE, báo KTV + admin.
+    private boolean raiseFault(LockerOrder order, DroneMission mission, String reason, String auditAction,
+            String title, String message) {
         try {
             lockerDroneClient.transitionDroneStatus(
                     mission.getDroneUnitId(), new DroneStatusTransitionRequest(RETURNING, "FAULT", reason, true, null));
@@ -435,22 +468,21 @@ public class DroneReturnFlightService {
             DroneUnitDto drone = fetchDroneQuietly(mission.getDroneUnitId());
             if (drone == null || RETURNING.equals(drone.status())) {
                 // locker-service chưa trả lời: lượt quét sau thử lại, chưa đánh dấu quá hạn.
-                log.info("Overdue drone {} not switched to FAULT yet: {}", mission.getDroneUnitId(), ex.getMessage());
-                return;
+                log.info("Drone {} not switched to FAULT yet: {}", mission.getDroneUnitId(), ex.getMessage());
+                return false;
             }
         }
         mission.setReturnStatus(OVERDUE);
         mission.setReturnOverdueAt(LocalDateTime.now());
         missionRepository.save(mission);
         addHistory(order, null, reason + " — drone chuyển lỗi, đã mở phiếu sự cố");
-        OrderActionAudit.recordOrder(actionLog, "DRONE_RETURN_OVERDUE", order, RETURNING, OVERDUE, reason, null);
-        String message = reason + ". Drone đã chuyển \"Lỗi\" kèm phiếu sự cố — kiểm tra vị trí drone. "
-                + "Khi drone về, vẫn bấm \"Drone đã về trạm\" ở đơn.";
-        notifyQuietly(mission.getAssignedByUserId(), "Drone chưa về trạm", message, order);
-        notifyStationTechnicianQuietly(mission, "Drone chưa về trạm",
+        OrderActionAudit.recordOrder(actionLog, auditAction, order, RETURNING, OVERDUE, reason, null);
+        notifyQuietly(mission.getAssignedByUserId(), title, message, order);
+        notifyStationTechnicianQuietly(mission, title,
                 reason + ". Drone đã chuyển \"Lỗi\" kèm phiếu sự cố. Nếu thấy drone đáp ở trạm, "
                         + "mở tab \"Kiểm tra tủ\" trên app KTV tủ và bấm \"Drone đã về trạm\".", order);
-        notifyAdminsQuietly("Drone chưa về trạm", message, order);
+        notifyAdminsQuietly(title, message, order);
+        return true;
     }
 
     private void close(LockerOrder order, DroneMission mission, String note) {

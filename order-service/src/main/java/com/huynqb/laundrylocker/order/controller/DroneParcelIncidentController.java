@@ -184,6 +184,14 @@ public class DroneParcelIncidentController {
         return ApiResponse.ok(service.get(id, userId, roles));
     }
 
+    /// F1-G30 — KTV (tủ hoặc drone) được báo trong bán kính bấm "Nhận việc"; ai nhận trước thì đi.
+    @PostMapping("/api/locker-technician/drone-recoveries/{id}/claim")
+    public ApiResponse<DroneParcelIncidentResponse> claimRecovery(
+            @PathVariable Long id,
+            @RequestHeader("X-User-Id") Long userId) {
+        return ApiResponse.ok("RECOVERY_CLAIMED", "Recovery claimed", service.claimRecovery(id, userId));
+    }
+
     @PostMapping("/api/locker-technician/drone-recoveries/{id}/actions")
     public ApiResponse<DroneParcelIncidentResponse> recoveryAction(
             @PathVariable Long id,

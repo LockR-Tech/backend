@@ -57,6 +57,8 @@ public class DroneParcelIncidentService {
     static final double FPT_HCM_LONGITUDE = 106.809700;
     private static final Set<String> REPORTABLE_MISSION_STATES = Set.of(
             "LAUNCHING", "DEPARTED", "EN_ROUTE", "APPROACHING", "ARRIVED");
+    /// F1-G30 — chặng đi giao mà drone đang ở trên không (LAUNCHING còn ở trạm, ARRIVED đã tới tủ nhận).
+    static final Set<String> STALL_REPORTABLE_STATES = Set.of("DEPARTED", "EN_ROUTE", "APPROACHING");
     private static final Set<String> RECOVERY_ACTIONS = Set.of("ACCEPT", "START_SEARCHING");
     private static final Set<String> RECOVERY_OUTCOMES = Set.of("FOUND", "NOT_FOUND", "UNSAFE");
     /// Kiện hư nặng / hỏng hẳn không bay giao lại được: không điều phối về trạm bay, không đề xuất giao lại.
@@ -127,6 +129,10 @@ public class DroneParcelIncidentService {
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private DroneSourceLockerSelector stationSelector;
 
+    /// F1-G30 — lời mời thu hồi cho KTV trong bán kính (không có trong unit test cũ ⇒ giao thẳng như trước).
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private DroneRecoveryOfferRepository offerRepository;
+
     /// Ghi nhật ký thư sau commit cần giao dịch riêng (không có trong unit test ⇒ ghi thẳng).
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private PlatformTransactionManager transactionManager;
@@ -179,6 +185,76 @@ public class DroneParcelIncidentService {
         VerifiedMedia snapshot = request.cameraSnapshot() == null
                 ? null
                 : mediaStorage.verify(request.cameraSnapshot(), MediaPurpose.REPORT_EVIDENCE, actorUserId);
+        DroneParcelIncident incident = open(order, mission, new OpenRequest(
+                actorUserId, roles, idempotencyKey.trim(), request.reason().trim(), location, telemetry, telemetryLive,
+                snapshot, parseInstant(request.snapshotCapturedAt()),
+                normalizeCameraStatus(request.cameraStatus(), snapshot),
+                DroneIncidentStates.KIND_PARCEL_DROP, null, null));
+        return toResponse(incident);
+    }
+
+    /// F1-G30 — một lần phát hiện drone dừng bất thường giữa chặng đi giao (bộ quét {@link DroneStallDetector}).
+    public record StallReport(
+            String stallReason, LocalDateTime stalledSince, double latitude, double longitude, String detail) {
+    }
+
+    /**
+     * F1-G30 — hệ thống tự mở sự cố "Drone dừng bất thường giữa chuyến" khi drone đứng yên / mất tín hiệu quá số
+     * phút admin đặt ở chặng đi giao. Cùng quy trình với báo rơi kiện (dừng nhiệm vụ, drone lỗi + phiếu kiểm tra,
+     * yêu cầu quay về nếu còn bay được, báo KTV trong bán kính đi thu hồi, báo khách), chỉ khác loại và người báo
+     * là hệ thống. Trả về {@code null} khi chuyến không còn mở được sự cố (đã có sự cố, đã tới tủ, đã kết thúc).
+     */
+    @Transactional
+    public DroneParcelIncidentResponse reportStall(Long orderId, StallReport stall) {
+        String idempotencyKey = "auto-stall-order-" + orderId;
+        if (incidentRepository.findByIdempotencyKey(idempotencyKey).isPresent()
+                || incidentRepository.findByOrderId(orderId).isPresent()) {
+            return null;
+        }
+        LockerOrder order = orderRepository.findByIdForUpdate(orderId).orElse(null);
+        if (order == null || !"DRONE_DELIVERY".equalsIgnoreCase(order.getType())) {
+            return null;
+        }
+        DroneMission mission = missionRepository.findByOrderId(orderId).orElse(null);
+        if (mission == null || !STALL_REPORTABLE_STATES.contains(mission.getStatus())
+                || incidentRepository.findByOrderId(orderId).isPresent()) {
+            return null;
+        }
+        DroneTelemetryFrame telemetry = telemetryRegistry.latest(mission.getDroneCode()).orElse(null);
+        boolean telemetryLive = telemetryRegistry.isLive(mission.getDroneCode());
+        boolean signalLost = DroneIncidentStates.STALL_SIGNAL_LOST.equals(stall.stallReason());
+        Location location = new Location(stall.latitude(), stall.longitude(), null,
+                signalLost ? "LAST_TELEMETRY" : "TELEMETRY");
+        DroneParcelIncident incident = open(order, mission, new OpenRequest(
+                null, null, idempotencyKey, stall.detail(), location, telemetry, telemetryLive && !signalLost,
+                null, null, "UNAVAILABLE",
+                DroneIncidentStates.KIND_DRONE_STALLED, stall.stallReason(), stall.stalledSince()));
+        return toResponse(incident);
+    }
+
+    /// Đủ dữ liệu để mở một sự cố. {@code actorUserId == null} ⇒ hệ thống tự mở (người báo ghi
+    /// {@link DroneIncidentStates#SYSTEM_USER_ID}).
+    private record OpenRequest(
+            Long actorUserId, String roles, String idempotencyKey, String reason, Location location,
+            DroneTelemetryFrame telemetry, boolean telemetryLive, VerifiedMedia snapshot, Instant snapshotCapturedAt,
+            String cameraStatus, String kind, String stallReason, LocalDateTime stalledSince) {
+        boolean automatic() {
+            return actorUserId == null;
+        }
+
+        boolean stalled() {
+            return DroneIncidentStates.KIND_DRONE_STALLED.equals(kind);
+        }
+    }
+
+    private DroneParcelIncident open(LockerOrder order, DroneMission mission, OpenRequest req) {
+        Long orderId = order.getId();
+        Long actorUserId = req.actorUserId();
+        Location location = req.location();
+        DroneTelemetryFrame telemetry = req.telemetry();
+        boolean telemetryLive = req.telemetryLive();
+        VerifiedMedia snapshot = req.snapshot();
+        String kindLabel = req.stalled() ? "Drone dừng bất thường" : "Sự cố rơi kiện";
 
         DroneParcelIncident incident = new DroneParcelIncident();
         incident.setIncidentCode("DPI-" + orderId + "-" + System.currentTimeMillis());
@@ -186,9 +262,13 @@ public class DroneParcelIncidentService {
         incident.setMissionId(mission.getId());
         incident.setDroneUnitId(mission.getDroneUnitId());
         incident.setDroneCode(mission.getDroneCode());
-        incident.setReportedByUserId(actorUserId);
-        incident.setIdempotencyKey(idempotencyKey.trim());
-        incident.setReason(request.reason().trim());
+        incident.setReportedByUserId(req.automatic() ? DroneIncidentStates.SYSTEM_USER_ID : actorUserId);
+        incident.setIdempotencyKey(req.idempotencyKey());
+        incident.setReason(req.reason().length() <= 1000 ? req.reason() : req.reason().substring(0, 1000));
+        incident.setIncidentKind(req.kind());
+        incident.setStallReason(req.stallReason());
+        incident.setStalledSince(req.stalledSince());
+        incident.setAutoDetected(req.automatic());
         incident.setStatus("REPORTED");
         incident.setParcelStatus("DROP_REPORTED");
         incident.setRecoveryStatus("OPEN");
@@ -204,14 +284,14 @@ public class DroneParcelIncidentService {
         incident.setTelemetryObservedAt(telemetry == null || telemetry.observedAtMs() == null
                 ? null : Instant.ofEpochMilli(telemetry.observedAtMs()));
         incident.setTelemetryJson(json(telemetry));
-        incident.setCameraStatus(normalizeCameraStatus(request.cameraStatus(), snapshot));
+        incident.setCameraStatus(req.cameraStatus());
         incident.setCameraSnapshotUrl(snapshot == null ? null : snapshot.secureUrl());
         incident = incidentRepository.saveAndFlush(incident);
 
         if (snapshot != null) {
             saveEvidence(incident.getId(), "REPORT", snapshot, "Ảnh camera tại thời điểm báo rơi",
                     location.latitude(), location.longitude(), location.accuracyM(),
-                    parseInstant(request.snapshotCapturedAt()), actorUserId);
+                    req.snapshotCapturedAt(), actorUserId);
         }
 
         // Stop the delivery state machine before any external action. It can no
@@ -220,20 +300,22 @@ public class DroneParcelIncidentService {
         mission.setStatus("DROP_REPORTED");
         mission.setEndedAt(LocalDateTime.now());
         mission.setEndedByUserId(actorUserId);
-        mission.setEndNote("Sự cố rơi kiện " + incident.getIncidentCode());
+        mission.setEndNote(kindLabel + " " + incident.getIncidentCode());
         mission.setFailedStage(oldMissionStatus);
         missionRepository.save(mission);
         String oldOrderStage = order.getDeliveryStage();
         order.setDeliveryStage("DROP_REPORTED");
         orderRepository.save(order);
         addOrderHistory(orderId, oldOrderStage, "DROP_REPORTED", actorUserId,
-                "Báo sự cố rơi kiện " + incident.getIncidentCode());
+                req.stalled()
+                        ? "Hệ thống tự mở sự cố drone dừng bất thường " + incident.getIncidentCode() + ": " + req.reason()
+                        : "Báo sự cố rơi kiện " + incident.getIncidentCode());
 
         try {
             lockerDroneClient.transitionDroneStatus(
                     mission.getDroneUnitId(),
                     new DroneStatusTransitionRequest(
-                            "IN_FLIGHT", "FAULT", "Sự cố rơi kiện " + incident.getIncidentCode(), false));
+                            "IN_FLIGHT", "FAULT", kindLabel + " " + incident.getIncidentCode(), false));
         } catch (Exception ignored) {
             // Fleet state may already be FAULT/offline. The incident remains the
             // source of truth and the drone is never set back to IDLE here.
@@ -245,22 +327,29 @@ public class DroneParcelIncidentService {
         try {
             var ticketResponse = lockerDroneClient.createIncidentTickets(new CreateIncidentTicketsCommand(
                     incident.getId(), incident.getIncidentCode(), order.getId(), order.getOrderCode(),
-                    mission.getDroneUnitId(), mission.getDroneCode(), actorUserId, request.reason(),
-                    location.latitude(), location.longitude(), location.accuracyM(), incident.getCameraSnapshotUrl()));
+                    mission.getDroneUnitId(), mission.getDroneCode(), incident.getReportedByUserId(), req.reason(),
+                    location.latitude(), location.longitude(), location.accuracyM(), incident.getCameraSnapshotUrl(),
+                    req.kind()));
             tickets = ticketResponse == null ? null : ticketResponse.data();
         } catch (RuntimeException ex) {
             log.warn("Incident {} reported without locker tickets: {}", incident.getIncidentCode(), ex.getMessage());
         }
-        if (tickets == null) {
-            incident.setRecoveryStatus("AWAITING_ASSIGNMENT");
-            incident.setParcelStatus("RECOVERY_PENDING");
-        } else {
+        if (tickets != null) {
             incident.setInspectionReportId(tickets.inspectionReportId());
             incident.setInspectionStatus(tickets.inspectionTechnicianId() == null ? "AWAITING_ASSIGNMENT" : "ASSIGNED");
+        }
+        incident.setParcelStatus("RECOVERY_PENDING");
+        // F1-G30 — báo mọi KTV đang trực trong bán kính, ai nhận trước thì đi. Không tra được danh sách (locker-service
+        // lỗi) ⇒ giữ cách cũ: giao thẳng KTV locker-service đã chọn kèm phiếu.
+        List<DroneRecoveryOffer> offers = offerRecovery(incident, location);
+        if (offers != null && !offers.isEmpty()) {
+            incident.setRecoveryStatus(DroneIncidentStates.RECOVERY_OFFERED);
+        } else if (offers == null && tickets != null && tickets.recoveryTechnicianId() != null) {
             incident.setRecoveryAssignedToUserId(tickets.recoveryTechnicianId());
             incident.setRecoveryLockerId(tickets.recoveryLockerId());
-            incident.setRecoveryStatus(tickets.recoveryTechnicianId() == null ? "AWAITING_ASSIGNMENT" : "ASSIGNED");
-            incident.setParcelStatus("RECOVERY_PENDING");
+            incident.setRecoveryStatus("ASSIGNED");
+        } else {
+            incident.setRecoveryStatus("AWAITING_ASSIGNMENT");
         }
 
         DroneReturnCommandGateway.CommandResult rtl = canRequestReturn(telemetry, telemetryLive)
@@ -273,19 +362,33 @@ public class DroneParcelIncidentService {
         // DEMO (không telemetry) là mọi sự cố.
         incident.setStatus("INVESTIGATING");
         incident = incidentRepository.save(incident);
-        timeline(incident, "INCIDENT_REPORTED", null, incident.getStatus(), actorUserId, request.reason(), null);
-        recordRecoveryAudit("DROP_INCIDENT_REPORTED", incident, oldMissionStatus, "DROP_REPORTED",
-                request.reason(), actorUserId, roles);
+        timeline(incident, req.stalled() ? "DRONE_STALL_DETECTED" : "INCIDENT_REPORTED", null, incident.getStatus(),
+                actorUserId, req.reason(),
+                req.stalled() ? json(stallMetadata(req, location)) : null);
+        recordRecoveryAudit(req.stalled() ? "DRONE_STALL_INCIDENT_OPENED" : "DROP_INCIDENT_REPORTED", incident,
+                oldMissionStatus, "DROP_REPORTED", req.reason(), actorUserId, req.roles());
         timeline(incident, "RETURN_REQUEST", null, incident.getReturnFlightStatus(), actorUserId, rtl.detail(), null);
         if (tickets == null) {
             timeline(incident, "RECOVERY_TICKETS_UNAVAILABLE", null, incident.getRecoveryStatus(), null,
                     "Chưa tạo được phiếu kiểm tra/thu hồi bên tủ — admin phân công KTV thu hồi bằng tay", null);
         }
+        recordOfferTimeline(incident, offers);
         DroneParcelIncident created = incident;
         IncidentTicketBundle createdTickets = tickets;
-        afterCommit(() -> notifyIncidentCreatedQuietly(created, order, createdTickets));
+        List<DroneRecoveryOffer> createdOffers = offers == null ? List.of() : offers;
+        afterCommit(() -> notifyIncidentCreatedQuietly(created, order, createdTickets, createdOffers));
         mailDropReported(order, mission, incident);
-        return toResponse(incident);
+        return incident;
+    }
+
+    private Map<String, Object> stallMetadata(OpenRequest req, Location location) {
+        Map<String, Object> metadata = new java.util.LinkedHashMap<>();
+        metadata.put("stallReason", req.stallReason());
+        metadata.put("stalledSince", req.stalledSince() == null ? "" : req.stalledSince().toString());
+        metadata.put("latitude", location.latitude());
+        metadata.put("longitude", location.longitude());
+        metadata.put("stallMinutes", rules.droneStallMinutes());
+        return metadata;
     }
 
     @Transactional(readOnly = true)
@@ -442,12 +545,14 @@ public class DroneParcelIncidentService {
         if (UserRoles.isAdmin(roles)) {
             incidents = incidentRepository.findAllByOrderByUpdatedAtDesc();
         } else if (recoveryQueue || parsedRoles.contains("LOCKER_TECHNICIAN")) {
-            incidents = incidentRepository.findByRecoveryAssignedToUserIdOrderByUpdatedAtDesc(actorUserId);
+            incidents = withOffered(
+                    incidentRepository.findByRecoveryAssignedToUserIdOrderByUpdatedAtDesc(actorUserId), actorUserId);
         } else if (parsedRoles.contains("DRONE_TECHNICIAN")) {
             incidents = incidentRepository.findByReportedByUserIdOrRecoveryAssignedToUserIdOrderByUpdatedAtDesc(
                     actorUserId, actorUserId);
         } else {
-            incidents = incidentRepository.findVisibleToCustomer(actorUserId);
+            // Khách không cần (và không nên) thấy tên, ảnh, khoảng cách các KTV được báo đi thu hồi.
+            return toResponses(incidentRepository.findVisibleToCustomer(actorUserId), true);
         }
         return toResponses(incidents);
     }
@@ -457,7 +562,38 @@ public class DroneParcelIncidentService {
     @Transactional(readOnly = true)
     public List<DroneParcelIncidentResponse> listForDroneTechnician(Long actorUserId, String roles) {
         requireDroneTechnician(roles);
-        return toResponses(incidentRepository.findVisibleToDroneTechnician(actorUserId));
+        return toResponses(withOffered(incidentRepository.findVisibleToDroneTechnician(actorUserId), actorUserId));
+    }
+
+    /// F1-G30 — thêm (lên đầu) các sự cố đang mời KTV này đi thu hồi mà chưa ai nhận.
+    private List<DroneParcelIncident> withOffered(List<DroneParcelIncident> incidents, Long technicianId) {
+        if (offerRepository == null || technicianId == null) {
+            return incidents;
+        }
+        Set<Long> present = new java.util.HashSet<>();
+        incidents.forEach(incident -> present.add(incident.getId()));
+        List<Long> offeredIds = offerRepository.findByTechnicianIdAndStatus(technicianId, DroneRecoveryOffer.OFFERED)
+                .stream()
+                .map(DroneRecoveryOffer::getIncidentId)
+                .filter(id -> !present.contains(id))
+                .distinct()
+                .toList();
+        if (offeredIds.isEmpty()) {
+            return incidents;
+        }
+        List<DroneParcelIncident> result = new java.util.ArrayList<>(incidentRepository.findAllById(offeredIds).stream()
+                .filter(incident -> DroneIncidentStates.RECOVERY_OFFERED.equals(incident.getRecoveryStatus()))
+                .sorted(java.util.Comparator.comparing(DroneParcelIncident::getCreatedAt,
+                        java.util.Comparator.nullsLast(java.util.Comparator.reverseOrder())))
+                .toList());
+        result.addAll(incidents);
+        return result;
+    }
+
+    /// KTV từng được báo đi thu hồi sự cố này (kể cả lời mời đã rút — mở thông báo "đã có người nhận" vẫn xem được).
+    private boolean wasOffered(DroneParcelIncident incident, Long technicianId) {
+        return offerRepository != null && technicianId != null
+                && offerRepository.findByIncidentIdAndTechnicianId(incident.getId(), technicianId).isPresent();
     }
 
     @Transactional(readOnly = true)
@@ -468,7 +604,8 @@ public class DroneParcelIncidentService {
                 || actorUserId.equals(incident.getRecoveryAssignedToUserId())
                 || (incident.getMissionId() != null && missionRepository.findById(incident.getMissionId())
                         .map(mission -> actorUserId.equals(mission.getAssignedByUserId()))
-                        .orElse(false));
+                        .orElse(false))
+                || wasOffered(incident, actorUserId);
         if (!involved) {
             throw new BusinessException(
                     "INCIDENT_FORBIDDEN", "Sự cố này không thuộc chuyến bay của bạn", HttpStatus.FORBIDDEN);
@@ -645,7 +782,8 @@ public class DroneParcelIncidentService {
             Long incidentId, Long adminUserId, String roles, AssignDroneRecoveryRequest request) {
         requireAdmin(roles);
         DroneParcelIncident incident = locked(incidentId);
-        requireState(incident.getRecoveryStatus(), Set.of("OPEN", "AWAITING_ASSIGNMENT", "ASSIGNED"),
+        requireState(incident.getRecoveryStatus(),
+                Set.of("OPEN", "AWAITING_ASSIGNMENT", DroneIncidentStates.RECOVERY_OFFERED, "ASSIGNED"),
                 "RECOVERY_NOT_ASSIGNABLE");
         boolean isLockerTech = false;
         boolean isDroneTech = false;
@@ -672,16 +810,185 @@ public class DroneParcelIncidentService {
         incident.setRecoveryLockerId(request.responsibilityLockerId());
         incident.setRecoveryStatus("ASSIGNED");
         incidentRepository.save(incident);
+        // F1-G30 — admin chọn người trên bản đồ ⇒ lời mời còn treo của các KTV khác rút lại.
+        List<Long> withdrawn = withdrawOffers(incident.getId(), request.technicianId());
         timeline(incident, "RECOVERY_ASSIGNED", null, "ASSIGNED", adminUserId, request.note(),
                 json(Map.of("previousAssigneeId", previousAssignee == null ? "" : previousAssignee,
                         "technicianId", request.technicianId())));
         Long technicianId = request.technicianId();
         String code = incident.getIncidentCode();
         Long assignedId = incident.getId();
-        afterCommit(() -> notifyStaffQuietly(technicianId, "Nhiệm vụ thu hồi kiện drone",
-                "Bạn được phân công thu hồi kiện cho sự cố " + code + ".",
-                "DRONE_PARCEL_RECOVERY_ASSIGNED", assignedId));
+        String kindText = kindText(incident);
+        afterCommit(() -> {
+            notifyStaffQuietly(technicianId, "Nhiệm vụ thu hồi kiện drone",
+                    "Bạn được phân công thu hồi kiện cho sự cố " + code + ".",
+                    "DRONE_PARCEL_RECOVERY_ASSIGNED", assignedId);
+            notifyWithdrawnQuietly(withdrawn, code, kindText, assignedId);
+        });
         return toResponse(incident);
+    }
+
+    /**
+     * F1-G30 — KTV được báo bấm "Nhận việc": người nhận trước thành người thu hồi (đi thẳng tới ACCEPTED — đã nhận
+     * việc, bấm "Bắt đầu tìm" khi tới nơi), lời mời của người khác rút lại. Khoá dòng sự cố nên hai người bấm cùng
+     * lúc chỉ một người được; người sau nhận lỗi "đã có KTV khác nhận".
+     */
+    @Transactional
+    public DroneParcelIncidentResponse claimRecovery(Long incidentId, Long actorUserId) {
+        DroneParcelIncident incident = locked(incidentId);
+        DroneRecoveryOffer offer = offerRepository == null ? null
+                : offerRepository.findByIncidentIdAndTechnicianId(incidentId, actorUserId).orElse(null);
+        if (offer == null) {
+            throw new BusinessException("RECOVERY_OFFER_NOT_FOUND",
+                    "Bạn không nằm trong danh sách KTV được báo cho sự cố này", HttpStatus.FORBIDDEN);
+        }
+        if (actorUserId.equals(incident.getRecoveryAssignedToUserId())) {
+            return toResponse(incident);
+        }
+        if (!DroneIncidentStates.RECOVERY_OFFERED.equals(incident.getRecoveryStatus())
+                || !DroneRecoveryOffer.OFFERED.equals(offer.getStatus())) {
+            throw new BusinessException("RECOVERY_ALREADY_CLAIMED",
+                    "Việc thu hồi này đã có KTV khác nhận hoặc admin đã phân công", HttpStatus.CONFLICT);
+        }
+        if ("DRONE_TECHNICIAN".equals(offer.getTechnicianType()) && dronePickupService.busy(actorUserId)) {
+            throw new BusinessException("DRONE_TECHNICIAN_BUSY",
+                    "Bạn đang có đơn hàng hoặc chuyến bay đang vận hành, chưa nhận được việc thu hồi");
+        }
+        offer.setStatus(DroneRecoveryOffer.CLAIMED);
+        offer.setRespondedAt(LocalDateTime.now());
+        offerRepository.save(offer);
+        List<Long> withdrawn = withdrawOffers(incidentId, actorUserId);
+        String previous = incident.getRecoveryStatus();
+        incident.setRecoveryAssignedToUserId(actorUserId);
+        incident.setRecoveryLockerId(offer.getResponsibilityLockerId());
+        incident.setRecoveryStatus("ACCEPTED");
+        incidentRepository.save(incident);
+        String distance = String.format(Locale.ROOT, "%.1f km", offer.getDistanceM() / 1000.0);
+        timeline(incident, "RECOVERY_CLAIMED", previous, "ACCEPTED", actorUserId,
+                "KTV nhận việc thu hồi (cách điểm sự cố ~" + distance + ")",
+                json(Map.of("technicianId", actorUserId, "distanceM", offer.getDistanceM(),
+                        "withdrawnOffers", withdrawn.size())));
+        recordRecoveryAudit("RECOVERY_CLAIMED", incident, previous, "ACCEPTED", null, actorUserId, null);
+        String code = incident.getIncidentCode();
+        String kindText = kindText(incident);
+        Long claimedId = incident.getId();
+        afterCommit(() -> {
+            notifyWithdrawnQuietly(withdrawn, code, kindText, claimedId);
+            notifyAdminsQuietly("KTV đã nhận thu hồi",
+                    "Sự cố " + code + " (" + kindText + "): một KTV cách ~" + distance + " đã nhận đi thu hồi.",
+                    "DRONE_PARCEL_RECOVERY_CLAIMED", claimedId);
+        });
+        return toResponse(incident);
+    }
+
+    /// Rút mọi lời mời còn treo của sự cố (trừ {@code keepTechnicianId}); trả về các KTV bị rút để báo họ.
+    private List<Long> withdrawOffers(Long incidentId, Long keepTechnicianId) {
+        if (offerRepository == null) {
+            return List.of();
+        }
+        LocalDateTime now = LocalDateTime.now();
+        List<DroneRecoveryOffer> open = offerRepository.findByIncidentIdOrderByDistanceMAscIdAsc(incidentId).stream()
+                .filter(offer -> DroneRecoveryOffer.OFFERED.equals(offer.getStatus()))
+                .filter(offer -> !offer.getTechnicianId().equals(keepTechnicianId))
+                .toList();
+        open.forEach(offer -> {
+            offer.setStatus(DroneRecoveryOffer.WITHDRAWN);
+            offer.setRespondedAt(now);
+        });
+        offerRepository.saveAll(open);
+        return open.stream().map(DroneRecoveryOffer::getTechnicianId).toList();
+    }
+
+    private void notifyWithdrawnQuietly(List<Long> technicianIds, String code, String kindText, Long incidentId) {
+        for (Long technicianId : technicianIds) {
+            notifyStaffQuietly(technicianId, "Việc thu hồi đã có người nhận",
+                    "Sự cố " + code + " (" + kindText + ") đã có KTV khác nhận hoặc admin đã phân công. "
+                            + "Bạn không cần tới hiện trường.",
+                    "DRONE_PARCEL_RECOVERY_OFFER_WITHDRAWN", incidentId);
+        }
+    }
+
+    /**
+     * F1-G30 — báo mọi KTV đang trực trong bán kính {@code drone-recovery-offer-radius-km} (5 km) quanh điểm sự cố,
+     * không ai thì mở rộng tới {@code drone-recovery-offer-max-radius-km} (10 km). Danh sách rỗng ⇒ không có ai,
+     * chờ admin phân công; {@code null} ⇒ không tra được (locker-service lỗi), người gọi giữ cách giao cũ.
+     */
+    private List<DroneRecoveryOffer> offerRecovery(DroneParcelIncident incident, Location location) {
+        if (offerRepository == null || location.latitude() == null || location.longitude() == null) {
+            return null;
+        }
+        int radius = rules.droneRecoveryOfferRadiusM();
+        int maxRadius = rules.droneRecoveryOfferMaxRadiusM();
+        List<RecoveryCandidate> candidates;
+        try {
+            candidates = recoveryCandidates(location, radius);
+            if (candidates.isEmpty() && maxRadius > radius) {
+                radius = maxRadius;
+                candidates = recoveryCandidates(location, radius);
+            }
+        } catch (RuntimeException ex) {
+            log.warn("Recovery candidates of incident {} unavailable: {}", incident.getIncidentCode(), ex.getMessage());
+            return null;
+        }
+        incident.setRecoveryOfferRadiusM(radius);
+        incident.setRecoveryOfferedAt(LocalDateTime.now());
+        Set<Long> seen = new java.util.HashSet<>();
+        List<DroneRecoveryOffer> offers = new java.util.ArrayList<>();
+        for (RecoveryCandidate candidate : candidates) {
+            if (candidate.technicianId() == null || !seen.add(candidate.technicianId())) {
+                continue;
+            }
+            DroneRecoveryOffer offer = new DroneRecoveryOffer();
+            offer.setIncidentId(incident.getId());
+            offer.setTechnicianId(candidate.technicianId());
+            offer.setTechnicianType("DRONE_TECHNICIAN".equals(candidate.technicianType())
+                    ? "DRONE_TECHNICIAN" : "LOCKER_TECHNICIAN");
+            offer.setDistanceM(candidate.distanceM() == null ? 0 : candidate.distanceM());
+            offer.setRadiusM(radius);
+            offer.setResponsibilityLockerId(candidate.responsibilityLockerId());
+            offer.setStatus(DroneRecoveryOffer.OFFERED);
+            offers.add(offer);
+        }
+        return offerRepository.saveAll(offers);
+    }
+
+    private List<RecoveryCandidate> recoveryCandidates(Location location, int radiusMeters) {
+        var response = lockerDroneClient.recoveryCandidates(location.latitude(), location.longitude(), radiusMeters);
+        List<RecoveryCandidate> data = response == null ? null : response.data();
+        return data == null ? List.of() : data;
+    }
+
+    private void recordOfferTimeline(DroneParcelIncident incident, List<DroneRecoveryOffer> offers) {
+        if (offers == null) {
+            return;
+        }
+        String radius = radiusText(incident.getRecoveryOfferRadiusM());
+        if (offers.isEmpty()) {
+            timeline(incident, "RECOVERY_NO_CANDIDATES", null, incident.getRecoveryStatus(), null,
+                    "Không có KTV đang trực trong bán kính " + radius + " quanh điểm sự cố — chờ admin phân công "
+                            + "trên bản đồ", null);
+            return;
+        }
+        timeline(incident, "RECOVERY_OFFERED", null, DroneIncidentStates.RECOVERY_OFFERED, null,
+                "Đã báo " + offers.size() + " KTV đang trực trong bán kính " + radius
+                        + " — ai nhận trước sẽ đi thu hồi",
+                json(Map.of("radiusM", incident.getRecoveryOfferRadiusM(),
+                        "technicianIds", offers.stream().map(DroneRecoveryOffer::getTechnicianId).toList())));
+    }
+
+    private static String radiusText(Integer radiusM) {
+        if (radiusM == null) {
+            return "—";
+        }
+        return radiusM % 1000 == 0
+                ? (radiusM / 1000) + " km"
+                : String.format(Locale.ROOT, "%.1f km", radiusM / 1000.0);
+    }
+
+    /// "rơi kiện" / "drone dừng bất thường giữa chuyến" — chèn vào câu thông báo.
+    static String kindText(DroneParcelIncident incident) {
+        return DroneIncidentStates.KIND_DRONE_STALLED.equals(incident.getIncidentKind())
+                ? "drone dừng bất thường giữa chuyến" : "rơi kiện";
     }
 
     @Transactional
@@ -996,7 +1303,7 @@ public class DroneParcelIncidentService {
                 "Đơn " + order.getOrderCode() + " (" + code + "): "
                         + (accepted ? "khách đã đồng ý phương án." : "khách yêu cầu xem xét lại, cần gửi phương án mới."),
                 accepted ? "DRONE_INCIDENT_CUSTOMER_ACCEPTED" : "DRONE_INCIDENT_CUSTOMER_DISPUTED", respondedId));
-        return toResponse(incident);
+        return toResponses(List.of(incident), true).get(0);
     }
 
     @Transactional
@@ -1048,17 +1355,23 @@ public class DroneParcelIncidentService {
     /// Danh sách: nạp đơn một lần và nhớ KTV / phiếu kiểm tra đã hỏi, để mỗi sự cố không gọi lại
     /// user-service và locker-service (nhiều sự cố cùng một KTV thu hồi).
     private List<DroneParcelIncidentResponse> toResponses(List<DroneParcelIncident> incidents) {
+        return toResponses(incidents, false);
+    }
+
+    /// [hideOffers]: bản cho khách — bỏ danh sách KTV được báo đi thu hồi (F1-G30).
+    private List<DroneParcelIncidentResponse> toResponses(List<DroneParcelIncident> incidents, boolean hideOffers) {
         Map<Long, LockerOrder> orders = new HashMap<>();
         orderRepository.findAllById(incidents.stream().map(DroneParcelIncident::getOrderId)
                         .filter(Objects::nonNull).distinct().toList())
                 .forEach(order -> orders.put(order.getId(), order));
-        Lookups lookups = new Lookups(orders, new HashMap<>(), new HashMap<>());
+        Lookups lookups = new Lookups(orders, new HashMap<>(), new HashMap<>(), hideOffers);
         return incidents.stream().map(incident -> toResponse(incident, lookups)).toList();
     }
 
     private record Lookups(Map<Long, LockerOrder> orders,
                            Map<Long, Optional<com.huynqb.laundrylocker.common.dto.UserSummary>> users,
-                           Map<Long, String> inspections) {
+                           Map<Long, String> inspections,
+                           boolean hideOffers) {
     }
 
     private DroneParcelIncidentResponse toResponse(DroneParcelIncident incident) {
@@ -1186,7 +1499,47 @@ public class DroneParcelIncidentService {
                 incident.getRecoveryStationLongitude(),
                 incident.getRecoveryStationDistanceM(),
                 incident.getRecoveryStationDroneAvailable(),
-                incident.getRecoveryStationDispatchedAt());
+                incident.getRecoveryStationDispatchedAt(),
+                incident.getIncidentKind(),
+                incident.getStallReason(),
+                incident.getStalledSince(),
+                incident.isAutoDetected(),
+                incident.getRecoveryOfferRadiusM(),
+                incident.getRecoveryOfferedAt(),
+                offerResponses(incident, lookups));
+    }
+
+    /// F1-G30 — KTV được báo đi thu hồi, gần nhất trước (bản đồ admin tô người được báo, app KTV thấy lời mời của mình).
+    private List<DroneRecoveryOfferResponse> offerResponses(DroneParcelIncident incident, Lookups lookups) {
+        if (offerRepository == null || incident.getRecoveryOfferedAt() == null
+                || (lookups != null && lookups.hideOffers())) {
+            return List.of();
+        }
+        return offerRepository.findByIncidentIdOrderByDistanceMAscIdAsc(incident.getId()).stream()
+                .map(offer -> {
+                    com.huynqb.laundrylocker.common.dto.UserSummary user = lookupUser(offer.getTechnicianId(), lookups);
+                    return new DroneRecoveryOfferResponse(
+                            offer.getTechnicianId(), offer.getTechnicianType(),
+                            user == null ? null : user.fullName(), user == null ? null : user.imageUrl(),
+                            offer.getDistanceM(), offer.getRadiusM(),
+                            offer.getStatus(), offer.getOfferedAt(), offer.getRespondedAt());
+                })
+                .toList();
+    }
+
+    private com.huynqb.laundrylocker.common.dto.UserSummary lookupUser(Long userId, Lookups lookups) {
+        if (userId == null) {
+            return null;
+        }
+        java.util.function.Function<Long, Optional<com.huynqb.laundrylocker.common.dto.UserSummary>> load = id -> {
+            try {
+                var response = userClient.getUser(id);
+                return Optional.ofNullable(response == null ? null : response.data());
+            } catch (RuntimeException ex) {
+                return Optional.empty();
+            }
+        };
+        return (lookups == null ? load.apply(userId) : lookups.users().computeIfAbsent(userId, load)).orElse(null);
     }
 
     private static boolean notRedeliverable(DroneParcelIncident incident) {
@@ -1430,28 +1783,51 @@ public class DroneParcelIncidentService {
         }
     }
 
-    private void notifyIncidentCreatedQuietly(
-            DroneParcelIncident incident, LockerOrder order, IncidentTicketBundle tickets) {
+    private void notifyIncidentCreatedQuietly(DroneParcelIncident incident, LockerOrder order,
+            IncidentTicketBundle tickets, List<DroneRecoveryOffer> offers) {
+        boolean stalled = DroneIncidentStates.KIND_DRONE_STALLED.equals(incident.getIncidentKind());
         notifyCustomerQuietly(order.getUserId(), "Sự cố giao hàng bằng drone",
-                "Kiện hàng của đơn " + order.getOrderCode() + " được báo rơi. Hệ thống đang điều phối thu hồi.",
+                stalled
+                        ? "Drone giao đơn " + order.getOrderCode() + " dừng bất thường giữa chuyến. Lock.R đang cử kỹ "
+                                + "thuật viên tới kiểm tra và thu hồi kiện."
+                        : "Kiện hàng của đơn " + order.getOrderCode() + " được báo rơi. Hệ thống đang điều phối thu hồi.",
                 "DRONE_PARCEL_DROP_REPORTED", order.getId());
         if (order.getReceiverUserId() != null && !order.getReceiverUserId().equals(order.getUserId())) {
             notifyCustomerQuietly(order.getReceiverUserId(), "Sự cố giao hàng bằng drone",
-                    "Đơn " + order.getOrderCode() + " đang được xử lý sau sự cố rơi kiện.",
+                    stalled
+                            ? "Đơn " + order.getOrderCode() + " đang được xử lý sau khi drone dừng bất thường giữa chuyến."
+                            : "Đơn " + order.getOrderCode() + " đang được xử lý sau sự cố rơi kiện.",
                     "DRONE_PARCEL_DROP_REPORTED", order.getId());
         }
-        if (tickets != null && tickets.recoveryTechnicianId() != null) {
-            notifyStaffQuietly(tickets.recoveryTechnicianId(), "Nhiệm vụ thu hồi kiện drone",
-                    "Bạn được phân công thu hồi kiện cho sự cố " + incident.getIncidentCode() + ".",
+        String code = incident.getIncidentCode();
+        if (incident.getRecoveryAssignedToUserId() != null) {
+            notifyStaffQuietly(incident.getRecoveryAssignedToUserId(), "Nhiệm vụ thu hồi kiện drone",
+                    "Bạn được phân công thu hồi kiện cho sự cố " + code + ".",
                     "DRONE_PARCEL_RECOVERY_ASSIGNED", incident.getId());
         }
-        notifyAdminsQuietly("Sự cố rơi kiện drone",
-                "Đơn " + order.getOrderCode() + " báo rơi kiện (" + incident.getIncidentCode() + ")"
-                        + (tickets == null || tickets.recoveryTechnicianId() == null
-                                ? " — chưa có KTV thu hồi, cần phân công." : "."),
-                "DRONE_PARCEL_DROP_REPORTED", incident.getId());
+        for (DroneRecoveryOffer offer : offers) {
+            notifyStaffQuietly(offer.getTechnicianId(),
+                    stalled ? "Drone dừng bất thường gần bạn" : "Kiện drone rơi gần bạn",
+                    "Sự cố " + code + " (" + kindText(incident) + ") cách bạn ~"
+                            + String.format(Locale.ROOT, "%.1f km", offer.getDistanceM() / 1000.0)
+                            + ". Mở app và bấm \"Nhận việc\" nếu bạn đi được — ai nhận trước sẽ được giao.",
+                    "DRONE_PARCEL_RECOVERY_OFFERED", incident.getId());
+        }
+        String dispatch;
+        if (!offers.isEmpty()) {
+            dispatch = " — đã báo " + offers.size() + " KTV trong bán kính "
+                    + radiusText(incident.getRecoveryOfferRadiusM()) + ", chờ người nhận.";
+        } else if (incident.getRecoveryAssignedToUserId() != null) {
+            dispatch = ".";
+        } else {
+            dispatch = " — chưa có KTV thu hồi, cần phân công.";
+        }
+        notifyAdminsQuietly(stalled ? "Drone dừng bất thường giữa chuyến" : "Sự cố rơi kiện drone",
+                stalled
+                        ? "Đơn " + order.getOrderCode() + ": " + incident.getReason() + " (" + code + ")" + dispatch
+                        : "Đơn " + order.getOrderCode() + " báo rơi kiện (" + code + ")" + dispatch,
+                stalled ? "DRONE_STALL_INCIDENT_OPENED" : "DRONE_PARCEL_DROP_REPORTED", incident.getId());
     }
-
     private void notifyResolutionQuietly(LockerOrder order, DroneParcelIncident incident) {
         notifyCustomerQuietly(order.getUserId(), "Phương án xử lý sự cố drone",
                 "Đơn " + order.getOrderCode() + " đã có phương án xử lý cần bạn phản hồi.",
@@ -1476,6 +1852,13 @@ public class DroneParcelIncidentService {
         String stage = DroneMissionProgressService.stageLabel(mission == null ? null : mission.getFailedStage());
         String code = incident.getIncidentCode();
         Instant reportedAt = Instant.now();
+        if (DroneIncidentStates.KIND_DRONE_STALLED.equals(incident.getIncidentKind())) {
+            boolean signalLost = DroneIncidentStates.STALL_SIGNAL_LOST.equals(incident.getStallReason());
+            afterCommit(() -> recordMail(order,
+                    mailer.droneStalledReported(order, code, reportedAt, location, stage, launched, signalLost),
+                    "báo drone dừng bất thường"));
+            return;
+        }
         afterCommit(() -> recordMail(order,
                 mailer.parcelDropReported(order, code, reportedAt, location, stage, launched),
                 "báo sự cố rơi kiện"));
@@ -1638,7 +2021,8 @@ public class DroneParcelIncidentService {
     private void assertCanView(DroneParcelIncident incident, Long actorUserId, String roles) {
         if (UserRoles.isAdmin(roles)
                 || actorUserId.equals(incident.getReportedByUserId())
-                || actorUserId.equals(incident.getRecoveryAssignedToUserId())) {
+                || actorUserId.equals(incident.getRecoveryAssignedToUserId())
+                || wasOffered(incident, actorUserId)) {
             return;
         }
         LockerOrder order = orderRepository.findById(incident.getOrderId()).orElse(null);

@@ -104,6 +104,11 @@ public class OrderSettingsCatalog implements SettingsCatalog {
     public static final String DRONE_RETURN_MIN_BATTERY = "app.order.drone-return-min-battery-percent";
     public static final String DRONE_PICKUP_REOFFER_COOLDOWN_MINUTES = "app.order.drone-pickup-reoffer-cooldown-minutes";
     public static final String DRONE_PICKUP_CONFIRM_MAX_DISTANCE = "app.order.drone-pickup-confirm-max-distance-meters";
+    /// F1-G30 — drone đứng yên / mất tín hiệu giữa chuyến quá số phút này ⇒ hệ thống tự mở sự cố. 0 = tắt.
+    public static final String DRONE_STALL_MINUTES = "app.order.drone-stall-minutes";
+    /// F1-G30 — báo mọi KTV đang trực trong bán kính này đi thu hồi; không ai thì mở rộng tới bán kính tối đa.
+    public static final String DRONE_RECOVERY_OFFER_RADIUS_KM = "app.order.drone-recovery-offer-radius-km";
+    public static final String DRONE_RECOVERY_OFFER_MAX_RADIUS_KM = "app.order.drone-recovery-offer-max-radius-km";
     // Key thời tiết, nắp tủ, telemetry giữ tên property cũ (trước chỉ đặt được bằng biến môi trường).
     public static final String WEATHER_CHECK_ENABLED = "app.drone.weather.check-enabled";
     public static final String WEATHER_MAX_WIND_SPEED = "app.drone.weather.max-wind-speed-kmh";
@@ -334,6 +339,16 @@ public class OrderSettingsCatalog implements SettingsCatalog {
                 integer(DRONE_PICKUP_REOFFER_COOLDOWN_MINUTES, DRONE, "Không mời lại KTV vừa từ chối trong",
                         "KTV vừa từ chối hoặc để quá hạn lời mời lấy hàng tận nhà không được mời lại cùng đơn trong "
                                 + "khoảng này. 0 = mời lại ngay.", 10, 0, 240, "phút"),
+                integer(DRONE_STALL_MINUTES, DRONE, "Tự mở sự cố khi drone dừng bất thường giữa chuyến sau",
+                        "Drone đang bay (đi giao hoặc bay về trạm) đứng yên một chỗ hoặc mất tín hiệu quá số phút này thì "
+                                + "hệ thống tự mở sự cố \"Drone dừng bất thường\", chuyển drone \"Lỗi\" và báo KTV gần đó. "
+                                + "Chỉ áp dụng cho drone có gửi telemetry. 0 = tắt.", 10, 0, 60, "phút"),
+                integer(DRONE_RECOVERY_OFFER_RADIUS_KM, DRONE, "Bán kính báo KTV đi thu hồi",
+                        "Khi có sự cố drone, báo mọi KTV đang trực có vị trí GPS trong bán kính này quanh điểm sự cố; "
+                                + "ai bấm \"Nhận việc\" trước thì đi.", 5, 1, 50, "km"),
+                integer(DRONE_RECOVERY_OFFER_MAX_RADIUS_KM, DRONE, "Mở rộng bán kính báo KTV tới",
+                        "Không có KTV nào trong bán kính trên thì báo tới bán kính này; vẫn không có ai thì sự cố chờ "
+                                + "admin phân công trên bản đồ.", 10, 1, 100, "km"),
                 integer(DRONE_PICKUP_CONFIRM_MAX_DISTANCE, DRONE, "KTV phải ở gần điểm lấy hàng khi xác nhận đã lấy",
                         "Theo GPS ca trực (cập nhật trong hạn \"vị trí KTV còn hiệu lực\"): xa hơn mức này thì không cho "
                                 + "bấm \"Đã lấy hàng\". 0 = không kiểm (chỉ dùng khi thử nghiệm tại bàn).", 300, 0, 50000, "mét"),
