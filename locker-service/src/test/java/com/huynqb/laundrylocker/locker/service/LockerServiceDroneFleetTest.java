@@ -422,7 +422,7 @@ class LockerServiceDroneFleetTest {
 
         IncidentTicketBundleResponse result = service.createIncidentTickets(new CreateIncidentTicketsRequest(
                 89L, "DPI-89", 89L, "ORD-89", 7L, "DRONE-01", 3L,
-                "Kiện rơi khỏi khoang", 10.8411, 106.8097, null, null));
+                "Kiện rơi khỏi khoang", 10.8411, 106.8097, null, null, null));
 
         ArgumentCaptor<LockerReport> reports = ArgumentCaptor.forClass(LockerReport.class);
         verify(reportRepository).save(reports.capture());
@@ -440,7 +440,7 @@ class LockerServiceDroneFleetTest {
         when(reportRepository.findByExternalIncidentIdAndTicketType(any(), any())).thenReturn(Optional.empty());
         IncidentTicketBundleResponse offShift = service.createIncidentTickets(new CreateIncidentTicketsRequest(
                 90L, "DPI-90", 90L, "ORD-90", 7L, "DRONE-01", 3L,
-                "Kiện rơi khỏi khoang", 10.8411, 106.8097, null, null));
+                "Kiện rơi khỏi khoang", 10.8411, 106.8097, null, null, null));
         verify(reportRepository, times(2)).save(reports.capture());
         assertEquals(null, reports.getValue().getAssignedToUserId());
         assertEquals("OPEN", reports.getValue().getStatus());

@@ -47,6 +47,8 @@ import org.testcontainers.junit.jupiter.Testcontainers;
         "app.drone.demo.scheduler-delay-ms=86400000",
         "app.drone.return.sweep-delay-ms=86400000",
         "app.drone.return.sweep-initial-delay-ms=86400000",
+        "app.drone.stall.sweep-delay-ms=86400000",
+        "app.drone.stall.sweep-initial-delay-ms=86400000",
         "app.drone.telemetry.enabled=false"
 })
 @Testcontainers(disabledWithoutDocker = true)

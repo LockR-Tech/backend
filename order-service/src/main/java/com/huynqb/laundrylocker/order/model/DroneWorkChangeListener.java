@@ -36,6 +36,8 @@ public class DroneWorkChangeListener {
                     publish(MaintenanceChangeEvents.DRONE_INCIDENT, proposal.getIncidentId());
             case DroneIncidentEvidence evidence ->
                     publish(MaintenanceChangeEvents.DRONE_INCIDENT, evidence.getIncidentId());
+            // F1-G30 — KTV được mời / lời mời bị rút: app KTV tải lại hàng thu hồi ngay.
+            case DroneRecoveryOffer offer -> publish(MaintenanceChangeEvents.DRONE_INCIDENT, offer.getIncidentId());
             default -> {
             }
         }

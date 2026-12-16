@@ -116,6 +116,20 @@ public class DroneParcelIncident {
     private LocalDateTime resolvedAt;
     @Column(name = "closed_at")
     private LocalDateTime closedAt;
+    /// F1-G30 — PARCEL_DROP (KTV/admin báo rơi kiện) | DRONE_STALLED (hệ thống thấy drone dừng bất thường).
+    @Column(name = "incident_kind", nullable = false, length = 30)
+    private String incidentKind = DroneIncidentStates.KIND_PARCEL_DROP;
+    /// STATIONARY | SIGNAL_LOST — chỉ có ở DRONE_STALLED.
+    @Column(name = "stall_reason", length = 30)
+    private String stallReason;
+    @Column(name = "stalled_since")
+    private LocalDateTime stalledSince;
+    @Column(name = "auto_detected", nullable = false)
+    private boolean autoDetected;
+    @Column(name = "recovery_offer_radius_m")
+    private Integer recoveryOfferRadiusM;
+    @Column(name = "recovery_offered_at")
+    private LocalDateTime recoveryOfferedAt;
     @Column(name = "created_at", nullable = false, updatable = false)
     private LocalDateTime createdAt;
     @Column(name = "updated_at", nullable = false)

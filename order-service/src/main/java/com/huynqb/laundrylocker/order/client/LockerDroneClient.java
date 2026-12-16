@@ -48,6 +48,13 @@ public interface LockerDroneClient {
     @PostMapping("/internal/drone-incidents/tickets")
     ApiResponse<IncidentTicketBundle> createIncidentTickets(@RequestBody CreateIncidentTicketsCommand request);
 
+    /// F1-G30 — KTV đang trực trong bán kính quanh điểm sự cố, gần nhất trước.
+    @GetMapping("/internal/drone-incidents/recovery-candidates")
+    ApiResponse<java.util.List<com.huynqb.laundrylocker.order.dto.RecoveryCandidate>> recoveryCandidates(
+            @org.springframework.web.bind.annotation.RequestParam("latitude") double latitude,
+            @org.springframework.web.bind.annotation.RequestParam("longitude") double longitude,
+            @org.springframework.web.bind.annotation.RequestParam("radiusMeters") double radiusMeters);
+
     @GetMapping("/internal/drone-incidents/inspection-reports/{id}")
     ApiResponse<IncidentInspectionStatus> getIncidentInspectionReport(@PathVariable Long id);
 

@@ -78,5 +78,17 @@ public record DroneParcelIncidentResponse(
         Double recoveryStationLongitude,
         Integer recoveryStationDistanceM,
         Boolean recoveryStationDroneAvailable,
-        LocalDateTime recoveryStationDispatchedAt) {
+        LocalDateTime recoveryStationDispatchedAt,
+        /// F1-G30 — PARCEL_DROP (báo rơi kiện) | DRONE_STALLED (hệ thống thấy drone dừng bất thường giữa chuyến).
+        String incidentKind,
+        /// STATIONARY (đứng yên một chỗ) | SIGNAL_LOST (mất tín hiệu, toạ độ là điểm cuối) — chỉ có ở DRONE_STALLED.
+        String stallReason,
+        LocalDateTime stalledSince,
+        /// Hệ thống tự mở (người báo là hệ thống, reportedByUserId = 0).
+        boolean autoDetected,
+        /// Bán kính đã báo KTV đi thu hồi (5 km, không ai thì 10 km) và lúc báo; null khi phân công kiểu cũ.
+        Integer recoveryOfferRadiusM,
+        LocalDateTime recoveryOfferedAt,
+        /// KTV được báo, gần nhất trước: OFFERED (đang chờ) | CLAIMED (người nhận) | WITHDRAWN (đã rút).
+        List<DroneRecoveryOfferResponse> recoveryOffers) {
 }

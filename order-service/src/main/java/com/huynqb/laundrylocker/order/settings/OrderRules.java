@@ -151,6 +151,19 @@ public class OrderRules {
         return settings.getInt(DRONE_RETURN_TIMEOUT_MINUTES);
     }
 
+    /// F1-G30 — drone dừng bất thường quá số phút này thì tự mở sự cố. 0 = tắt.
+    public int droneStallMinutes() {
+        return settings.getInt(DRONE_STALL_MINUTES);
+    }
+
+    /// F1-G30 — bán kính báo KTV đi thu hồi (mét); bán kính mở rộng không nhỏ hơn bán kính đầu.
+    public int droneRecoveryOfferRadiusM() {
+        return settings.getInt(DRONE_RECOVERY_OFFER_RADIUS_KM) * 1000;
+    }
+
+    public int droneRecoveryOfferMaxRadiusM() {
+        return Math.max(droneRecoveryOfferRadiusM(), settings.getInt(DRONE_RECOVERY_OFFER_MAX_RADIUS_KM) * 1000);
+    }
     public int droneMaxPickupMeters() {
         return settings.getInt(DRONE_MAX_PICKUP_METERS);
     }

@@ -12,6 +12,8 @@ public record CreateIncidentTicketsCommand(
         Double latitude,
         Double longitude,
         Double gpsAccuracyM,
-        String cameraSnapshotUrl) {
+        String cameraSnapshotUrl,
+        /// F1-G30 — PARCEL_DROP | DRONE_STALLED.
+        String incidentKind) {
 }
 

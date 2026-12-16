@@ -15,6 +15,8 @@ public record CreateIncidentTicketsRequest(
         Double latitude,
         Double longitude,
         Double gpsAccuracyM,
-        String cameraSnapshotUrl) {
+        String cameraSnapshotUrl,
+        /// F1-G30 — PARCEL_DROP (mặc định) | DRONE_STALLED: đổi nội dung phiếu kiểm tra drone.
+        String incidentKind) {
 }
 

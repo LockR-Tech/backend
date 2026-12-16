@@ -194,6 +194,59 @@ public class DroneDeliveryMailer {
     }
 
     /**
+     * F1-G30 — drone dừng bất thường giữa chuyến (đứng yên hoặc mất tín hiệu quá số phút admin đặt): hệ thống tự mở
+     * sự cố. Cùng người nhận thư với báo rơi kiện, nhưng nói đúng chuyện: drone dừng, chưa biết kiện còn trên drone.
+     *
+     * @param signalLost mất tín hiệu (toạ độ là vị trí cuối cùng nhận được), không phải đứng yên
+     */
+    public Outcome droneStalledReported(LockerOrder order, String incidentCode, Instant reportedAt, String location,
+            String flightStage, boolean tellReceiver, boolean signalLost) {
+        List<DroneDeliveryEmailTemplate.Detail> incident = new ArrayList<>();
+        incident.add(new DroneDeliveryEmailTemplate.Detail("Mã sự cố", incidentCode));
+        incident.add(new DroneDeliveryEmailTemplate.Detail("Thời gian", displayTime(reportedAt)));
+        if (StringUtils.hasText(location)) {
+            incident.add(new DroneDeliveryEmailTemplate.Detail(
+                    signalLost ? "Vị trí cuối cùng của drone" : "Vị trí drone dừng", location));
+        }
+        incident.add(new DroneDeliveryEmailTemplate.Detail("Mô tả", (signalLost
+                ? "Drone mất tín hiệu giữa chuyến"
+                : "Drone dừng bất thường giữa chuyến")
+                + (StringUtils.hasText(flightStage) ? " (" + flightStage.trim() + ")" : "") + "."));
+        incident.add(new DroneDeliveryEmailTemplate.Detail("Trạng thái", "Đang cử kỹ thuật viên tới kiểm tra"));
+
+        List<DroneDeliveryEmailTemplate.Detail> senderDetails = new ArrayList<>(incident);
+        senderDetails.add(new DroneDeliveryEmailTemplate.Detail("Đang xử lý",
+                "Kỹ thuật viên Lock.R đang tới vị trí drone để kiểm tra drone và thu hồi kiện."));
+        senderDetails.add(new DroneDeliveryEmailTemplate.Detail("Tiếp theo",
+                "Sau khi kiểm tra kiện, Lock.R gửi phương án xử lý (giao lại, bồi thường) trong ứng "
+                        + "dụng để bạn đồng ý hoặc yêu cầu xem xét lại."));
+        boolean sender = sendNotice(order.getSenderEmail(), RecipientLanguage.sender(userClient, order),
+                nameOr(order.getSenderName(), "bạn"), order,
+                "Đơn hàng " + order.getOrderCode() + " gặp sự cố khi đang bay",
+                "Drone giao hàng dừng giữa chuyến",
+                "Rất tiếc, drone chở kiện của đơn " + order.getOrderCode()
+                        + " đã dừng bất thường khi đang bay tới tủ nhận.",
+                senderDetails,
+                "Bạn theo dõi sự cố trong ứng dụng Lock.R: mở đơn " + order.getOrderCode() + " ⇒ Theo dõi drone.");
+
+        List<DroneDeliveryEmailTemplate.Detail> receiverDetails = new ArrayList<>(incident);
+        receiverDetails.add(new DroneDeliveryEmailTemplate.Detail("Đang xử lý",
+                "Lock.R đang thu hồi kiện và sẽ thống nhất cách xử lý với người gửi."));
+        receiverDetails.add(new DroneDeliveryEmailTemplate.Detail("Liên hệ người gửi",
+                nameOr(order.getSenderPhone(), "—")));
+        boolean receiver = tellReceiver && sendNotice(order.getReceiverEmail(),
+                RecipientLanguage.receiver(userClient, order),
+                nameOr(order.getReceiverName(), "bạn"), order,
+                "Đơn hàng " + order.getOrderCode() + " gửi cho bạn bị chậm do sự cố",
+                "Đơn hàng gửi cho bạn bị chậm",
+                "Đơn hàng " + order.getOrderCode() + " do " + nameOr(order.getSenderName(), "người gửi")
+                        + " gửi cho bạn bị chậm vì drone dừng bất thường giữa chuyến.",
+                receiverDetails,
+                "Mã mở ô cũ (nếu có) không còn dùng được. Lock.R sẽ báo lại khi kiện được giao.");
+        return new Outcome(sender, receiver);
+    }
+
+    /**
      * Kiện rơi khỏi drone khi đang bay. Người gửi và người nhận đã nhận thư "đang trên đường" nên phải được báo
      * ngay: kiện chưa tới, đang được thu hồi, phương án xử lý sẽ gửi qua ứng dụng.
      *
