@@ -62,6 +62,12 @@ public interface IotClient {
     @GetMapping("/gateways/{lockerId}")
     ApiResponse<GatewayDeviceResponse> getGatewayByLockerId(@PathVariable("lockerId") Long lockerId);
 
+    /// Tự động gắn bộ điều khiển ảo (simulation) cho tủ demo sau khi đã duyệt nghiệm thu lắp đặt.
+    @PostMapping("/demo-gateways/{lockerId}")
+    ApiResponse<GatewayDeviceResponse> ensureDemoGateway(
+            @PathVariable("lockerId") Long lockerId,
+            @RequestParam(value = "boxCount", required = false) Integer boxCount);
+
     /// Lắp đặt tủ (F3-G12): bộ điều khiển, cấu hình phần cứng đã áp và các lệnh thử (mở ô, nắp) từ `since`.
     @GetMapping("/cabinet/{lockerId}/commissioning")
     ApiResponse<CommissioningStatus> commissioning(

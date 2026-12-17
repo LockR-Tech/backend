@@ -294,4 +294,75 @@ class GatewayProvisioningServiceTest {
         entry.setResult(result);
         return entry;
     }
+
+    @Test
+    void ensureDemoGatewayCreatesOnlineSimulationControllerAndAvoidsDuplicateOnlineLogs() {
+        when(repository.findByLockerId(30L)).thenReturn(Optional.empty());
+        when(repository.findByMacAddress("02:4C:4B:00:00:1E")).thenReturn(Optional.empty());
+        when(boxAccessLogRepository.findFirstByLockerIdAndCredentialTypeInOrderByCreatedAtDescIdDesc(eq(30L), any()))
+                .thenReturn(Optional.empty());
+
+        var created = service.ensureDemoGateway(30L, 8);
+
+        assertNotNull(created);
+        assertEquals("02:4C:4B:00:00:1E", created.macAddress());
+        assertEquals("simulation", created.hardware());
+        assertEquals(30L, created.lockerId());
+        assertTrue(created.online());
+        assertEquals("COMPLETED", created.setupStatus());
+        verify(boxAccessLogRepository).save(any());
+    }
+
+    @Test
+    void ensureDemoGatewayNeverOverwritesRealController() {
+        GatewayDevice real = device(7);
+        real.setHardware("gpio");
+        real.setLockerId(7L);
+        real.setLastSeenAt(java.time.LocalDateTime.now().minusMinutes(10));
+        when(repository.findByLockerId(7L)).thenReturn(Optional.of(real));
+
+        var response = service.ensureDemoGateway(7L, 7);
+
+        assertNotNull(response);
+        assertEquals(MAC, response.macAddress());
+        assertEquals(false, response.online());
+        verify(repository, never()).save(any());
+    }
+
+    @Test
+    void discoveryAutoBindsVirtualSimulationGateway() throws Exception {
+        String virtualMac = "02:4C:4B:00:00:1E";
+        when(repository.findByMacAddress(virtualMac)).thenReturn(Optional.empty());
+        when(repository.findByLockerId(30L)).thenReturn(Optional.empty());
+
+        service.onDiscovery(virtualMac, objectMapper.readTree("""
+                {"macAddress": "02:4C:4B:00:00:1E", "firmwareVersion": "tu-ao-kiosk-thu",
+                 "hardware": "simulation", "lockerId": 30,
+                 "slaves": [{"slaveId": 1, "availableSlots": 8}]}"""));
+
+        ArgumentCaptor<GatewayDevice> saved = ArgumentCaptor.forClass(GatewayDevice.class);
+        verify(repository).save(saved.capture());
+        assertEquals(30L, saved.getValue().getLockerId());
+        assertEquals("COMPLETED", saved.getValue().getSetupStatus());
+    }
+
+    @Test
+    void assignRealGatewayReplacesVirtualSimulationGateway() throws Exception {
+        GatewayDevice real = device(7);
+        real.setHardware("gpio");
+        GatewayDevice sim = new GatewayDevice();
+        sim.setId(99L);
+        sim.setMacAddress("02:4C:4B:00:00:05");
+        sim.setHardware("simulation");
+        sim.setLockerId(5L);
+        when(repository.findByLockerId(5L)).thenReturn(Optional.of(sim));
+        when(layoutLookup.layout(5L)).thenReturn(Optional.of(LAYOUT));
+
+        service.assign(3L, new AssignGatewayRequest(5L, false));
+
+        assertNull(sim.getLockerId());
+        assertEquals("CLEARED", sim.getSetupStatus());
+        assertEquals(5L, real.getLockerId());
+        verify(repository).flush();
+    }
 }

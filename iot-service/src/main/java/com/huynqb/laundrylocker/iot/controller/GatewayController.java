@@ -68,4 +68,12 @@ public class GatewayController {
     public ApiResponse<GatewayDeviceResponse> getGatewayByLockerId(@PathVariable Long lockerId) {
         return ApiResponse.ok(provisioning.getByLockerId(lockerId));
     }
+
+    /// Nội bộ (locker-service): tự động gắn và giữ online bộ điều khiển ảo (simulation) cho tủ demo đã nghiệm thu.
+    @PostMapping("/internal/iot/demo-gateways/{lockerId}")
+    public ApiResponse<GatewayDeviceResponse> ensureDemoGateway(
+            @PathVariable Long lockerId,
+            @RequestParam(required = false) Integer boxCount) {
+        return ApiResponse.ok(provisioning.ensureDemoGateway(lockerId, boxCount));
+    }
 }

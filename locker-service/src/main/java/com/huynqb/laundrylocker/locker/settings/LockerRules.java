@@ -114,6 +114,11 @@ public class LockerRules {
         return settings.getString(CELL_DIMENSIONS_XL);
     }
 
+    /// Tủ có nằm trong danh sách tủ demo cấu hình sẵn hay không.
+    public boolean isDemoLockerId(Long lockerId) {
+        return lockerId != null && settings.getIntList(DEMO_LOCKER_IDS).contains(lockerId.intValue());
+    }
+
     /// Tủ demo đang ẩn với người này (F3-G14). Tủ không nằm trong danh sách tủ demo luôn hiện.
     public boolean demoLockerHiddenFor(Long lockerId, Long userId, String roles) {
         if (lockerId == null || settings.getBoolean(DEMO_VISIBLE)) {

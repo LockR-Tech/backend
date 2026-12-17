@@ -29,6 +29,7 @@ import com.huynqb.laundrylocker.locker.repository.LockerInstallationCheckReposit
 import com.huynqb.laundrylocker.locker.repository.LockerInstallationPhotoRepository;
 import com.huynqb.laundrylocker.locker.repository.LockerInstallationRepository;
 import com.huynqb.laundrylocker.locker.repository.LockerUnitRepository;
+import com.huynqb.laundrylocker.locker.settings.LockerRules;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.ObjectProvider;
@@ -82,6 +83,7 @@ public class LockerInstallationService {
     static final int MAX_PHOTOS = 60;
     static final String VERIFIED_BY_SYSTEM = "SYSTEM";
     static final String VERIFIED_BY_TECHNICIAN = "TECHNICIAN";
+    private static final String REAL_CABINET_CODE = "CAB-TU01";
     private static final Set<String> COMMAND_OK = Set.of("ACCEPTED", "SUCCESS", "OPEN");
     private static final Set<String> BOX_ACTIONS = Set.of("BOX_OPEN", "BOX_OPEN_TEST");
     private static final Set<String> ORDER_HELD_BOX_STATUSES = Set.of("RESERVED", "OCCUPIED");
@@ -99,6 +101,9 @@ public class LockerInstallationService {
 
     @Autowired(required = false)
     private ObjectProvider<ActionLog> actionLog;
+
+    @Autowired(required = false)
+    private LockerRules rules;
 
     private void audit(ActionLog.Entry entry, Long actorId, boolean admin) {
         ActionLog logger = actionLog == null ? null : actionLog.getIfAvailable();
@@ -198,8 +203,75 @@ public class LockerInstallationService {
                     .ifPresent(locker -> lockerService.assignLockerTechnician(saved.getLockerId(), saved.getTechnicianId()));
         }
         lockerService.applyInstallationStatus(saved.getLockerId(), APPROVED.lockerStatus());
+        ensureDemoGatewayIfNeeded(saved.getLockerId(), status);
         notifyReviewed(saved, "Hồ sơ lắp đặt tủ " + lockerName(saved) + " đã được duyệt — tủ bắt đầu hoạt động.");
         return toResponse(saved, status, true);
+    }
+
+    public record DemoApprovedLocker(Long lockerId, String code, int boxCount) {
+    }
+
+    /// Các tủ demo đã nghiệm thu (hoặc tủ demo seed đang hoạt động) cần giữ bộ điều khiển ảo online.
+    @Transactional(readOnly = true)
+    public List<DemoApprovedLocker> demoApprovedLockers() {
+        Map<Long, LockerInstallation> latestByLocker = new LinkedHashMap<>();
+        for (LockerInstallation row : installations.findAllByOrderByIdDesc()) {
+            if (row.getLockerId() != null) {
+                latestByLocker.putIfAbsent(row.getLockerId(), row);
+            }
+        }
+        List<DemoApprovedLocker> result = new ArrayList<>();
+        for (LockerUnit locker : lockers.findAll()) {
+            if (locker.getId() == null || REAL_CABINET_CODE.equalsIgnoreCase(locker.getCode())) {
+                continue;
+            }
+            if (LockerService.isInstallationStatus(locker.getStatus())) {
+                continue;
+            }
+            LockerInstallation latest = latestByLocker.get(locker.getId());
+            boolean approved = latest != null && latest.getStatus() == APPROVED;
+            boolean seededDemo = rules != null && rules.isDemoLockerId(locker.getId())
+                    && "ACTIVE".equalsIgnoreCase(locker.getStatus());
+            if (!approved && !seededDemo) {
+                continue;
+            }
+            int boxCount = (int) boxes.findByLockerId(locker.getId()).stream()
+                    .filter(box -> !Boolean.FALSE.equals(box.getActive()))
+                    .count();
+            result.add(new DemoApprovedLocker(locker.getId(), locker.getCode(), boxCount));
+        }
+        return result;
+    }
+
+    private void ensureDemoGatewayIfNeeded(Long lockerId, IotClient.CommissioningStatus status) {
+        LockerUnit locker = lockers.findById(lockerId).orElse(null);
+        if (locker != null && REAL_CABINET_CODE.equalsIgnoreCase(locker.getCode())) {
+            return;
+        }
+        IotClient.GatewayDeviceResponse controller = status == null ? null : status.controller();
+        if (controller != null && !isSimulationController(controller)) {
+            return;
+        }
+        try {
+            int boxCount = (int) boxes.findByLockerId(lockerId).stream()
+                    .filter(box -> !Boolean.FALSE.equals(box.getActive()))
+                    .count();
+            iotClient.ensureDemoGateway(lockerId, boxCount > 0 ? boxCount : null);
+        } catch (Exception ex) {
+            log.warn("Could not auto-connect demo gateway for locker {}: {}", lockerId, ex.getMessage());
+        }
+    }
+
+    private static boolean isSimulationController(IotClient.GatewayDeviceResponse controller) {
+        if ("simulation".equalsIgnoreCase(controller.hardware())) {
+            return true;
+        }
+        String mac = controller.macAddress();
+        if (mac == null) {
+            return false;
+        }
+        String upper = mac.trim().toUpperCase(Locale.ROOT);
+        return upper.startsWith("02:4C:4B:") || upper.startsWith("D8:3A:DD:");
     }
 
     @Transactional

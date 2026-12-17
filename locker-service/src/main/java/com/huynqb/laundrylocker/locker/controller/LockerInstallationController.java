@@ -43,6 +43,12 @@ public class LockerInstallationController {
         return ApiResponse.ok(installationService.latestForLocker(lockerId));
     }
 
+    /// Nội bộ (iot-service): danh sách tủ demo đã nghiệm thu cần giữ bộ điều khiển ảo online.
+    @GetMapping("/internal/lockers/demo-approved")
+    public ApiResponse<List<LockerInstallationService.DemoApprovedLocker>> demoApprovedLockers() {
+        return ApiResponse.ok(installationService.demoApprovedLockers());
+    }
+
     @PostMapping("/api/admin/lockers/{lockerId}/installation")
     public ApiResponse<InstallationResponse> create(
             @PathVariable Long lockerId,
