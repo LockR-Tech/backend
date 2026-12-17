@@ -1162,8 +1162,12 @@ public class DroneParcelIncidentService {
         incidentRepository.save(incident);
         String boxNote = incident.getRecoveryBoxNumber() != null
                 ? "KTV đã cất kiện vào ô #" + incident.getRecoveryBoxNumber()
-                        + (incident.getRecoveryStationName() != null ? " tại trạm " + incident.getRecoveryStationName() : "")
-                : null;
+                        + (incident.getRecoveryStationName() != null
+                                ? " tại Kiosk " + incident.getRecoveryStationName()
+                                : " tại Kiosk trạm")
+                : (incident.getRecoveryStationName() != null
+                        ? "KTV đã bàn giao kiện tại Kiosk " + incident.getRecoveryStationName()
+                        : "KTV đã bàn giao kiện về Kho lưu trữ");
         timeline(incident, "PARCEL_RETURNED_TO_HUB", "VERIFIED", "CLOSED", actorUserId, boxNote, null);
         recordRecoveryAudit("PARCEL_RETURNED_TO_HUB", incident, "VERIFIED", "CLOSED", boxNote, actorUserId, roles);
         if (rules.droneIncidentRequireStorageReceiptConfirmation()) {
@@ -1171,11 +1175,13 @@ public class DroneParcelIncidentService {
             String codeCopy = incident.getIncidentCode();
             String stationCopy = incident.getRecoveryStationName();
             Integer boxNumCopy = incident.getRecoveryBoxNumber();
+            String placeLabel = stationCopy != null
+                    ? "Kiosk " + stationCopy + (boxNumCopy != null ? " (ô #" + boxNumCopy + ")" : "")
+                    : "Kho lưu trữ" + (boxNumCopy != null ? " (ô #" + boxNumCopy + ")" : "");
             afterCommit(() -> notifyAdminsQuietly(
-                    "Kiện rơi đã bỏ vào ô/trạm — chờ xác nhận giữ hàng",
-                    "Sự cố " + codeCopy + (boxNumCopy != null ? " (ô #" + boxNumCopy + ")" : "")
-                            + (stationCopy != null ? " tại " + stationCopy : "")
-                            + " đã được KTV bàn giao. Vào Đồ lưu kho hoặc chi tiết sự cố để xác nhận giữ hàng.",
+                    "Kiện rơi đã bàn giao tại " + placeLabel + " — chờ xác nhận giữ hàng",
+                    "Sự cố " + codeCopy + ": KTV đã bàn giao kiện tại " + placeLabel
+                            + ". Vào Đồ lưu kho hoặc chi tiết sự cố để xác nhận giữ hàng.",
                     "DRONE_INCIDENT_STORAGE_RECEIPT_PENDING", idCopy));
         }
         return toResponse(incident);
@@ -1210,7 +1216,7 @@ public class DroneParcelIncidentService {
         DroneParcelIncident incident = locked(incidentId);
         if (!"RETURNED_TO_HUB".equals(incident.getParcelStatus())) {
             throw new BusinessException("PARCEL_NOT_AT_HUB",
-                    "KTV chưa bàn giao kiện về trạm/Hub", HttpStatus.CONFLICT);
+                    "KTV chưa bàn giao kiện về Kiosk trạm hoặc Kho", HttpStatus.CONFLICT);
         }
         if (incident.getRecoveryStorageConfirmedAt() != null) {
             return toResponse(incident);
@@ -1247,7 +1253,7 @@ public class DroneParcelIncidentService {
         DroneParcelIncident incident = locked(incidentId);
         if (!"RETURNED_TO_HUB".equals(incident.getParcelStatus())) {
             throw new BusinessException("PARCEL_NOT_AT_HUB",
-                    "Chỉ chuyển về kho trao trả khi kiện đã bàn giao về trạm/Hub", HttpStatus.CONFLICT);
+                    "Chỉ chuyển về kho trao trả khi kiện đã bàn giao về Kiosk trạm hoặc Kho", HttpStatus.CONFLICT);
         }
         if (incident.getRedeliveryOrderId() != null) {
             throw new BusinessException("REDELIVERY_ALREADY_CREATED",

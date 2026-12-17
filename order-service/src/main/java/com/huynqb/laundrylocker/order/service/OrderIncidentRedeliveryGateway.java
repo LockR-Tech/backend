@@ -1,5 +1,7 @@
 package com.huynqb.laundrylocker.order.service;
 
+import com.huynqb.laundrylocker.order.client.LockerLookupClient;
+import com.huynqb.laundrylocker.order.dto.admin.LockerInfo;
 import com.huynqb.laundrylocker.order.model.DroneParcelIncident;
 import com.huynqb.laundrylocker.order.model.LockerOrder;
 import com.huynqb.laundrylocker.order.model.OrderStatusHistory;
@@ -11,10 +13,16 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.annotation.Primary;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.util.StringUtils;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
 import java.util.concurrent.ThreadLocalRandom;
 
 @Slf4j
@@ -29,6 +37,9 @@ public class OrderIncidentRedeliveryGateway implements IncidentRedeliveryGateway
 
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private DroneSourceLockerSelector sourceLockerSelector;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private LockerLookupClient lockerLookupClient;
 
     @Override
     @Transactional
@@ -69,20 +80,22 @@ public class OrderIncidentRedeliveryGateway implements IncidentRedeliveryGateway
         newOrder.setDelegateNote(oldOrder.getDelegateNote());
 
         // Tuyến bay xuất phát từ nơi đang giữ kiện: tủ KTV bàn giao kiện về (recoveryLockerId) nếu tủ đó là trạm
-        // bay. Trước đây luôn lấy tủ gửi của đơn cũ ⇒ KTV drone ra tủ bay mà kiện lại nằm ở kho khác (test
-        // 2026-10-29, DPI-143: kiện ở CAB-TU01, đơn giao lại xuất phát HCM-TD-01). Kho không có bãi đáp thì giữ
-        // tủ bay cũ và ghi rõ phải mang kiện từ kho tới trạm trước khi nạp.
+        // bay (kể cả khi trùng trạm gửi ban đầu), hoặc giữ trạm bay cũ nếu kiện đang nằm ở Kho.
         Long hubLockerId = incident != null ? incident.getRecoveryLockerId() : null;
-        boolean launchFromHub = hubLockerId != null && !hubLockerId.equals(oldOrder.getSourceLockerId())
+        boolean atRecoveryStation = hubLockerId != null
                 && sourceLockerSelector != null && sourceLockerSelector.isDroneStation(hubLockerId);
+        boolean launchFromHub = atRecoveryStation && !hubLockerId.equals(oldOrder.getSourceLockerId());
         Long sourceLockerId = launchFromHub ? hubLockerId : oldOrder.getSourceLockerId();
         newOrder.setSourceLockerId(sourceLockerId);
         newOrder.setLockerId(oldOrder.getDestinationLockerId());
         newOrder.setDestinationLockerId(oldOrder.getDestinationLockerId());
 
-        // Nếu kiện đang được khoá trong ô tủ ở trạm (recoveryBoxId), chuyển ô & PIN đó sang làm ô gửi của đơn
-        // giao lại: KTV drone dùng PIN hoặc mở ô từ app để lấy hàng nạp lên drone, confirmLoading sẽ tự nhả ô.
-        Long custodyBoxId = incident != null && launchFromHub ? incident.getRecoveryBoxId() : null;
+        // Nếu kiện đang được khoá trong ô tủ ở trạm (recoveryBoxId) tại chính trạm xuất phát, chuyển ô & PIN
+        // đó sang làm ô gửi của đơn giao lại: KTV drone dùng PIN hoặc mở ô từ app để lấy hàng nạp lên drone,
+        // confirmLoading sẽ tự nhả ô.
+        Long custodyBoxId = incident != null && atRecoveryStation && Objects.equals(sourceLockerId, hubLockerId)
+                ? incident.getRecoveryBoxId()
+                : null;
         if (custodyBoxId != null) {
             newOrder.setSourceBoxId(custodyBoxId);
             newOrder.setSendBoxId(custodyBoxId);
@@ -95,27 +108,53 @@ public class OrderIncidentRedeliveryGateway implements IncidentRedeliveryGateway
         Long boxId = oldOrder.getReservedBoxId();
         newOrder.setReservedBoxId(boxId);
         newOrder.setReceiveBoxId(boxId);
+
+        Map<Long, String> lockerNames = resolveLockerLabels(hubLockerId, oldOrder.getSourceLockerId());
+        String recoveryStationName = incident != null ? incident.getRecoveryStationName() : null;
+        boolean inStationKiosk = atRecoveryStation || custodyBoxId != null;
+        String kioskName = firstNonBlank(
+                recoveryStationName,
+                lockerNames.get(sourceLockerId),
+                sourceLockerId != null ? "#" + sourceLockerId : null);
+        String warehousePlace = hubLockerId != null
+                ? firstNonBlank(recoveryStationName, lockerNames.get(hubLockerId), "tủ #" + hubLockerId)
+                : null;
+        String targetKioskName = firstNonBlank(
+                lockerNames.get(oldOrder.getSourceLockerId()),
+                oldOrder.getSourceLockerId() != null ? "#" + oldOrder.getSourceLockerId() : "trạm bay");
+
+        String originShort;
+        String originSummary;
         String transferNote;
-        if (custodyBoxId != null) {
-            Integer boxNum = incident.getRecoveryBoxNumber();
-            transferNote = "Kiện đang khoá tại Ô" + (boxNum != null ? " #" + boxNum : " #" + custodyBoxId)
-                    + " của trạm"
-                    + (incident.getRecoveryBoxPin() != null ? " (Mã mở ô: " + incident.getRecoveryBoxPin() + ")" : "")
-                    + " — mở ô lấy kiện cân và nạp lên drone.";
-        } else if (hubLockerId != null && !launchFromHub && !hubLockerId.equals(oldOrder.getSourceLockerId())) {
-            transferNote = "Kiện đang ở kho tủ #" + hubLockerId + " — mang kiện tới trạm bay tủ #"
-                    + oldOrder.getSourceLockerId() + " trước khi nạp lên drone.";
+        if (inStationKiosk) {
+            String stationPart = kioskName != null ? "Kiosk " + kioskName : "Kiosk trạm bay";
+            originShort = stationPart;
+            if (custodyBoxId != null) {
+                Integer boxNum = incident.getRecoveryBoxNumber();
+                String boxPart = "Ô #" + (boxNum != null ? boxNum : custodyBoxId);
+                originSummary = stationPart + " (" + boxPart + ")";
+                transferNote = "Kiện đang khoá tại " + stationPart + " · " + boxPart
+                        + (incident.getRecoveryBoxPin() != null ? " (Mã mở ô: " + incident.getRecoveryBoxPin() + ")" : "")
+                        + " — mở ô lấy kiện cân và nạp lên drone.";
+            } else {
+                originSummary = stationPart;
+                transferNote = "Kiện đang giữ tại " + stationPart
+                        + " (bàn giao trực tiếp cho nhân viên trạm) — nhận kiện và nạp lên drone.";
+            }
         } else {
-            transferNote = null;
+            originShort = warehousePlace != null ? "Kho (" + warehousePlace + ")" : "Kho lưu trữ";
+            originSummary = originShort;
+            transferNote = "Kiện đang ở " + originShort
+                    + " — mang kiện tới Kiosk " + targetKioskName + " trước khi nạp lên drone.";
         }
 
-        // Vì hàng đã được KTV thu hồi về Hub nên đơn mới BỎ QUA LUÔN bước lấy hàng
+        // Vì hàng đã được KTV thu hồi về trạm/kho nên đơn mới BỎ QUA LUÔN bước lấy hàng tận nhà
         newOrder.setPickupAddress(null);
         newOrder.setPickupLatitude(null);
         newOrder.setPickupLongitude(null);
         newOrder.setPickupNote(null);
         newOrder.setPickupDistanceMeters(null);
-        newOrder.setParcelDroppedAt(LocalDateTime.now()); // Hàng đã ở Hub sẵn sàng nạp lên drone
+        newOrder.setParcelDroppedAt(LocalDateTime.now()); // Hàng đã sẵn sàng tại Kiosk/Kho để nạp lên drone
 
         // Thông tin chi tiết kiện hàng
         newOrder.setParcelWeightGrams(oldOrder.getParcelWeightGrams());
@@ -139,13 +178,14 @@ public class OrderIncidentRedeliveryGateway implements IncidentRedeliveryGateway
         newOrder.setTotalPrice(BigDecimal.ZERO);
         newOrder.setOriginalPrice(BigDecimal.ZERO);
         newOrder.setShippingFee(BigDecimal.ZERO);
-        newOrder.setDescription("Giao lại miễn phí từ Hub sau sự cố " + incidentCode + " (đơn cũ: " + oldOrder.getOrderCode() + ")");
-        newOrder.setCustomerNote("Đơn giao lại miễn phí cho sự cố rơi kiện " + incidentCode);
+        newOrder.setDescription("Giao lại miễn phí từ " + originSummary + " sau sự cố " + incidentCode
+                + " (đơn cũ: " + oldOrder.getOrderCode() + ")");
+        newOrder.setCustomerNote("Giao lại miễn phí từ " + originShort + " · Thay thế đơn "
+                + oldOrder.getOrderCode() + " (sự cố " + incidentCode + ")");
         newOrder.setStaffNote(transferNote);
 
-        // Kiện đã nằm ở Hub (không có điểm lấy hàng, đã "bỏ kiện"): đơn vào hàng chờ chung của đội bay như đơn
-        // gửi tại tủ — KTV drone nào rảnh cũng thấy, tự gán drone ở tủ gửi rồi nạp và phóng như thường.
-        // Không tự giữ drone ở đây: nhiệm vụ phải do chính KTV nhận, nếu không không ai thao tác được.
+        // Kiện đã sẵn sàng tại trạm/kho: đơn vào hàng chờ chung của đội bay như đơn gửi tại tủ — KTV drone
+        // nào rảnh cũng thấy, tự gán drone ở tủ gửi rồi nạp và phóng như thường.
         newOrder.setStatus("AWAITING_DISPATCH");
         newOrder.setDeliveryStage("AWAITING_DISPATCH");
         newOrder = orderRepository.save(newOrder);
@@ -155,8 +195,8 @@ public class OrderIncidentRedeliveryGateway implements IncidentRedeliveryGateway
         newHistory.setOldStatus(null);
         newHistory.setNewStatus(newOrder.getDeliveryStage());
         newHistory.setChangedByUserId(customerUserId);
-        newHistory.setNote("Khởi tạo đơn giao lại miễn phí từ Hub sau sự cố " + incidentCode + " (thay thế đơn "
-                + oldOrder.getOrderCode() + ")" + (transferNote == null ? "" : ". " + transferNote));
+        newHistory.setNote("Khởi tạo đơn giao lại miễn phí từ " + originSummary + " sau sự cố " + incidentCode
+                + " (thay thế đơn " + oldOrder.getOrderCode() + "). " + transferNote);
         historyRepository.save(newHistory);
 
         // ĐÓNG ĐƠN CŨ với trạng thái rõ ràng
@@ -182,9 +222,53 @@ public class OrderIncidentRedeliveryGateway implements IncidentRedeliveryGateway
             incidentRepository.save(incident);
         }
 
-        log.info("Closed old order {} and created new redelivery order {} for incident {}",
-                oldOrder.getOrderCode(), newOrderCode, incidentCode);
+        log.info("Closed old order {} and created new redelivery order {} from {} for incident {}",
+                oldOrder.getOrderCode(), newOrderCode, originSummary, incidentCode);
         return new Submission(true, true, newOrder.getId(),
-                "Đã tạo đơn mới " + newOrderCode + " giao lại miễn phí từ Hub và đóng đơn cũ " + oldOrder.getOrderCode());
+                "Đã tạo đơn mới " + newOrderCode + " giao lại miễn phí từ " + originShort
+                        + " và đóng đơn cũ " + oldOrder.getOrderCode());
+    }
+
+    private Map<Long, String> resolveLockerLabels(Long... ids) {
+        if (lockerLookupClient == null) {
+            return Map.of();
+        }
+        Set<Long> uniqueIds = new LinkedHashSet<>();
+        for (Long id : ids) {
+            if (id != null) {
+                uniqueIds.add(id);
+            }
+        }
+        if (uniqueIds.isEmpty()) {
+            return Map.of();
+        }
+        try {
+            var response = lockerLookupClient.getLockers(uniqueIds);
+            if (response == null || response.data() == null) {
+                return Map.of();
+            }
+            Map<Long, String> labels = new LinkedHashMap<>();
+            for (LockerInfo locker : response.data()) {
+                if (locker != null && locker.id() != null) {
+                    String label = firstNonBlank(locker.name(), locker.code());
+                    if (label != null) {
+                        labels.put(locker.id(), label);
+                    }
+                }
+            }
+            return labels;
+        } catch (RuntimeException ex) {
+            log.debug("Could not resolve locker names for redelivery note {}: {}", uniqueIds, ex.getMessage());
+            return Map.of();
+        }
+    }
+
+    private static String firstNonBlank(String... candidates) {
+        for (String candidate : candidates) {
+            if (StringUtils.hasText(candidate)) {
+                return candidate.trim();
+            }
+        }
+        return null;
     }
 }
