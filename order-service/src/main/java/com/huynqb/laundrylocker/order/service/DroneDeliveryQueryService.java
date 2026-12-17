@@ -390,7 +390,9 @@ public class DroneDeliveryQueryService {
                 order.getPointsUsed(),
                 order.getPointsDiscount(),
                 loadingCheckView(mission, row.pickup(), users),
-                staffView ? returnView(order, mission, lockers, users) : customerReturnView(order, mission, lockers));
+                staffView ? returnView(order, mission, lockers, users) : customerReturnView(order, mission, lockers),
+                staffView && order.getSourceBoxId() != null && "AWAITING_DISPATCH".equals(order.getStatus())
+                        ? order.getPinCode() : null);
     }
 
     /// F1-G21 — khách thấy drone đang bay về / đã về trạm (để bản đồ vẽ chặng về), không thấy việc nội bộ của đội

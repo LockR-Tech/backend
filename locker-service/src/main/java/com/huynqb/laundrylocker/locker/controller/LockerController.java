@@ -113,6 +113,16 @@ public class LockerController {
         return ApiResponse.ok("BOX_RELEASED", "Box released", lockerService.releaseBox(id));
     }
 
+    /// order-service: KTV thu hồi / KTV drone mở khóa ô tủ qua app bằng phần cứng IoT.
+    @PostMapping("/internal/boxes/{id}/unlock")
+    public ApiResponse<Map<String, Object>> unlockBoxInternal(
+            @PathVariable Long id,
+            @RequestParam(required = false) Long actorUserId,
+            @RequestParam(required = false) String reason,
+            @RequestParam(required = false) String note) {
+        return ApiResponse.ok(lockerService.unlockBoxInternal(id, actorUserId, reason, note));
+    }
+
     // Gọi nội bộ không có X-User-Roles ⇒ service tự tra vai trò người báo.
     @PostMapping("/internal/boxes/{id}/fault")
     public ApiResponse<CellResponse> markFaultInternal(

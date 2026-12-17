@@ -32,6 +32,13 @@ public interface LockerClient {
     @PostMapping("/{id}/release")
     ApiResponse<LockerBoxSummary> releaseBox(@PathVariable Long id);
 
+    @PostMapping("/{id}/unlock")
+    ApiResponse<Map<String, Object>> unlockBox(
+            @PathVariable Long id,
+            @RequestParam(required = false) Long actorUserId,
+            @RequestParam(required = false) String reason,
+            @RequestParam(required = false) String note);
+
     /// Body `{reason?, attachments?}` — `attachments` là ảnh hiện trường của khách (xem docs media-storage).
     @PostMapping("/{id}/fault")
     ApiResponse<Map<String, Object>> reportFault(

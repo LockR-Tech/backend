@@ -7572,6 +7572,11 @@ public class LockerService {
         return result;
     }
 
+    public Map<String, Object> unlockBoxInternal(Long boxId, Long actorUserId, String reason, String note) {
+        LockerBox box = lockBox(boxId);
+        return sendForceOpen(box, actorUserId, reason, note);
+    }
+
     private Map<String, Object> sendForceOpen(LockerBox box, Long actorUserId, String reason, String note) {
         Map<String, Object> result;
         try {

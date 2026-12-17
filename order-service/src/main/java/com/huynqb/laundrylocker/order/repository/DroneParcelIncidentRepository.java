@@ -18,6 +18,13 @@ public interface DroneParcelIncidentRepository extends JpaRepository<DroneParcel
     Optional<DroneParcelIncident> findByIdempotencyKey(String idempotencyKey);
     /// Sự cố mà đơn này là đơn giao lại của nó.
     Optional<DroneParcelIncident> findFirstByRedeliveryOrderId(Long redeliveryOrderId);
+
+    /// KTV thu hồi / đội bay nhập PIN trực tiếp tại màn hình tủ kiosk để mở ô giữ kiện rơi.
+    Optional<DroneParcelIncident> findFirstByRecoveryBoxPinAndRecoveryBoxIdIsNotNull(String recoveryBoxPin);
+
+    List<DroneParcelIncident> findByRecoveryBoxIdIsNotNullAndRecoveryStationHoldUntilBefore(
+            java.time.LocalDateTime deadline);
+    List<DroneParcelIncident> findByRecoveryBoxIdIsNotNull();
     List<DroneParcelIncident> findAllByOrderByCreatedAtDesc();
     List<DroneParcelIncident> findAllByOrderByUpdatedAtDesc();
     List<DroneParcelIncident> findByReportedByUserIdOrRecoveryAssignedToUserIdOrderByCreatedAtDesc(

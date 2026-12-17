@@ -695,12 +695,15 @@ public class IotService {
         return locked;
     }
 
-    /// EXPIRED: order-service chỉ trả đơn quá hạn khi mã là OTP còn hạn của KTV mang đồ về kho.
+    /// EXPIRED: OTP KTV lấy đồ về kho; INCIDENT_CUSTODY / AWAITING_DISPATCH: KTV thu hồi / đội bay dùng PIN
+    /// cất hoặc lấy kiện rơi từ ô tủ ở trạm (không chạy completeIfPickup).
     private boolean isCredentialActive(String status) {
         return "INITIALIZED".equalsIgnoreCase(status)
                 || "STORING".equalsIgnoreCase(status)
                 || "RETURNED".equalsIgnoreCase(status)
-                || "EXPIRED".equalsIgnoreCase(status);
+                || "EXPIRED".equalsIgnoreCase(status)
+                || "INCIDENT_CUSTODY".equalsIgnoreCase(status)
+                || "AWAITING_DISPATCH".equalsIgnoreCase(status);
     }
 
     public void logExternalAccess(

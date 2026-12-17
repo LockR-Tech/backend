@@ -330,7 +330,9 @@ public class AdminOrderQueryService {
                 incident.getRedeliveryStatus(), incident.getCompensationStatus(),
                 OrderSpecifications.dropParcelAtHub(incident), incident.getReturnedToHubAt(),
                 incident.getReturnedToHubByUserId(), returnedBy == null ? null : returnedBy.fullName(),
-                incident.getRecoveryLockerId(), hubName);
+                incident.getRecoveryLockerId(), hubName,
+                incident.getRecoveryBoxNumber(), incident.getRecoveryBoxPin(),
+                incident.getRecoveryStorageConfirmedAt());
     }
 
     /// Dòng lịch sử chuyển sang EXPIRED gần nhất của từng đơn đang EXPIRED. Trang chi tiết đã nạp lịch sử

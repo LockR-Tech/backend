@@ -3,6 +3,7 @@ package com.huynqb.laundrylocker.order.controller;
 import com.huynqb.laundrylocker.common.dto.ApiResponse;
 import com.huynqb.laundrylocker.common.dto.PageResponse;
 import com.huynqb.laundrylocker.order.dto.DroneFlightLogViews;
+import com.huynqb.laundrylocker.order.service.DroneDemoFlightLogService;
 import com.huynqb.laundrylocker.order.service.DroneFlightLogService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.format.annotation.DateTimeFormat;
@@ -28,6 +29,19 @@ import java.util.zip.GZIPInputStream;
 public class DroneFlightLogAdminController {
 
     private final DroneFlightLogService service;
+    private final DroneDemoFlightLogService demoService;
+
+    public record DemoFlightLogRequest(String droneCode, Long orderId, Boolean withIncident) {
+    }
+
+    @PostMapping("/demo")
+    public ApiResponse<DroneFlightLogViews.FlightLogDetail> createDemo(
+            @RequestBody(required = false) DemoFlightLogRequest request) {
+        String droneCode = request == null ? null : request.droneCode();
+        Long orderId = request == null ? null : request.orderId();
+        boolean withIncident = request != null && Boolean.TRUE.equals(request.withIncident());
+        return ApiResponse.ok(demoService.generateDemoForAdmin(droneCode, orderId, withIncident));
+    }
 
     /// `severity`: WARNING (có cảnh báo hoặc nghiêm trọng) | CRITICAL · `link`: LINKED | UNLINKED ·
     /// `from`/`to`: ngày bắt đầu chuyến (yyyy-MM-dd), `to` tính trọn ngày.

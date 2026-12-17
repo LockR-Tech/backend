@@ -69,6 +69,9 @@ public class DroneMissionProgressService {
     @Autowired(required = false)
     private DroneReturnFlightService returnFlight;
 
+    @Autowired(required = false)
+    private DroneDemoFlightLogService demoFlightLogs;
+
     void setReturnFlight(DroneReturnFlightService returnFlight) {
         this.returnFlight = returnFlight;
     }
@@ -181,6 +184,7 @@ public class DroneMissionProgressService {
         if (deposited) {
             occupyDestinationBoxQuietly(order);
             startReturnFlight(order, mission);
+            recordDemoFlightLogQuietly(order, mission);
         }
         if (List.of("DEPARTED", "APPROACHING", "ARRIVED", "READY_FOR_PICKUP").contains(nextStage)) {
             notifyStageQuietly(order, nextStage);
@@ -255,6 +259,17 @@ public class DroneMissionProgressService {
             returnFlight.start(order, mission);
         } else {
             releaseDroneQuietly(mission);
+        }
+    }
+
+    private void recordDemoFlightLogQuietly(LockerOrder order, DroneMission mission) {
+        if (demoFlightLogs == null) {
+            return;
+        }
+        try {
+            demoFlightLogs.recordForCompletedDemoFlightIfOffline(order, mission);
+        } catch (Exception ignored) {
+            // Demo blackbox logging must never block delivery completion.
         }
     }
     private void releaseDroneQuietly(DroneMission mission) {
@@ -545,6 +560,7 @@ public class DroneMissionProgressService {
         if (deposited) {
             occupyDestinationBoxQuietly(order);
             startReturnFlight(order, mission);
+            recordDemoFlightLogQuietly(order, mission);
         }
         if (List.of("DEPARTED", "APPROACHING", "ARRIVED", "READY_FOR_PICKUP").contains(targetStage)) {
             notifyStageQuietly(order, targetStage);

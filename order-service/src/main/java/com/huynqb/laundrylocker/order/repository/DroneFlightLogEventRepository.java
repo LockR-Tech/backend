@@ -8,4 +8,6 @@ import java.util.List;
 public interface DroneFlightLogEventRepository extends JpaRepository<DroneFlightLogEvent, Long> {
 
     List<DroneFlightLogEvent> findByFlightLogIdOrderByOccurredAtAscIdAsc(Long flightLogId);
+
+    void deleteByFlightLogId(Long flightLogId);
 }

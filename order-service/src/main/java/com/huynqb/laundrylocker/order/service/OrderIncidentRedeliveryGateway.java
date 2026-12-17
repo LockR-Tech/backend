@@ -75,19 +75,39 @@ public class OrderIncidentRedeliveryGateway implements IncidentRedeliveryGateway
         Long hubLockerId = incident != null ? incident.getRecoveryLockerId() : null;
         boolean launchFromHub = hubLockerId != null && !hubLockerId.equals(oldOrder.getSourceLockerId())
                 && sourceLockerSelector != null && sourceLockerSelector.isDroneStation(hubLockerId);
-        newOrder.setSourceLockerId(launchFromHub ? hubLockerId : oldOrder.getSourceLockerId());
-        newOrder.setDestinationLockerId(oldOrder.getDestinationLockerId());
+        Long sourceLockerId = launchFromHub ? hubLockerId : oldOrder.getSourceLockerId();
+        newOrder.setSourceLockerId(sourceLockerId);
         newOrder.setLockerId(oldOrder.getDestinationLockerId());
+        newOrder.setDestinationLockerId(oldOrder.getDestinationLockerId());
+
+        // Nếu kiện đang được khoá trong ô tủ ở trạm (recoveryBoxId), chuyển ô & PIN đó sang làm ô gửi của đơn
+        // giao lại: KTV drone dùng PIN hoặc mở ô từ app để lấy hàng nạp lên drone, confirmLoading sẽ tự nhả ô.
+        Long custodyBoxId = incident != null && launchFromHub ? incident.getRecoveryBoxId() : null;
+        if (custodyBoxId != null) {
+            newOrder.setSourceBoxId(custodyBoxId);
+            newOrder.setSendBoxId(custodyBoxId);
+            newOrder.setPinCode(incident.getRecoveryBoxPin());
+            newOrder.setPinCodeIssuedAt(LocalDateTime.now());
+        }
+
         // Ô nhận chuyển hẳn sang đơn giao lại: đơn cũ (đã đóng) không còn giữ ô, để không đường nhả ô nào của
         // đơn cũ lấy mất ô của đơn mới.
         Long boxId = oldOrder.getReservedBoxId();
         newOrder.setReservedBoxId(boxId);
         newOrder.setReceiveBoxId(boxId);
-        String transferNote = hubLockerId != null && !launchFromHub
-                && !hubLockerId.equals(oldOrder.getSourceLockerId())
-                ? "Kiện đang ở kho tủ #" + hubLockerId + " — mang kiện tới trạm bay tủ #"
-                        + oldOrder.getSourceLockerId() + " trước khi nạp lên drone."
-                : null;
+        String transferNote;
+        if (custodyBoxId != null) {
+            Integer boxNum = incident.getRecoveryBoxNumber();
+            transferNote = "Kiện đang khoá tại Ô" + (boxNum != null ? " #" + boxNum : " #" + custodyBoxId)
+                    + " của trạm"
+                    + (incident.getRecoveryBoxPin() != null ? " (Mã mở ô: " + incident.getRecoveryBoxPin() + ")" : "")
+                    + " — mở ô lấy kiện cân và nạp lên drone.";
+        } else if (hubLockerId != null && !launchFromHub && !hubLockerId.equals(oldOrder.getSourceLockerId())) {
+            transferNote = "Kiện đang ở kho tủ #" + hubLockerId + " — mang kiện tới trạm bay tủ #"
+                    + oldOrder.getSourceLockerId() + " trước khi nạp lên drone.";
+        } else {
+            transferNote = null;
+        }
 
         // Vì hàng đã được KTV thu hồi về Hub nên đơn mới BỎ QUA LUÔN bước lấy hàng
         newOrder.setPickupAddress(null);

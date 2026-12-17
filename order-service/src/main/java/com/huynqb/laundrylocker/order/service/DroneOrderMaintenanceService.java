@@ -33,6 +33,7 @@ import org.springframework.util.StringUtils;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 
 @Service
@@ -50,6 +51,10 @@ public class DroneOrderMaintenanceService {
     private final DroneDeliveryMailer mailer;
     /// Trả lượt mã giảm giá + hoàn điểm thưởng khi đơn bị huỷ.
     private final OrderBenefitService benefits;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.huynqb.laundrylocker.order.repository.DroneParcelIncidentRepository incidentRepository;
+
     private final LockerLookupClient lockerLookupClient;
     private final DroneWeatherService weatherService;
     /// Trạm đang dừng bay + lịch sử chặn bay.
@@ -220,6 +225,7 @@ public class DroneOrderMaintenanceService {
 
         // Kiện đã rời ô gửi lên drone ⇒ trả ô cho người gửi kế tiếp.
         releaseSourceBoxQuietly(order);
+        clearIncidentRecoveryBoxAfterLoad(order, mission, userId);
         order.setStaffId(userId);
         orderRepository.save(order);
         addJourneyEvent(order.getId(), "ACCEPTED", "ACCEPTED", userId,
@@ -944,7 +950,48 @@ public class DroneOrderMaintenanceService {
         return response.data();
     }
 
+    /// Mở khoá ô tủ đang giữ kiện (khi đơn giao lại từ sự cố hoặc đơn gửi tại tủ) để KTV drone lấy hàng nạp.
+    @Transactional(readOnly = true)
+    public Map<String, Object> openSourceBox(Long orderId, Long userId) {
+        LockerOrder order = orderRepository.findById(orderId)
+                .orElseThrow(() -> new NotFoundException("Order", orderId));
+        if (!"DRONE_DELIVERY".equals(order.getType())) {
+            throw new BusinessException("DRONE_ORDER_REQUIRED", "Order is not a drone delivery order");
+        }
+        DroneMission mission = missionRepository.findByOrderId(orderId)
+                .orElseThrow(() -> new NotFoundException("DroneMission", orderId));
+        validateAssignedOperator(mission, userId);
+        if (!"AWAITING_LOADING".equals(mission.getStatus())) {
+            throw new BusinessException("DRONE_MISSION_STATUS_INVALID", "Drone mission is not awaiting loading");
+        }
+        if (order.getSourceBoxId() == null) {
+            throw new BusinessException("SOURCE_BOX_NOT_ATTACHED", "Đơn này không giữ kiện trong ô tủ gửi");
+        }
+        var resp = lockerClient.unlockBox(
+                order.getSourceBoxId(),
+                userId,
+                "DRONE_LOADING_OPEN_BOX",
+                "KTV drone mở ô lấy kiện đơn " + order.getOrderCode() + " nạp lên drone " + mission.getDroneCode());
+        return resp != null && resp.data() != null ? resp.data() : Map.of("accepted", true);
+    }
+
+    private void clearIncidentRecoveryBoxAfterLoad(LockerOrder order, DroneMission mission, Long userId) {
+        if (incidentRepository == null) {
+            return;
+        }
+        incidentRepository.findFirstByRedeliveryOrderId(order.getId()).ifPresent(incident -> {
+            if (incident.getRecoveryBoxId() != null) {
+                incident.setRecoveryBoxId(null);
+                incident.setRecoveryBoxPin(null);
+                incidentRepository.save(incident);
+            }
+        });
+    }
+
     private DroneMissionResponse toResponse(LockerOrder order, DroneMission mission, DroneUnitDto drone) {
+        Long sourceBoxId = order.getSourceBoxId();
+        Integer sourceBoxNumber = resolveBoxNumber(sourceBoxId);
+        String sourceBoxPin = sourceBoxId != null ? order.getPinCode() : null;
         return new DroneMissionResponse(
                 order.getId(),
                 mission == null ? null : mission.getId(),
@@ -964,7 +1011,25 @@ public class DroneOrderMaintenanceService {
                 mission == null ? null : mission.getLoadedAt(),
                 mission == null ? null : mission.getReadyToLaunchAt(),
                 mission == null ? null : mission.getWeightSurcharge(),
-                order.getPaymentStatus());
+                order.getPaymentStatus(),
+                sourceBoxId,
+                sourceBoxNumber,
+                sourceBoxPin);
+    }
+
+    private Integer resolveBoxNumber(Long boxId) {
+        if (boxId == null || lockerLookupClient == null) {
+            return null;
+        }
+        try {
+            var res = lockerLookupClient.getBoxes(List.of(boxId));
+            if (res != null && res.data() != null && !res.data().isEmpty()) {
+                return res.data().get(0).boxNumber();
+            }
+        } catch (Exception ignored) {
+            // Optional metadata for display.
+        }
+        return null;
     }
 
     private String cancelReasonLabel(Integer reasonCode) {
