@@ -59,6 +59,13 @@ public class CabinetControllerGuard {
         return false;
     }
 
+    /// Xoá cache MAC của tủ khi gán / gỡ bộ điều khiển để hiệu lực ngay lập tức.
+    public void evict(Long lockerId) {
+        if (lockerId != null) {
+            assigned.remove(lockerId);
+        }
+    }
+
     private String assignedMac(Long lockerId) {
         long now = clock.getAsLong();
         Assigned cached = assigned.get(lockerId);

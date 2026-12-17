@@ -16,6 +16,7 @@ import com.huynqb.laundrylocker.iot.repository.BoxAccessLogRepository;
 import com.huynqb.laundrylocker.iot.repository.GatewayDeviceRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
@@ -68,6 +69,43 @@ public class GatewayProvisioningService {
     private final ObjectMapper objectMapper;
     private final BoxAccessLogRepository boxAccessLogRepository;
 
+    @Autowired(required = false)
+    private CabinetControllerGuard controllerGuard;
+
+    static final String DEMO_VIRTUAL_FIRMWARE = "demo-virtual";
+
+    static String virtualMac(Long lockerId) {
+        long id = lockerId;
+        if (id >= 800_001L && id <= 800_013L) {
+            return String.format("D8:3A:DD:%02X:%02X:%02X",
+                    (id * 7) % 256, (id * 7 + 13) % 256, (id * 7 + 26) % 256);
+        }
+        return String.format("02:4C:4B:%02X:%02X:%02X",
+                (id >> 16) & 0xFF, (id >> 8) & 0xFF, id & 0xFF);
+    }
+
+    static boolean isVirtualMac(String mac) {
+        if (mac == null) {
+            return false;
+        }
+        String upper = mac.trim().toUpperCase(Locale.ROOT);
+        return upper.startsWith("02:4C:4B:") || upper.startsWith("D8:3A:DD:");
+    }
+
+    static boolean isSimulationGateway(GatewayDevice device) {
+        return device != null && ("simulation".equalsIgnoreCase(device.getHardware()) || isVirtualMac(device.getMacAddress()));
+    }
+
+    static boolean isRealGateway(GatewayDevice device) {
+        return device != null && !isSimulationGateway(device);
+    }
+
+    private void evictGuard(Long lockerId) {
+        if (controllerGuard != null && lockerId != null) {
+            controllerGuard.evict(lockerId);
+        }
+    }
+
     static String normalizeMac(String raw) {
         if (raw == null) {
             return null;
@@ -108,6 +146,16 @@ public class GatewayProvisioningService {
             device.setAvailableSlots(0);   // Pi báo không thấy phần cứng
         }
         device.setLastSeenAt(LocalDateTime.now());
+        if (device.getLockerId() == null && isSimulationGateway(device)
+                && isVirtualMac(mac) && device.getReportedLockerId() != null
+                && repository.findByLockerId(device.getReportedLockerId()).isEmpty()) {
+            device.setLockerId(device.getReportedLockerId());
+            if ("NONE".equalsIgnoreCase(device.getSetupStatus()) || "CLEARED".equalsIgnoreCase(device.getSetupStatus())) {
+                device.setSetupStatus("COMPLETED");
+                device.setSetupFinishedAt(LocalDateTime.now());
+            }
+            evictGuard(device.getLockerId());
+        }
         repository.save(device);
 
         // Ghi nhận nhật ký phát hiện bộ điều khiển tủ
@@ -272,6 +320,106 @@ public class GatewayProvisioningService {
         return repository.findByLockerId(lockerId).map(this::toResponse).orElse(null);
     }
 
+    /// Tự động gắn và làm mới bộ điều khiển ảo (`simulation`) cho tủ demo đã nghiệm thu khi tủ chưa có
+    /// bộ điều khiển vật lý thật. Không đụng tới tủ đã gắn Pi thật (`gpio` / `rs485`).
+    @Transactional
+    public GatewayDeviceResponse ensureDemoGateway(Long lockerId, Integer boxCount) {
+        if (lockerId == null || lockerId <= 0) {
+            return null;
+        }
+        LocalDateTime now = LocalDateTime.now();
+        GatewayDevice existingByLocker = repository.findByLockerId(lockerId).orElse(null);
+        if (existingByLocker != null) {
+            if (isRealGateway(existingByLocker)) {
+                return toResponse(existingByLocker);
+            }
+            int slots = (boxCount != null && boxCount > 0)
+                    ? boxCount
+                    : (existingByLocker.getAvailableSlots() != null && existingByLocker.getAvailableSlots() > 0
+                            ? existingByLocker.getAvailableSlots() : 8);
+            if (existingByLocker.getHardware() == null) {
+                existingByLocker.setHardware("simulation");
+            }
+            if (existingByLocker.getFirmwareVersion() == null) {
+                existingByLocker.setFirmwareVersion(DEMO_VIRTUAL_FIRMWARE);
+            }
+            existingByLocker.setAvailableSlots(slots);
+            if (!"COMPLETED".equalsIgnoreCase(existingByLocker.getSetupStatus())) {
+                existingByLocker.setSetupStatus("COMPLETED");
+                existingByLocker.setSetupProgress(slots + "/" + slots);
+                existingByLocker.setSetupFinishedAt(now);
+            }
+            existingByLocker.setLastSeenAt(now);
+            GatewayDevice saved = repository.save(existingByLocker);
+            evictGuard(lockerId);
+            ensureOnlineDiscoveryLog(saved);
+            return toResponse(saved);
+        }
+
+        String mac = virtualMac(lockerId);
+        GatewayDevice device = repository.findByMacAddress(mac).orElseGet(GatewayDevice::new);
+        if (device.getLockerId() != null && !device.getLockerId().equals(lockerId)) {
+            log.warn("Virtual MAC {} already assigned to locker {}, skipping demo bind for {}", mac, device.getLockerId(), lockerId);
+            return null;
+        }
+        int slots = (boxCount != null && boxCount > 0)
+                ? boxCount
+                : (device.getAvailableSlots() != null && device.getAvailableSlots() > 0 ? device.getAvailableSlots() : 8);
+        device.setMacAddress(mac);
+        if (device.getHardware() == null) {
+            device.setHardware("simulation");
+        }
+        if (device.getFirmwareVersion() == null) {
+            device.setFirmwareVersion(DEMO_VIRTUAL_FIRMWARE);
+        }
+        if (device.getSlaveId() == null) {
+            device.setSlaveId(1);
+        }
+        device.setAvailableSlots(slots);
+        device.setReportedLockerId(lockerId);
+        device.setLockerId(lockerId);
+        device.setSetupStatus("COMPLETED");
+        device.setSetupProgress(slots + "/" + slots);
+        if (device.getSetupRequestedAt() == null) {
+            device.setSetupRequestedAt(now);
+        }
+        if (device.getSetupFinishedAt() == null) {
+            device.setSetupFinishedAt(now);
+        }
+        device.setLastSeenAt(now);
+        GatewayDevice saved = repository.save(device);
+        evictGuard(lockerId);
+        ensureOnlineDiscoveryLog(saved);
+        log.info("Auto-connected virtual demo gateway {} for approved locker {}", mac, lockerId);
+        return toResponse(saved);
+    }
+
+    private void ensureOnlineDiscoveryLog(GatewayDevice device) {
+        Long targetLockerId = device.getLockerId();
+        if (targetLockerId == null || boxAccessLogRepository == null) {
+            return;
+        }
+        boolean alreadyOnline = boxAccessLogRepository
+                .findFirstByLockerIdAndCredentialTypeInOrderByCreatedAtDescIdDesc(targetLockerId, CONNECTION_LOG_TYPES)
+                .map(entry -> "ONLINE".equalsIgnoreCase(entry.getResult()))
+                .orElse(false);
+        if (alreadyOnline) {
+            return;
+        }
+        String hwStr = device.getHardware() != null ? device.getHardware().toUpperCase(Locale.ROOT) : "SIMULATION";
+        int slots = device.getAvailableSlots() != null ? device.getAvailableSlots() : 8;
+        String fw = device.getFirmwareVersion() != null ? device.getFirmwareVersion() : DEMO_VIRTUAL_FIRMWARE;
+        BoxAccessLog logEntry = new BoxAccessLog();
+        logEntry.setLockerId(targetLockerId);
+        logEntry.setBoxId(0L);
+        logEntry.setCredentialType("DISCOVERY");
+        logEntry.setResult("ONLINE");
+        logEntry.setMessage(String.format(
+                "Bộ điều khiển kết nối thành công (Tủ demo đã nghiệm thu) · %s · %d ô phần cứng · firmware %s · lúc %s",
+                hwStr, slots, fw, displayTime(LocalDateTime.now())));
+        boxAccessLogRepository.save(logEntry);
+    }
+
     @Transactional
     public GatewayDeviceResponse assign(Long id, AssignGatewayRequest request) {
         GatewayDevice device = repository.findById(id).orElseThrow(() -> new NotFoundException("Gateway", id));
@@ -281,9 +429,17 @@ public class GatewayProvisioningService {
         repository.findByLockerId(lockerId)
                 .filter(other -> !other.getId().equals(device.getId()))
                 .ifPresent(other -> {
-                    throw new BusinessException("LOCKER_ALREADY_ASSIGNED",
-                            "Tủ " + lockerId + " đang gắn thiết bị " + other.getMacAddress() + " — gỡ thiết bị đó trước",
-                            HttpStatus.CONFLICT);
+                    if (isRealGateway(device) && isSimulationGateway(other)) {
+                        // Gắn Pi thật vào tủ từng dùng bộ điều khiển ảo ⇒ nhả bộ điều khiển ảo để Pi thật tiếp quản.
+                        other.setLockerId(null);
+                        other.setSetupStatus("CLEARED");
+                        repository.save(other);
+                        repository.flush();
+                    } else {
+                        throw new BusinessException("LOCKER_ALREADY_ASSIGNED",
+                                "Tủ " + lockerId + " đang gắn thiết bị " + other.getMacAddress() + " — gỡ thiết bị đó trước",
+                                HttpStatus.CONFLICT);
+                    }
                 });
 
         LockerLayoutView layout = layoutLookup.layout(lockerId).orElseThrow(() -> new BusinessException(
@@ -303,6 +459,7 @@ public class GatewayProvisioningService {
         device.setSetupRequestedAt(LocalDateTime.now());
         device.setSetupFinishedAt(null);
         GatewayDevice saved = repository.save(device);
+        evictGuard(lockerId);
 
         // Gửi sau commit: Pi trả lời nhanh (không mở thử ô) có thể tới trước khi commit xong,
         // lúc đó setupCommandId chưa có trong DB và kết quả bị bỏ qua.
@@ -314,6 +471,7 @@ public class GatewayProvisioningService {
     public GatewayDeviceResponse unassign(Long id) {
         GatewayDevice device = repository.findById(id).orElseThrow(() -> new NotFoundException("Gateway", id));
         requireBroker();
+        Long prevLocker = device.getLockerId();
         String commandId = UUID.randomUUID().toString();
         ObjectNode payload = objectMapper.createObjectNode();
         payload.put("action", "CLEAR_SETUP");
@@ -326,6 +484,7 @@ public class GatewayProvisioningService {
         device.setSetupRequestedAt(LocalDateTime.now());
         device.setSetupFinishedAt(null);
         GatewayDevice saved = repository.save(device);
+        evictGuard(prevLocker);
         publishAfterCommit(saved, "iot/" + device.getMacAddress() + "/command/clear-setup", payload);
         return toResponse(saved);
     }

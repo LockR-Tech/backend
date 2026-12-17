@@ -522,5 +522,71 @@ class LockerInstallationServiceTest {
 
         when(installationRepository.findFirstByLockerIdOrderByIdDesc(LOCKER)).thenReturn(Optional.of(installation));
         assertEquals("APPROVED", service.latestForLockerForTechnician(LOCKER).status());
+        verify(iotClient, never()).ensureDemoGateway(anyLong(), any());
+    }
+
+    @Test
+    void approveWithoutRealControllerAutoConnectsDemoGateway() {
+        inProgress();
+        when(iotClient.commissioning(eq(LOCKER), any())).thenReturn(ApiResponse.ok(
+                new IotClient.CommissioningStatus(LOCKER, null, null, null, null, List.of())));
+        for (InstallationCheckItem item : InstallationCheckItem.values()) {
+            if (item.photoRequired()) {
+                service.addPhotos(ID, new InstallationPhotosRequest(item.name(), List.of(photo("p-" + item.name()))),
+                        TECH, false);
+            }
+            service.updateCheck(ID, item.name(), new InstallationCheckRequest("PASSED", null), TECH, false);
+        }
+        service.addPhotos(ID, new InstallationPhotosRequest(null, List.of(photo("s1"), photo("s2"))), TECH, false);
+        service.submit(ID, TECH, false);
+
+        InstallationResponse approved = service.approve(ID, ADMIN);
+
+        assertEquals("APPROVED", approved.status());
+        verify(iotClient).ensureDemoGateway(LOCKER, 2);
+    }
+
+    @Test
+    void demoApprovedLockersExcludesRealAndInstallingLockers() {
+        LockerUnit demoApproved = new LockerUnit();
+        demoApproved.setId(30L);
+        demoApproved.setCode("CAB-30");
+        demoApproved.setStatus("ACTIVE");
+
+        LockerUnit realLocker = new LockerUnit();
+        realLocker.setId(7L);
+        realLocker.setCode("CAB-TU01");
+        realLocker.setStatus("ACTIVE");
+
+        LockerUnit installingLocker = new LockerUnit();
+        installingLocker.setId(31L);
+        installingLocker.setCode("CAB-31");
+        installingLocker.setStatus("INSTALLING");
+
+        LockerInstallation approvedInstall = new LockerInstallation();
+        approvedInstall.setId(5L);
+        approvedInstall.setLockerId(30L);
+        approvedInstall.setStatus(InstallationStatus.APPROVED);
+
+        LockerInstallation realInstall = new LockerInstallation();
+        realInstall.setId(6L);
+        realInstall.setLockerId(7L);
+        realInstall.setStatus(InstallationStatus.APPROVED);
+
+        LockerInstallation openInstall = new LockerInstallation();
+        openInstall.setId(7L);
+        openInstall.setLockerId(31L);
+        openInstall.setStatus(InstallationStatus.IN_PROGRESS);
+
+        when(lockerRepository.findAll()).thenReturn(List.of(demoApproved, realLocker, installingLocker));
+        when(installationRepository.findAllByOrderByIdDesc()).thenReturn(List.of(openInstall, realInstall, approvedInstall));
+        when(boxRepository.findByLockerId(30L)).thenReturn(List.of(box(301L, 1, "AVAILABLE"), box(302L, 2, "AVAILABLE")));
+
+        List<LockerInstallationService.DemoApprovedLocker> result = service.demoApprovedLockers();
+
+        assertEquals(1, result.size());
+        assertEquals(30L, result.get(0).lockerId());
+        assertEquals("CAB-30", result.get(0).code());
+        assertEquals(2, result.get(0).boxCount());
     }
 }

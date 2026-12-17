@@ -42,4 +42,11 @@ public interface LockerClient {
     /// giữ ô. Body: `lockerId`, `openSince` (ISO), `openSeconds`.
     @PostMapping("/internal/boxes/{id}/door-left-open")
     ApiResponse<Map<String, Object>> doorLeftOpen(@PathVariable Long id, @RequestBody Map<String, Object> body);
+
+    /// Danh sách tủ demo đã nghiệm thu cần giữ bộ điều khiển ảo (simulation) online.
+    @GetMapping("/internal/lockers/demo-approved")
+    ApiResponse<List<DemoApprovedLocker>> demoApprovedLockers();
+
+    record DemoApprovedLocker(Long lockerId, String code, int boxCount) {
+    }
 }

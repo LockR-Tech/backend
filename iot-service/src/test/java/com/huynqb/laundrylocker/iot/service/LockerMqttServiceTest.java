@@ -362,6 +362,24 @@ class LockerMqttServiceTest {
         verify(bleOrders).onCabinetEvent(7L, event);
     }
 
+    @Test
+    void simulationGatewayAutoCompletesOpenCommandWhenBrokerOrExternalSilent() throws Exception {
+        GatewayDevice sim = new GatewayDevice();
+        sim.setMacAddress("02:4C:4B:00:00:1E");
+        sim.setHardware("simulation");
+        sim.setLockerId(30L);
+        when(gateways.findByLockerId(30L)).thenReturn(Optional.of(sim));
+        when(context.getBean(GatewayDeviceRepository.class)).thenReturn(gateways);
+        when(client.isConnected()).thenReturn(false);
+
+        JsonNode result = service.sendUnlockCommandAsync(30L, 99L).get(2, TimeUnit.SECONDS);
+
+        assertEquals("SUCCESS", result.path("status").asText());
+        assertEquals("OPEN", result.path("hwState").asText());
+        assertTrue(result.path("simulated").asBoolean());
+        assertEquals(99L, result.path("boxId").asLong());
+    }
+
     private static <T> java.util.List<T> iterableToList(java.util.Iterator<T> iterator) {
         java.util.List<T> list = new java.util.ArrayList<>();
         iterator.forEachRemaining(list::add);

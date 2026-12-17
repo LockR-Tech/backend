@@ -5,6 +5,8 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.huynqb.laundrylocker.iot.dto.BoxStatusUpdateRequest;
 import com.huynqb.laundrylocker.iot.dto.DeviceStatusRequest;
+import com.huynqb.laundrylocker.iot.model.GatewayDevice;
+import com.huynqb.laundrylocker.iot.repository.GatewayDeviceRepository;
 import com.huynqb.laundrylocker.iot.settings.IotRules;
 import jakarta.annotation.PostConstruct;
 import jakarta.annotation.PreDestroy;
@@ -16,6 +18,7 @@ import org.eclipse.paho.mqttv5.client.persist.MemoryPersistence;
 import org.eclipse.paho.mqttv5.common.MqttException;
 import org.eclipse.paho.mqttv5.common.MqttMessage;
 import org.eclipse.paho.mqttv5.common.packet.MqttProperties;
+import org.springframework.beans.BeansException;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.ApplicationContext;
 import org.springframework.stereotype.Service;
@@ -73,6 +76,10 @@ public class LockerMqttService {
     private final ConcurrentHashMap<String, CompletableFuture<JsonNode>> pendingCommands = new ConcurrentHashMap<>();
     /// Mã lệnh iot-service đã gửi (kèm lúc gửi), giữ ít phút để nhận ra cả kết quả đến muộn của chính lệnh đó.
     private final ConcurrentHashMap<String, Long> ownCommands = new ConcurrentHashMap<>();
+    /// Lần gần nhất nhận heartbeat từ bộ điều khiển ngoài (không phải iot-demo-sync), theo lockerId.
+    private final ConcurrentHashMap<Long, Long> externalHeartbeatAt = new ConcurrentHashMap<>();
+    static final long DEMO_COMMAND_FALLBACK_MS = 1500;
+    static final long DEMO_DOOR_CLOSE_SECONDS = 4;
     /// Trạng thái cửa, heartbeat, bản tin cấp phát có thể gọi Feign/DB — xử lý ngoài luồng
     /// callback của Paho để không làm chậm kết quả mở ô đang có người đứng chờ ở tủ.
     private final ExecutorService inbound = Executors.newSingleThreadExecutor(runnable -> {
@@ -319,9 +326,13 @@ public class LockerMqttService {
             return;
         }
         String deviceId = mac != null ? mac : topicLockerId;
+        Long parsedLockerId = parseLongOrNull(topicLockerId);
+        if (parsedLockerId != null && !"iot-demo-sync".equals(text(data, "source"))) {
+            externalHeartbeatAt.put(parsedLockerId, System.currentTimeMillis());
+        }
         String status = data.hasNonNull("status") ? data.get("status").asText() : "ONLINE";
         applicationContext.getBean(IotService.class)
-                .updateStatus(new DeviceStatusRequest(deviceId, parseLongOrNull(topicLockerId), status));
+                .updateStatus(new DeviceStatusRequest(deviceId, parsedLockerId, status));
         if (mac != null) {
             applicationContext.getBean(GatewayProvisioningService.class).touch(mac);
         }
@@ -329,9 +340,14 @@ public class LockerMqttService {
         if (data.hasNonNull("network")) {
             CabinetNetworkCache networks = applicationContext.getBean(CabinetNetworkCache.class);
             if (networks != null) {
-                networks.record(parseLongOrNull(topicLockerId), data.get("network"));
+                networks.record(parsedLockerId, data.get("network"));
             }
         }
+    }
+
+    boolean hasRecentExternalHeartbeat(Long lockerId, long withinSeconds) {
+        Long at = lockerId == null ? null : externalHeartbeatAt.get(lockerId);
+        return at != null && (System.currentTimeMillis() - at) < withinSeconds * 1000L;
     }
 
     /// `cabinet/{lockerId}/locker/{slotIndex}/status` — ưu tiên `boxId` trong payload; Pi không
@@ -513,6 +529,7 @@ public class LockerMqttService {
 
     /// Gửi `cabinet/{lockerId}/command/{command}` và chờ `…/{command}/result` cùng `commandId`
     /// (khớp ở {@link #completeCommand}); quá `unlockWaitSeconds` thì future hỏng với TimeoutException.
+    /// Với tủ demo (`simulation`), nếu không có bộ điều khiển ngoài phản hồi kịp, tự trả kết quả giả lập.
     private CompletableFuture<JsonNode> sendCommandAsync(
             Long lockerId, String command, String commandId, ObjectNode payload) {
         CompletableFuture<JsonNode> future = new CompletableFuture<>();
@@ -521,12 +538,18 @@ public class LockerMqttService {
         ownCommands.put(commandId, sentAt);
         ownCommands.values().removeIf(at -> sentAt - at > TimeUnit.MINUTES.toMillis(10));
 
+        GatewayDevice simGateway = simulationGateway(lockerId);
+        boolean published = false;
         try {
+            if (client == null || !client.isConnected()) {
+                throw new IllegalStateException("MQTT client not connected");
+            }
             MqttMessage message = new MqttMessage(payload.toString().getBytes(StandardCharsets.UTF_8));
             message.setQos(1);
 
             String topic = "cabinet/" + lockerId + "/command/" + command;
             client.publish(topic, message);
+            published = true;
             log.info("Published {} command {} to {}", command.toUpperCase(java.util.Locale.ROOT), commandId, topic);
 
             // Auto cleanup future if not resolved in time
@@ -536,13 +559,127 @@ public class LockerMqttService {
                     log.warn("Command {} timed out", commandId);
                 }
             });
-
         } catch (Exception ex) {
-            log.warn("MQTT publish failed for locker {}: {}", lockerId, ex.getMessage());
-            future.completeExceptionally(ex);
-            pendingCommands.remove(commandId);
+            if (simGateway != null) {
+                log.debug("MQTT publish skipped for demo locker {}: {}", lockerId, ex.getMessage());
+            } else {
+                log.warn("MQTT publish failed for locker {}: {}", lockerId, ex.getMessage());
+                future.completeExceptionally(ex);
+                pendingCommands.remove(commandId);
+                return future;
+            }
+        }
+
+        if (simGateway != null) {
+            long delayMs = published ? DEMO_COMMAND_FALLBACK_MS : 200L;
+            connector.schedule(
+                    () -> completeSimulatedCommand(lockerId, command, commandId, payload, simGateway),
+                    delayMs, TimeUnit.MILLISECONDS);
         }
 
         return future;
+    }
+
+    private GatewayDevice simulationGateway(Long lockerId) {
+        if (lockerId == null || applicationContext == null) {
+            return null;
+        }
+        try {
+            GatewayDeviceRepository repo = applicationContext.getBean(GatewayDeviceRepository.class);
+            if (repo == null) {
+                return null;
+            }
+            return repo.findByLockerId(lockerId)
+                    .filter(GatewayProvisioningService::isSimulationGateway)
+                    .orElse(null);
+        } catch (BeansException ex) {
+            return null;
+        }
+    }
+
+    private void completeSimulatedCommand(
+            Long lockerId, String command, String commandId, ObjectNode payload, GatewayDevice simGateway) {
+        CompletableFuture<JsonNode> pending = pendingCommands.remove(commandId);
+        if (pending == null || pending.isDone()) {
+            return;
+        }
+        ObjectNode reply = objectMapper.createObjectNode();
+        reply.put("commandId", commandId);
+        reply.put("macAddress", simGateway.getMacAddress());
+        reply.put("simulated", true);
+        switch (command.toLowerCase(java.util.Locale.ROOT)) {
+            case "open" -> {
+                reply.put("status", "SUCCESS");
+                reply.put("hwState", "OPEN");
+                if (payload.hasNonNull("boxId")) {
+                    reply.put("boxId", payload.get("boxId").asLong());
+                }
+                if (payload.hasNonNull("slotIndex")) {
+                    reply.put("slotIndex", payload.get("slotIndex").asInt());
+                }
+                reply.put("errorMessage", "Simulated demo: door opened");
+                simulateDemoDoorCycle(lockerId, payload);
+            }
+            case "close" -> {
+                reply.put("status", "SUCCESS");
+                reply.put("hwState", "CLOSED");
+                reply.put("errorMessage", "Simulated demo: door closed");
+            }
+            case "restart", "hw-config", "lid", "lid-jog", "lid-tune" -> {
+                reply.put("status", "ACCEPTED");
+                reply.put("message", "Bộ điều khiển ảo đã nhận lệnh");
+            }
+            case "panel" -> {
+                reply.put("status", "SUCCESS");
+                ObjectNode result = reply.putObject("result");
+                result.putArray("lids");
+                ObjectNode kiosk = result.putObject("kiosk");
+                kiosk.put("mode", "customer");
+                kiosk.put("kioskOnline", true);
+                ObjectNode hardware = result.putObject("hardware");
+                hardware.put("backend", "simulation");
+                hardware.put("simulation", true);
+            }
+            case "wifi" -> {
+                reply.put("status", "SUCCESS");
+                ObjectNode result = reply.putObject("result");
+                ObjectNode current = result.putObject("current");
+                current.put("connected", true);
+                current.put("ssid", "LockR-Demo-WiFi");
+                current.put("signal", 95);
+                result.putArray("visible");
+            }
+            case "kiosk" -> {
+                reply.put("status", "SUCCESS");
+                ObjectNode kiosk = reply.putObject("kiosk");
+                kiosk.put("mode", payload.path("mode").asText("customer"));
+                kiosk.put("kioskOnline", true);
+            }
+            default -> reply.put("status", "SUCCESS");
+        }
+        pending.complete(reply);
+        log.info("Simulated {} reply for demo locker {} (command {})", command.toUpperCase(java.util.Locale.ROOT), lockerId, commandId);
+    }
+
+    private void simulateDemoDoorCycle(Long lockerId, ObjectNode payload) {
+        if (!payload.hasNonNull("boxId")) {
+            return;
+        }
+        long boxId = payload.get("boxId").asLong();
+        inbound.execute(() -> updateDemoBoxState(boxId, lockerId, "OPEN"));
+        connector.schedule(
+                () -> inbound.execute(() -> updateDemoBoxState(boxId, lockerId, "CLOSED")),
+                DEMO_DOOR_CLOSE_SECONDS, TimeUnit.SECONDS);
+    }
+
+    private void updateDemoBoxState(Long boxId, Long lockerId, String hwState) {
+        try {
+            IotService iotService = applicationContext.getBean(IotService.class);
+            if (iotService != null) {
+                iotService.updateBoxStatus(new BoxStatusUpdateRequest(boxId, hwState, lockerId));
+            }
+        } catch (Exception ex) {
+            log.debug("Could not update simulated door state for box {}: {}", boxId, ex.getMessage());
+        }
     }
 }
