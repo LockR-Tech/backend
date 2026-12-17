@@ -140,6 +140,8 @@ public class OrderPaymentEventListener {
             orderService.notifyRenterOrderPaid(saved);
             // F2-G19: phí quá hạn của đơn đang chờ lấy đã trả ⇒ báo người nhận mã cũ dùng lại được.
             orderService.notifyPickupFeePaid(saved, payerId);
+            // F2-G20: phí lưu kho của đơn đã về quầy đã trả ⇒ báo bên còn lại không phải trả nữa.
+            orderService.notifyStorageFeePaid(saved, payerId);
         }
     }
 

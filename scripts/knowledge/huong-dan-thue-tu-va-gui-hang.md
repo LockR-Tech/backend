@@ -119,3 +119,11 @@ Lưu ý khi gia hạn:
 - Trong đơn có trang **Nhận đồ tại quầy** với bản đồ, địa chỉ, số điện thoại quầy và nút chỉ đường. Còn nợ thì **Thanh toán phí lưu kho** trước hoặc trả tại quầy. Đơn có đồ ở kho không tự đóng được trong ứng dụng.
 - Tới quầy, đọc **4 số cuối số điện thoại** của người gửi hoặc người nhận để nhân viên đối chiếu. Còn nợ thì trả tại quầy bằng tiền mặt hoặc chuyển khoản. Nhân viên chụp ảnh trao trả rồi đóng đơn.
 - Người tới nhận không có tên trên đơn cần cho biết họ tên, số điện thoại và lý do.
+
+## Người nhận phải làm gì khi hàng gửi cho mình đã bị chuyển về quầy?
+
+- Trong **Đơn hàng › Hàng chờ nhận**, thẻ đơn có màu **hổ phách** với nhãn **Chờ mang về quầy**, **Đang mang về quầy** hoặc **Chờ nhận tại quầy** và dòng **Chưa nhận hàng** — khác thẻ xanh lá **Đã nhận hàng** của đơn đã lấy xong. Đơn này vẫn nằm trong bộ lọc **Chờ lấy**.
+- Mở đơn: mục **Nhận đồ tại quầy** cho biết hàng đang ở đâu, quầy nào, phí lưu kho còn thiếu và 4 số cuối số điện thoại người nhận cần đọc tại quầy. Bấm **Xem quầy & chỉ đường** để xem bản đồ quầy.
+- **Người gửi chưa trả phí lưu kho kịp?** Người nhận **không cần chờ**: bấm **Trả phí lưu kho …** trong chi tiết đơn nhận và chuyển khoản VietQR. Người gửi được báo là phí đã trả nên không ai trả hai lần. Không muốn trả trên app thì trả tại quầy (tiền mặt hoặc chuyển khoản) khi nhận hàng.
+- Người gửi cũng có thể trả thay trong đơn gửi hàng; khi đó người nhận được báo phí đã trả và chỉ cần tới quầy nhận.
+- Chỉ tới quầy khi có thông báo **hàng đã ở quầy**; tại quầy đọc **4 số cuối số điện thoại người nhận trên đơn** để nhân viên đối chiếu và trao hàng.

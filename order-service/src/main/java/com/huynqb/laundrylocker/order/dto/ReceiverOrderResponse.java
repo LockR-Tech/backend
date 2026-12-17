@@ -43,5 +43,9 @@ public record ReceiverOrderResponse(
         LocalDateTime delegatedAt,
         LocalDateTime createdAt,
         LocalDateTime updatedAt,
-        LocalDateTime completedAt) {
+        LocalDateTime completedAt,
+        /// F2-G20 — đơn EXPIRED (quá hạn quá lâu, đồ chuyển về quầy): AWAITING_RETRIEVAL (còn trong ô, chờ KTV
+        /// lấy ra) | IN_TRANSIT / DELIVERED (đang mang về quầy) | IN_STORAGE (đã ở quầy, tới nhận được). null với
+        /// đơn khác — app phân biệt "đang lưu kho, chưa nhận" với "đã nhận hàng".
+        String storageStage) {
 }

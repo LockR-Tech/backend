@@ -182,7 +182,9 @@ public class ReceiverOrderQueryService {
                 initialDurationHours,
                 charge == null ? null : charge.overtimeFee(),
                 charge == null ? null : charge.amountDue(),
-                charge == null ? null : charge.accessBlockReason());
+                charge == null ? null : charge.accessBlockReason(),
+                storageStageOf(order),
+                charge == null ? null : charge.storagePlace());
     }
 
     /// Hàng đã nằm trong ô và mở được bằng PIN/QR của đơn.
@@ -257,7 +259,17 @@ public class ReceiverOrderQueryService {
                 view.delegateDetails() ? order.getDelegatedAt() : null,
                 order.getCreatedAt(),
                 order.getUpdatedAt(),
-                order.getCompletedAt());
+                order.getCompletedAt(),
+                storageStageOf(order));
+    }
+
+    /// F2-G20 — giai đoạn lưu kho chỉ có nghĩa với đơn EXPIRED. Đơn cũ chưa ghi giai đoạn coi như đã ở quầy
+    /// (giống `CounterPickupStage` của app và `StorageHandoverService`).
+    static String storageStageOf(LockerOrder order) {
+        if (!"EXPIRED".equalsIgnoreCase(order.getStatus())) {
+            return null;
+        }
+        return StringUtils.hasText(order.getStorageStage()) ? order.getStorageStage() : "IN_STORAGE";
     }
 
     /// Số điện thoại của tài khoản gọi; null khi tài khoản chưa có số. Không tra được user-service

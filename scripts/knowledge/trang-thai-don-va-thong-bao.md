@@ -45,6 +45,7 @@ Hết giờ thuê mà chưa lấy thì đơn vẫn **Đang trong tủ** nhưng c
 
 - Cảnh báo **đã quá hạn**: đồ vẫn ở trong ô, có thể đang phát sinh phí. Hãy lấy, gia hạn hoặc trả phí càng sớm càng tốt.
 - Trạng thái **Quá hạn**: đồ đã được chuyển về kho tại quầy, ô và mã cũ không dùng được nữa. Thanh toán phí còn lại trong ứng dụng (nếu có) rồi tới quầy nhận.
+- Ở mục **Hàng chờ nhận** của người nhận, đơn này hiện màu hổ phách theo giai đoạn: **Chờ mang về quầy**, **Đang mang về quầy**, **Chờ nhận tại quầy**, kèm **Chưa nhận hàng**. Chỉ đơn đã lấy xong mới hiện **Đã nhận hàng** màu xanh lá. Người nhận tự trả phí lưu kho được trong chi tiết đơn nhận.
 - Đơn đã lấy đúng hạn không bao giờ bị đánh dấu quá hạn, dù sau đó đã qua mốc hạn.
 
 ## Các trạng thái thanh toán có nghĩa gì?

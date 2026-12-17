@@ -359,6 +359,39 @@ public class OrderService {
         }
     }
 
+    static final String STORAGE_FEE_PAID_TITLE = "Phí lưu kho đã được thanh toán";
+
+    /// F2-G20 — đơn gửi hàng đã chuyển về quầy (EXPIRED) vừa được trả đủ phí lưu kho, bởi người nhận hoặc người
+    /// gửi trả thay. Báo bên còn lại (app) để không ai trả lần hai và người nhận biết tới quầy chỉ cần đọc 4 số
+    /// cuối SĐT. Người nhận chưa có tài khoản ⇒ thư tới email người nhận khai trên đơn. Không bao giờ ném lỗi.
+    public void notifyStorageFeePaid(LockerOrder order, Long payerId) {
+        if (!"EXPIRED".equalsIgnoreCase(order.getStatus()) || !"SEND".equalsIgnoreCase(order.getType())) {
+            return;
+        }
+        Long receiver = firstNonNull(order.getReceiverUserId(), order.getReceiverId());
+        // Đơn cũ chưa ghi giai đoạn lưu kho coi như đã ở quầy.
+        boolean atCounter = order.getStorageStage() == null || STORAGE_IN_STORAGE.equals(order.getStorageStage());
+        String message = storageFeePaidMessage(order, atCounter);
+        if (receiver != null && !receiver.equals(payerId) && !receiver.equals(order.getUserId())) {
+            notifyQuietly(receiver, STORAGE_FEE_PAID_TITLE, message, "ORDER_STORAGE_PAID", order.getId());
+        }
+        if (order.getUserId() != null && !order.getUserId().equals(payerId)) {
+            notifyQuietly(order.getUserId(), STORAGE_FEE_PAID_TITLE, message, "ORDER_STORAGE_PAID", order.getId());
+        }
+        if (receiver == null && StringUtils.hasText(order.getReceiverEmail())) {
+            emailReceiverAfterCommit(order, STORAGE_FEE_PAID_TITLE + " — đơn " + order.getOrderCode(),
+                    () -> "Xin chào" + (StringUtils.hasText(order.getReceiverName()) ? " " + order.getReceiverName().trim() : "")
+                            + ",\n\n" + message + "\n\nLock.R");
+        }
+    }
+
+    static String storageFeePaidMessage(LockerOrder order, boolean atCounter) {
+        return "Phí lưu kho của đơn " + order.getOrderCode() + " đã được thanh toán đủ. "
+                + (atCounter
+                        ? "Hàng đang ở quầy: người nhận tới quầy, đọc 4 số cuối điện thoại để nhân viên đối chiếu và trao hàng."
+                        : "Hàng đang được mang về quầy; người nhận sẽ được báo khi hàng tới quầy để tới nhận.");
+    }
+
     static String pickupFeePaidMessage(LockerOrder order, int graceMinutes) {
         String text = "Phí quá hạn của đơn " + order.getOrderCode() + " đã được thanh toán. "
                 + "Bạn dùng mã lấy hàng đã nhận để mở ô.";
@@ -882,8 +915,12 @@ public class OrderService {
     /// Phí lấy hàng của đơn ở thời điểm đọc — cùng số và cùng luật chặn mà kiosk / Bluetooth dùng.
     ReceiverOrderDetailResponse.PickupCharge pickupCharge(LockerOrder order) {
         BigDecimal overtime = calculatePickupOvertimeFee(order);
+        // F2-G20 — đơn đã chuyển về quầy: người nhận cần biết quầy nào để tới nhận (và trả phí còn thiếu ngay
+        // trên app — payment-service cho người cầm đơn trả hộ như phí quá hạn F2-G19).
+        StoragePlace place = "EXPIRED".equals(order.getStatus()) ? storagePlaceOf(order) : null;
         return new ReceiverOrderDetailResponse.PickupCharge(
-                overtime, amountDueOf(order), OrderAccessPolicy.blockReason(order, rules, LocalDateTime.now(), overtime));
+                overtime, amountDueOf(order), OrderAccessPolicy.blockReason(order, rules, LocalDateTime.now(), overtime),
+                place);
     }
 
     /// Cộng phí quá hạn tính tới lúc này vào đơn (đơn chuyển UNPAID, chỉ thu phần chênh lệch). `actorId` là người

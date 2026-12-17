@@ -477,4 +477,22 @@ class ReceiverOrderQueryServiceTest {
         order.setReceiverUserId(55L);
         return order;
     }
+
+    /// F2-G20 — đơn quá hạn đã chuyển về quầy mang giai đoạn lưu kho để app không hiện nhầm "Đã nhận hàng".
+    @Test
+    void storageStageIsOnlyGivenForOrdersMovedToTheCounter() {
+        LockerOrder stored = new LockerOrder();
+        stored.setStatus("EXPIRED");
+        stored.setStorageStage("IN_TRANSIT");
+        assertEquals("IN_TRANSIT", ReceiverOrderQueryService.storageStageOf(stored));
+
+        // Đơn của luồng cũ không ghi giai đoạn: đồ đã ở quầy.
+        stored.setStorageStage(null);
+        assertEquals("IN_STORAGE", ReceiverOrderQueryService.storageStageOf(stored));
+
+        LockerOrder done = new LockerOrder();
+        done.setStatus("COMPLETED");
+        done.setStorageStage("IN_STORAGE");
+        assertNull(ReceiverOrderQueryService.storageStageOf(done));
+    }
 }

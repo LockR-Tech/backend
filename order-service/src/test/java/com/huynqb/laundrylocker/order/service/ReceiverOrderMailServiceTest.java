@@ -146,7 +146,7 @@ class ReceiverOrderMailServiceTest {
                 (List) f.getOrDefault("timeline", List.of()),
                 (Integer) f.getOrDefault("extendedHours", null),
                 (Integer) f.getOrDefault("initialDurationHours", null),
-                null, null, null);
+                null, null, null, null, null);
     }
 
     private static Map<String, Object> ready() {

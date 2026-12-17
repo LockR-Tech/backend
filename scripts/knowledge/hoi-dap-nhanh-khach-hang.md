@@ -104,6 +104,10 @@ Cách hỏi khác: "trả ô", "không thuê nữa", "lấy đồ ra luôn".
 
 - Tại quầy cửa hàng của tủ. Chờ thông báo **đồ đã ở quầy** (ứng dụng và email); trước đó đồ còn đang được mang về. Mở đơn › **Nhận đồ tại quầy** xem bản đồ và chỉ đường; còn phí thì **Thanh toán phí lưu kho**. Tại quầy đọc **4 số cuối số điện thoại đã đăng ký** để nhân viên đối chiếu.
 
+### Tôi là người nhận, người gửi chưa trả phí lưu kho thì sao?
+
+- Bạn tự trả được, không cần chờ người gửi: **Hàng chờ nhận** › mở đơn (thẻ màu hổ phách, ghi **Chưa nhận hàng**) › **Trả phí lưu kho …** › chuyển khoản VietQR. Người gửi được báo phí đã trả. Hoặc trả tại quầy khi nhận hàng. Tại quầy đọc 4 số cuối số điện thoại người nhận trên đơn.
+
 ## Sự cố và hỗ trợ
 
 ### Ô bị kẹt hoặc hỏng thì báo ở đâu?
