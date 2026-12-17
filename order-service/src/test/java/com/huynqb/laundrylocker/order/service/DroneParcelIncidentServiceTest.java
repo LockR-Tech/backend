@@ -894,6 +894,56 @@ class DroneParcelIncidentServiceTest {
         assertTrue(url.endsWith("&sig=" + DroneCameraLinkSigner.signature(expectedDeviceKey, "DRONE-S550-07", exp)), url);
     }
 
+    @Test
+    void claimAndPresenceUpdatesPersistRecoveryTrailForReview() {
+        DroneRecoveryOfferRepository offerRepo = mock(DroneRecoveryOfferRepository.class);
+        DroneRecoveryTrackPointRepository trackRepo = mock(DroneRecoveryTrackPointRepository.class);
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "offerRepository", offerRepo);
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "trackPointRepository", trackRepo);
+
+        DroneParcelIncident incident = incident("OFFERED");
+        incident.setRecoveryAssignedToUserId(null);
+        incident.setRecoveryOfferedAt(java.time.LocalDateTime.now().minusMinutes(1));
+        com.huynqb.laundrylocker.order.model.DroneRecoveryOffer offer =
+                new com.huynqb.laundrylocker.order.model.DroneRecoveryOffer();
+        offer.setIncidentId(7L);
+        offer.setTechnicianId(44L);
+        offer.setTechnicianType("LOCKER_TECHNICIAN");
+        offer.setDistanceM(320);
+        offer.setRadiusM(5000);
+        offer.setStatus("OFFERED");
+        offer.setOfferedLatitude(10.8401);
+        offer.setOfferedLongitude(106.8081);
+
+        when(incidentRepository.findByIdForUpdate(7L)).thenReturn(Optional.of(incident));
+        when(offerRepo.findByIncidentIdAndTechnicianId(7L, 44L)).thenReturn(Optional.of(offer));
+        when(offerRepo.findByIncidentIdOrderByDistanceMAscIdAsc(7L)).thenReturn(List.of(offer));
+        when(lockerDroneClient.getTechnicianPresence(44L)).thenReturn(com.huynqb.laundrylocker.common.dto.ApiResponse.ok(
+                new com.huynqb.laundrylocker.order.dto.TechnicianPresenceDto(
+                        44L, "LOCKER_TECHNICIAN", true, 10.8405, 106.8085, 6.0)));
+
+        service.claimRecovery(7L, 44L);
+
+        assertEquals(10.8405, offer.getClaimedLatitude());
+        assertEquals(106.8085, offer.getClaimedLongitude());
+
+        ArgumentCaptor<com.huynqb.laundrylocker.order.model.DroneRecoveryTrackPoint> pointCaptor =
+                ArgumentCaptor.forClass(com.huynqb.laundrylocker.order.model.DroneRecoveryTrackPoint.class);
+        verify(trackRepo).save(pointCaptor.capture());
+        assertEquals("CLAIM", pointCaptor.getValue().getSource());
+        assertEquals("ACCEPTED", pointCaptor.getValue().getRecoveryStatus());
+        assertEquals(10.8405, pointCaptor.getValue().getLatitude());
+
+        incident.setRecoveryStatus("SEARCHING");
+        incident.setRecoveryAssignedToUserId(44L);
+        when(incidentRepository.findByRecoveryAssignedToUserIdAndRecoveryStatusIn(eq(44L), any()))
+                .thenReturn(List.of(incident));
+        when(trackRepo.findFirstByIncidentIdOrderByRecordedAtDescIdDesc(7L)).thenReturn(Optional.of(pointCaptor.getValue()));
+
+        service.recordPresenceTrack(44L, 10.8412, 106.8091, 5.0);
+        verify(trackRepo, times(2)).save(any());
+    }
+
     private static LockerOrder policyOrder() {
         LockerOrder order = new LockerOrder();
         order.setId(21L);

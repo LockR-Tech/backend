@@ -16,6 +16,7 @@ import java.util.List;
 public class RabbitConfig {
 
     public static final String ORDER_PAYMENT_QUEUE = "order.payment.events";
+    public static final String TECHNICIAN_PRESENCE_QUEUE = "order.technician.presence.events";
 
     @Bean
     TopicExchange laundryEventsExchange() {
@@ -41,6 +42,19 @@ public class RabbitConfig {
         return BindingBuilder.bind(orderPaymentEventsQueue)
                 .to(laundryEventsExchange)
                 .with(DomainEventNames.PAYMENT_FAILED);
+    }
+
+    @Bean
+    Queue technicianPresenceEventsQueue() {
+        return new Queue(TECHNICIAN_PRESENCE_QUEUE, true);
+    }
+
+    @Bean
+    Binding technicianPresenceUpdatedBinding(
+            Queue technicianPresenceEventsQueue, TopicExchange laundryEventsExchange) {
+        return BindingBuilder.bind(technicianPresenceEventsQueue)
+                .to(laundryEventsExchange)
+                .with(DomainEventNames.TECHNICIAN_PRESENCE_UPDATED);
     }
 
     @Bean

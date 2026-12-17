@@ -27,6 +27,10 @@ public interface DroneParcelIncidentRepository extends JpaRepository<DroneParcel
     List<DroneParcelIncident> findByRecoveryAssignedToUserIdOrderByCreatedAtDesc(Long userId);
     List<DroneParcelIncident> findByRecoveryAssignedToUserIdOrderByUpdatedAtDesc(Long userId);
 
+    /// Các sự cố KTV đang tiếp nhận / tìm kiếm để lưu lại hành trình GPS phục vụ tracking & xem lại.
+    List<DroneParcelIncident> findByRecoveryAssignedToUserIdAndRecoveryStatusIn(
+            Long recoveryAssignedToUserId, java.util.Collection<String> recoveryStatuses);
+
     /// Sự cố liên quan tới một KTV drone: người báo, người được giao thu hồi, hoặc người đã tiếp
     /// nhận chuyến bay có sự cố.
     @Query("select i from DroneParcelIncident i where i.reportedByUserId = :userId"

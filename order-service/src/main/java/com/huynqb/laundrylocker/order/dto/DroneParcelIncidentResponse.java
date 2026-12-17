@@ -90,5 +90,7 @@ public record DroneParcelIncidentResponse(
         Integer recoveryOfferRadiusM,
         LocalDateTime recoveryOfferedAt,
         /// KTV được báo, gần nhất trước: OFFERED (đang chờ) | CLAIMED (người nhận) | WITHDRAWN (đã rút).
-        List<DroneRecoveryOfferResponse> recoveryOffers) {
+        List<DroneRecoveryOfferResponse> recoveryOffers,
+        /// Hành trình toạ độ GPS đã lưu của KTV trong quá trình nhận việc, di chuyển và thu hồi.
+        List<DroneRecoveryTrackPointResponse> recoveryTrackPoints) {
 }
