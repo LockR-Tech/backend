@@ -65,4 +65,8 @@ public interface LockerDroneClient {
     ApiResponse<Object> recordDroneIotLog(
             @PathVariable("id") Long id,
             @RequestBody com.huynqb.laundrylocker.order.dto.CreateDroneIotLogDto request);
+
+    @GetMapping("/internal/technicians/{userId}/presence")
+    ApiResponse<com.huynqb.laundrylocker.order.dto.TechnicianPresenceDto> getTechnicianPresence(
+            @PathVariable("userId") Long userId);
 }

@@ -133,6 +133,10 @@ public class DroneParcelIncidentService {
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private DroneRecoveryOfferRepository offerRepository;
 
+    /// Mốc toạ độ GPS quá trình thu hồi (không bắt buộc trong unit test cũ).
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private DroneRecoveryTrackPointRepository trackPointRepository;
+
     /// Ghi nhật ký thư sau commit cần giao dịch riêng (không có trong unit test ⇒ ghi thẳng).
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private PlatformTransactionManager transactionManager;
@@ -640,6 +644,12 @@ public class DroneParcelIncidentService {
             incident.setStatus("RECOVERY_IN_PROGRESS");
         }
         incidentRepository.save(incident);
+        TechnicianPresenceDto actionPresence = resolveTechPresence(actorUserId, null);
+        if (actionPresence != null) {
+            recordTrackPoint(incident.getId(), actorUserId, incident.getRecoveryStatus(),
+                    "ACCEPT".equals(action) ? "ACCEPT" : "START_SEARCHING",
+                    actionPresence.latitude(), actionPresence.longitude(), actionPresence.accuracyM());
+        }
         timeline(incident, "RECOVERY_" + action, previous, incident.getRecoveryStatus(), actorUserId, null, null);
         recordRecoveryAudit("ACCEPT".equals(action) ? "RECOVERY_ACCEPTED" : "RECOVERY_STARTED",
                 incident, previous, incident.getRecoveryStatus(), null, actorUserId, null);
@@ -682,6 +692,8 @@ public class DroneParcelIncidentService {
                 : "NOT_FOUND".equals(outcome) ? "LOST" : "RECOVERY_PENDING");
         incident.setStatus("AWAITING_ADMIN_REVIEW");
         incidentRepository.save(incident);
+        recordTrackPoint(incident.getId(), actorUserId, "SUBMITTED", "SUBMIT",
+                request.latitude(), request.longitude(), request.gpsAccuracyM());
         timeline(incident, "RECOVERY_SUBMITTED", "SEARCHING", "SUBMITTED", actorUserId, request.note(), null);
         recordRecoveryAudit("RECOVERY_SUBMITTED", incident, "SEARCHING", outcome, request.note(), actorUserId, null);
         String code = incident.getIncidentCode();
@@ -810,6 +822,13 @@ public class DroneParcelIncidentService {
         incident.setRecoveryLockerId(request.responsibilityLockerId());
         incident.setRecoveryStatus("ASSIGNED");
         incidentRepository.save(incident);
+        DroneRecoveryOffer existingOffer = offerRepository == null ? null
+                : offerRepository.findByIncidentIdAndTechnicianId(incident.getId(), request.technicianId()).orElse(null);
+        TechnicianPresenceDto assignedPresence = resolveTechPresence(request.technicianId(), existingOffer);
+        if (assignedPresence != null) {
+            recordTrackPoint(incident.getId(), request.technicianId(), "ASSIGNED", "ASSIGN",
+                    assignedPresence.latitude(), assignedPresence.longitude(), assignedPresence.accuracyM());
+        }
         // F1-G30 — admin chọn người trên bản đồ ⇒ lời mời còn treo của các KTV khác rút lại.
         List<Long> withdrawn = withdrawOffers(incident.getId(), request.technicianId());
         timeline(incident, "RECOVERY_ASSIGNED", null, "ASSIGNED", adminUserId, request.note(),
@@ -856,6 +875,11 @@ public class DroneParcelIncidentService {
         }
         offer.setStatus(DroneRecoveryOffer.CLAIMED);
         offer.setRespondedAt(LocalDateTime.now());
+        TechnicianPresenceDto claimPresence = resolveTechPresence(actorUserId, offer);
+        if (claimPresence != null) {
+            offer.setClaimedLatitude(claimPresence.latitude());
+            offer.setClaimedLongitude(claimPresence.longitude());
+        }
         offerRepository.save(offer);
         List<Long> withdrawn = withdrawOffers(incidentId, actorUserId);
         String previous = incident.getRecoveryStatus();
@@ -863,6 +887,10 @@ public class DroneParcelIncidentService {
         incident.setRecoveryLockerId(offer.getResponsibilityLockerId());
         incident.setRecoveryStatus("ACCEPTED");
         incidentRepository.save(incident);
+        if (claimPresence != null) {
+            recordTrackPoint(incident.getId(), actorUserId, "ACCEPTED", "CLAIM",
+                    claimPresence.latitude(), claimPresence.longitude(), claimPresence.accuracyM());
+        }
         String distance = String.format(Locale.ROOT, "%.1f km", offer.getDistanceM() / 1000.0);
         timeline(incident, "RECOVERY_CLAIMED", previous, "ACCEPTED", actorUserId,
                 "KTV nhận việc thu hồi (cách điểm sự cố ~" + distance + ")",
@@ -946,6 +974,8 @@ public class DroneParcelIncidentService {
             offer.setDistanceM(candidate.distanceM() == null ? 0 : candidate.distanceM());
             offer.setRadiusM(radius);
             offer.setResponsibilityLockerId(candidate.responsibilityLockerId());
+            offer.setOfferedLatitude(candidate.latitude());
+            offer.setOfferedLongitude(candidate.longitude());
             offer.setStatus(DroneRecoveryOffer.OFFERED);
             offers.add(offer);
         }
@@ -1506,7 +1536,110 @@ public class DroneParcelIncidentService {
                 incident.isAutoDetected(),
                 incident.getRecoveryOfferRadiusM(),
                 incident.getRecoveryOfferedAt(),
-                offerResponses(incident, lookups));
+                offerResponses(incident, lookups),
+                trackPointResponses(incident));
+    }
+
+    /// Lưu lại toạ độ GPS liên tục khi KTV di chuyển trong ca thu hồi (ASSIGNED / ACCEPTED / SEARCHING).
+    @Transactional
+    public void recordPresenceTrack(Long userId, Double latitude, Double longitude, Double accuracyM) {
+        if (trackPointRepository == null || userId == null || !isValidCoordinate(latitude, longitude)) {
+            return;
+        }
+        List<DroneParcelIncident> active = incidentRepository.findByRecoveryAssignedToUserIdAndRecoveryStatusIn(
+                userId, Set.of("ASSIGNED", "ACCEPTED", "SEARCHING"));
+        for (DroneParcelIncident incident : active) {
+            recordTrackPoint(incident.getId(), userId, incident.getRecoveryStatus(), "PRESENCE",
+                    latitude, longitude, accuracyM);
+        }
+    }
+
+    private List<DroneRecoveryTrackPointResponse> trackPointResponses(DroneParcelIncident incident) {
+        if (trackPointRepository == null || incident.getId() == null) {
+            return List.of();
+        }
+        return trackPointRepository.findByIncidentIdOrderByRecordedAtAscIdAsc(incident.getId()).stream()
+                .map(tp -> new DroneRecoveryTrackPointResponse(
+                        tp.getId(), tp.getTechnicianId(), tp.getRecoveryStatus(), tp.getSource(),
+                        tp.getLatitude(), tp.getLongitude(), tp.getAccuracyM(), tp.getRecordedAt()))
+                .toList();
+    }
+
+    private TechnicianPresenceDto resolveTechPresence(Long technicianId, DroneRecoveryOffer offerFallback) {
+        if (technicianId != null) {
+            try {
+                var resp = lockerDroneClient.getTechnicianPresence(technicianId);
+                TechnicianPresenceDto dto = resp == null ? null : resp.data();
+                if (dto != null && isValidCoordinate(dto.latitude(), dto.longitude())) {
+                    return dto;
+                }
+            } catch (RuntimeException ignored) {
+                // Service presence tạm không trả được — thử dùng toạ độ lúc offer bên dưới.
+            }
+        }
+        if (offerFallback != null
+                && isValidCoordinate(offerFallback.getOfferedLatitude(), offerFallback.getOfferedLongitude())) {
+            return new TechnicianPresenceDto(
+                    technicianId,
+                    offerFallback.getTechnicianType(),
+                    true,
+                    offerFallback.getOfferedLatitude(),
+                    offerFallback.getOfferedLongitude(),
+                    null);
+        }
+        return null;
+    }
+
+    private void recordTrackPoint(
+            Long incidentId, Long technicianId, String recoveryStatus, String source,
+            Double latitude, Double longitude, Double accuracyM) {
+        if (trackPointRepository == null || incidentId == null || technicianId == null
+                || !isValidCoordinate(latitude, longitude)) {
+            return;
+        }
+        if ("PRESENCE".equals(source)) {
+            if (trackPointRepository.countByIncidentId(incidentId) >= 500) {
+                return;
+            }
+            DroneRecoveryTrackPoint last = trackPointRepository
+                    .findFirstByIncidentIdOrderByRecordedAtDescIdDesc(incidentId)
+                    .orElse(null);
+            if (last != null) {
+                double movedMeters = distanceMeters(last.getLatitude(), last.getLongitude(), latitude, longitude);
+                boolean recent = last.getRecordedAt() != null
+                        && last.getRecordedAt().isAfter(LocalDateTime.now().minusSeconds(15));
+                if (movedMeters < 5.0 && recent) {
+                    return;
+                }
+            }
+        }
+        DroneRecoveryTrackPoint point = new DroneRecoveryTrackPoint();
+        point.setIncidentId(incidentId);
+        point.setTechnicianId(technicianId);
+        point.setRecoveryStatus(recoveryStatus == null ? "OPEN" : recoveryStatus);
+        point.setSource(source);
+        point.setLatitude(latitude);
+        point.setLongitude(longitude);
+        point.setAccuracyM(accuracyM);
+        trackPointRepository.save(point);
+    }
+
+    private static boolean isValidCoordinate(Double lat, Double lng) {
+        return lat != null && lng != null
+                && Double.isFinite(lat) && Double.isFinite(lng)
+                && lat >= -90.0 && lat <= 90.0
+                && lng >= -180.0 && lng <= 180.0
+                && !(Math.abs(lat) < 1e-6 && Math.abs(lng) < 1e-6);
+    }
+
+    private static double distanceMeters(double lat1, double lon1, double lat2, double lon2) {
+        double earthR = 6_371_000.0;
+        double dLat = Math.toRadians(lat2 - lat1);
+        double dLon = Math.toRadians(lon2 - lon1);
+        double a = Math.sin(dLat / 2) * Math.sin(dLat / 2)
+                + Math.cos(Math.toRadians(lat1)) * Math.cos(Math.toRadians(lat2))
+                * Math.sin(dLon / 2) * Math.sin(dLon / 2);
+        return 2 * earthR * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
     }
 
     /// F1-G30 — KTV được báo đi thu hồi, gần nhất trước (bản đồ admin tô người được báo, app KTV thấy lời mời của mình).
@@ -1522,7 +1655,9 @@ public class DroneParcelIncidentService {
                             offer.getTechnicianId(), offer.getTechnicianType(),
                             user == null ? null : user.fullName(), user == null ? null : user.imageUrl(),
                             offer.getDistanceM(), offer.getRadiusM(),
-                            offer.getStatus(), offer.getOfferedAt(), offer.getRespondedAt());
+                            offer.getStatus(), offer.getOfferedAt(), offer.getRespondedAt(),
+                            offer.getOfferedLatitude(), offer.getOfferedLongitude(),
+                            offer.getClaimedLatitude(), offer.getClaimedLongitude());
                 })
                 .toList();
     }

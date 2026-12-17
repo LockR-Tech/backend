@@ -15,5 +15,9 @@ public record DroneRecoveryOfferResponse(
         /// OFFERED | CLAIMED | WITHDRAWN
         String status,
         LocalDateTime offeredAt,
-        LocalDateTime respondedAt) {
+        LocalDateTime respondedAt,
+        Double offeredLatitude,
+        Double offeredLongitude,
+        Double claimedLatitude,
+        Double claimedLongitude) {
 }

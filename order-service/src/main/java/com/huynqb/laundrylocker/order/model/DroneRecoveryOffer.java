@@ -41,6 +41,14 @@ public class DroneRecoveryOffer {
     private LocalDateTime offeredAt;
     @Column(name = "responded_at")
     private LocalDateTime respondedAt;
+    @Column(name = "offered_latitude")
+    private Double offeredLatitude;
+    @Column(name = "offered_longitude")
+    private Double offeredLongitude;
+    @Column(name = "claimed_latitude")
+    private Double claimedLatitude;
+    @Column(name = "claimed_longitude")
+    private Double claimedLongitude;
 
     @PrePersist
     void onCreate() {

@@ -747,6 +747,11 @@ public class LockerController {
         return ApiResponse.ok(presenceService.getActivePresences(type));
     }
 
+    @GetMapping("/internal/technicians/{userId}/presence")
+    public ApiResponse<TechnicianPresenceResponse> internalTechnicianPresence(@PathVariable Long userId) {
+        return ApiResponse.ok(presenceService.getPresence(userId, null));
+    }
+
     // ---- Drone fleet (role DRONE_TECHNICIAN/ADMIN qua gateway) ----
 
     // Phiếu sự cố Drone có route riêng để KTV Drone không thể đọc/xử lý phiếu Kiosk.
