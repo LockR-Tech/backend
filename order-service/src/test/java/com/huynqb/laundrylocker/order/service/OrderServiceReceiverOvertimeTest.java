@@ -157,6 +157,41 @@ class OrderServiceReceiverOvertimeTest {
         assertTrue(sent.getValue().message().contains("15 phút"));
     }
 
+    /// F2-G20 — đơn đã chuyển về quầy: người nhận trả phí lưu kho ⇒ người gửi được báo, khỏi trả lần hai.
+    @Test
+    void receiverPayingTheStorageFeeTellsTheSender() {
+        order.setStatus("EXPIRED");
+        order.setStorageStage("IN_STORAGE");
+
+        orderService.notifyStorageFeePaid(order, RECEIVER);
+
+        ArgumentCaptor<NotificationRequest> sent = ArgumentCaptor.forClass(NotificationRequest.class);
+        verify(notificationClient).requestNotification(sent.capture());
+        assertEquals(SENDER, sent.getValue().userId());
+        assertEquals("ORDER_STORAGE_PAID", sent.getValue().type());
+        assertTrue(sent.getValue().message().contains("4 số cuối"));
+    }
+
+    @Test
+    void senderPayingTheStorageFeeTellsTheReceiverTheItemsAreStillOnTheWay() {
+        order.setStatus("EXPIRED");
+        order.setStorageStage("AWAITING_RETRIEVAL");
+
+        orderService.notifyStorageFeePaid(order, SENDER);
+
+        ArgumentCaptor<NotificationRequest> sent = ArgumentCaptor.forClass(NotificationRequest.class);
+        verify(notificationClient).requestNotification(sent.capture());
+        assertEquals(RECEIVER, sent.getValue().userId());
+        assertTrue(sent.getValue().message().contains("đang được mang về quầy"));
+    }
+
+    @Test
+    void storageFeeNoticeIsOnlyForOrdersAtTheCounter() {
+        orderService.notifyStorageFeePaid(order, SENDER);
+
+        verify(notificationClient, never()).requestNotification(any());
+    }
+
     @Test
     void receiverPayingThemselvesGetsNoExtraNotice() {
         orderService.assessOvertimeForReceiver(21L, RECEIVER);

@@ -98,9 +98,19 @@ public record ReceiverOrderDetailResponse(
         /// Số còn phải trả của đơn (đã gồm phí quá hạn đã chốt); null khi nơi gọi không tính phí.
         BigDecimal amountDue,
         /// Lý do mã lấy hàng đang bị từ chối (`OrderAccessPolicy`, vd `OVERTIME_FEE_UNPAID`); null khi mở được.
-        String accessBlockReason) {
+        String accessBlockReason,
+        /// F2-G20 — giai đoạn lưu kho của đơn EXPIRED (như `ReceiverOrderResponse#storageStage`); null với đơn khác.
+        String storageStage,
+        /// F2-G20 — quầy nhận đồ của đơn EXPIRED (bản đồ, chỉ đường, gọi quầy); null khi không tra được / đơn khác.
+        StoragePlace storagePlace) {
 
     /// Phí lấy hàng của đơn ở thời điểm đọc — order-service tính (`OrderService#pickupCharge`).
-    public record PickupCharge(BigDecimal overtimeFee, BigDecimal amountDue, String accessBlockReason) {
+    /// `storagePlace` chỉ có với đơn EXPIRED (đồ đang về / đã ở quầy).
+    public record PickupCharge(
+            BigDecimal overtimeFee, BigDecimal amountDue, String accessBlockReason, StoragePlace storagePlace) {
+
+        public PickupCharge(BigDecimal overtimeFee, BigDecimal amountDue, String accessBlockReason) {
+            this(overtimeFee, amountDue, accessBlockReason, null);
+        }
     }
 }

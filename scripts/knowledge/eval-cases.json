@@ -178,5 +178,7 @@
   {"question": "Phí gửi hàng vào ô vali bao nhiêu, có đắt hơn ô thường không?", "roles": ["CUSTOMER"], "expectedDocumentTitle": "Bảng giá và thời hạn đang áp dụng", "mustRefuse": false},
   {"question": "Người nhận lấy hàng trễ, kiosk báo đơn đã quá hạn lấy hàng thì trả phí quá hạn ở đâu?", "roles": ["CUSTOMER"], "expectedDocumentTitle": "Chi tiết chức năng thuê tủ và gửi hàng Lock.R", "mustRefuse": false},
   {"question": "Người gửi có trả phí quá hạn thay người nhận được không?", "roles": ["CUSTOMER"], "expectedDocumentTitle": "Chi tiết chức năng thuê tủ và gửi hàng Lock.R", "mustRefuse": false},
-  {"question": "Đứng ở tủ nhập mã lấy hàng mà kiosk báo quá hạn, có trả phí ngay trên kiosk được không?", "roles": ["CUSTOMER"], "expectedDocumentTitle": "Hướng dẫn dùng màn hình kiosk tại tủ", "mustRefuse": false}
+  {"question": "Đứng ở tủ nhập mã lấy hàng mà kiosk báo quá hạn, có trả phí ngay trên kiosk được không?", "roles": ["CUSTOMER"], "expectedDocumentTitle": "Hướng dẫn dùng màn hình kiosk tại tủ", "mustRefuse": false},
+  {"question": "Tôi là người nhận, hàng bị chuyển về quầy mà người gửi chưa trả phí lưu kho thì tôi phải làm sao?", "roles": ["CUSTOMER"], "expectedDocumentTitle": "Chi tiết chức năng thuê tủ và gửi hàng Lock.R", "mustRefuse": false},
+  {"question": "Sao đơn trong Hàng chờ nhận hiện màu vàng cam ghi Chưa nhận hàng, Chờ nhận tại quầy?", "roles": ["CUSTOMER"], "expectedDocumentTitle": "Chi tiết chức năng thuê tủ và gửi hàng Lock.R", "mustRefuse": false}
 ]

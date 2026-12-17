@@ -57,7 +57,7 @@ Màn hình đơn trong ứng dụng **tự cập nhật** khi trạng thái đ�
 2. Tại tủ, nhập mã trên kiosk hoặc đưa mã QR vào; đứng cạnh tủ thì có thể bấm **Mở … lấy hàng** ngay trên ứng dụng.
 3. Lấy hết hàng và đóng kín cửa. Mở ô lấy hàng được tính là đã nhận: đơn chuyển sang **Hoàn tất** và mã hết hiệu lực.
 
-Hàng chưa được bỏ vào ô thì chưa có mã lấy hàng. Đơn đã quá hạn lấy có thể phát sinh phí; khi đó nhờ người gửi mở đơn để gia hạn giữ hàng.
+Hàng chưa được bỏ vào ô thì chưa có mã lấy hàng. Đơn đã quá hạn lấy có thể phát sinh phí: người nhận tự trả ngay trên ứng dụng hoặc kiosk, hoặc người gửi trả thay. Để quá hạn quá lâu thì hàng được chuyển về quầy cửa hàng của tủ: thẻ đơn chuyển màu hổ phách, ghi **Chưa nhận hàng**; mở đơn › **Nhận đồ tại quầy** để xem quầy, trả phí lưu kho (không cần chờ người gửi) và tới quầy nhận bằng 4 số cuối số điện thoại người nhận.
 
 ## Người gửi có huỷ, đổi mã hay gia hạn giữ hàng được không?
 
