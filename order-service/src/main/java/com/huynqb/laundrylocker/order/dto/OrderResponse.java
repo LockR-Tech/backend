@@ -139,4 +139,37 @@ public record OrderResponse(
                 dronePickupCode, pendingExtensionHours, pendingExtensionFee, extendedHours, initialDurationHours,
                 storageStage, storagePlace, rentalCellType);
     }
+
+    /// Trả thông tin tủ/ô nguồn cho kiosk (`iot-service`) khi KTV nhập PIN mở ô lấy kiện giao lại.
+    public OrderResponse forSourceBoxKioskLookup(Long kioskLockerId, Long boxId) {
+        return new OrderResponse(
+                id, orderCode, userId, receiverId, kioskLockerId != null ? kioskLockerId : lockerId,
+                boxId != null ? boxId : sendBoxId, null, storeId, staffId, type,
+                serviceCategory, status, deliveryStage, pinCode, qrToken, actualWeight, weightUnit, extraFee, discount,
+                totalPrice, originalPrice, promotionCode, appliedPromotionCodes, nextAction, nextActionMessage,
+                paymentRequired, paymentStatus, overtime, pickupDeadline, returnedAt, completedAt, createdAt,
+                updatedAt, orderDetails, receiverName, receiverPhone, receiverEmail, customerNote, deliveryAddress,
+                rentalDurationHours, null, pickupOvertimeFee, paidAmount, amountDue, milestones, parcel,
+                paidAt, dropOpenedAt, intendedReceiveAt, delegateName, delegatePhone, delegateNote, delegatedAt,
+                sourceLockerId, destinationLockerId, routeDistanceMeters, parcelDroppedAt, parcelReturnedAt,
+                deliveryBlockReason, deliveryBlockReasonLabel, deliveryBlockedAt, failureReason, failureReasonLabel,
+                failedAt, pointsUsed, pointsDiscount, overtimeRatePerHour, overtimeCapped, boxIncidentOpenedAt,
+                dronePickupCode, pendingExtensionHours, pendingExtensionFee, extendedHours, initialDurationHours,
+                storageStage, storagePlace, rentalCellType);
+    }
+
+    /// Phản hồi chuẩn cho `iot-service` khi KTV nhập PIN trực tiếp tại tủ kiosk để cất/lấy kiện sự cố.
+    public static OrderResponse forIncidentCustody(
+            Long orderId, String incidentCode, Long lockerId, Long boxId, String pinCode) {
+        return new OrderResponse(
+                orderId, incidentCode, null, null, lockerId, boxId, null, null, null, "DRONE_RECOVERY",
+                "DRONE_RECOVERY", "INCIDENT_CUSTODY", null, pinCode, null, null, null, BigDecimal.ZERO,
+                BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, null, null, null, null,
+                Boolean.FALSE, "PAID", Boolean.FALSE, null, null, null, null, null, List.of(),
+                null, null, null, null, null, null, null, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO,
+                List.of(), null, null, null, null, null, null, null, null,
+                lockerId, null, null, null, null, null, null, null, null, null, null,
+                0, BigDecimal.ZERO, BigDecimal.ZERO, false, null, null, null, null, null, null,
+                null, null, null);
+    }
 }

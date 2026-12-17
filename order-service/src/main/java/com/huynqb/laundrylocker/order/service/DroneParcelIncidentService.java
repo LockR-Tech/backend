@@ -11,6 +11,7 @@ import com.huynqb.laundrylocker.common.media.CloudinaryMediaStorage;
 import com.huynqb.laundrylocker.common.media.MediaPurpose;
 import com.huynqb.laundrylocker.common.media.VerifiedMedia;
 import com.huynqb.laundrylocker.common.security.UserRoles;
+import com.huynqb.laundrylocker.order.client.LockerCellClient;
 import com.huynqb.laundrylocker.order.client.LockerClient;
 import com.huynqb.laundrylocker.order.client.LockerDroneClient;
 import com.huynqb.laundrylocker.order.client.LockerLookupClient;
@@ -89,6 +90,9 @@ public class DroneParcelIncidentService {
     @Autowired(required = false)
     private ObjectProvider<ActionLog> actionLog;
 
+    @Autowired(required = false)
+    private DroneDemoFlightLogService demoFlightLogs;
+
     private void recordRecoveryAudit(
             String action, DroneParcelIncident incident, String from, String to, String note, Long actorUserId, String roles) {
         ActionLog logger = actionLog == null ? null : actionLog.getIfAvailable();
@@ -128,6 +132,15 @@ public class DroneParcelIncidentService {
     /// Chọn trạm bay nhận kiện rơi đã tìm thấy (không có trong unit test cũ ⇒ bỏ qua bước điều phối).
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private DroneSourceLockerSelector stationSelector;
+
+    private static final java.security.SecureRandom CUSTODY_PIN_RANDOM = new java.security.SecureRandom();
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private LockerCellClient lockerCellClient;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    @org.springframework.context.annotation.Lazy
+    private OrderService orderService;
 
     /// F1-G30 — lời mời thu hồi cho KTV trong bán kính (không có trong unit test cũ ⇒ giao thẳng như trước).
     @org.springframework.beans.factory.annotation.Autowired(required = false)
@@ -377,6 +390,13 @@ public class DroneParcelIncidentService {
                     "Chưa tạo được phiếu kiểm tra/thu hồi bên tủ — admin phân công KTV thu hồi bằng tay", null);
         }
         recordOfferTimeline(incident, offers);
+        if (demoFlightLogs != null) {
+            try {
+                demoFlightLogs.recordForIncidentIfOffline(incident, mission, order);
+            } catch (Exception ignored) {
+                // Demo blackbox logging must never block incident creation.
+            }
+        }
         DroneParcelIncident created = incident;
         IncidentTicketBundle createdTickets = tickets;
         List<DroneRecoveryOffer> createdOffers = offers == null ? List.of() : offers;
@@ -763,22 +783,28 @@ public class DroneParcelIncidentService {
         incident.setRecoveryStationLongitude(locker.longitude());
         incident.setRecoveryStationDistanceM(selected.distanceMeters());
         incident.setRecoveryStationDroneAvailable(selected.droneAvailable());
+        allocateRecoveryBox(incident, locker, adminUserId);
         incidentRepository.save(incident);
         String stationName = incident.getRecoveryStationName();
         String distance = String.format(Locale.ROOT, "%.1f km", selected.distanceMeters() / 1000.0);
+        String boxHint = incident.getRecoveryBoxNumber() != null
+                ? " · Ô tủ #" + incident.getRecoveryBoxNumber() + " (PIN: " + incident.getRecoveryBoxPin() + ")"
+                : "";
         timeline(incident, "RECOVERY_STATION_DISPATCHED", null, null, adminUserId,
-                "Điều phối kiện về trạm " + stationName + " (cách nơi tìm thấy ~" + distance + ")"
+                "Điều phối kiện về trạm " + stationName + " (cách nơi tìm thấy ~" + distance + ")" + boxHint
                         + (selected.droneAvailable() ? "" : " — trạm đang hết drone, kiện chờ drone tại trạm"),
                 json(Map.of("previousLockerId", previousLocker == null ? "" : previousLocker,
                         "stationLockerId", locker.id(), "distanceMeters", selected.distanceMeters(),
-                        "droneAvailable", selected.droneAvailable())));
+                        "droneAvailable", selected.droneAvailable(),
+                        "recoveryBoxId", incident.getRecoveryBoxId() == null ? "" : incident.getRecoveryBoxId(),
+                        "recoveryBoxNumber", incident.getRecoveryBoxNumber() == null ? "" : incident.getRecoveryBoxNumber())));
         Long technicianId = incident.getRecoveryAssignedToUserId();
         String address = StringUtils.hasText(locker.address()) ? " — " + locker.address() : "";
         boolean droneAvailable = selected.droneAvailable();
         afterCommit(() -> {
             notifyStaffQuietly(technicianId, "Mang kiện tới trạm " + stationName,
                     "Sự cố " + code + ": mang kiện tới trạm " + stationName + address + " (~" + distance
-                            + "), rồi xác nhận bàn giao tại trạm.",
+                            + ")" + boxHint + ", rồi xác nhận bàn giao tại trạm.",
                     "DRONE_PARCEL_RECOVERY_STATION", incidentId);
             if (!droneAvailable) {
                 notifyAdminsQuietly("Trạm nhận kiện đang hết drone",
@@ -1124,10 +1150,150 @@ public class DroneParcelIncidentService {
         incident.setReturnedToHubByUserId(actorUserId);
         incident.setRecoveryStatus("CLOSED");
         incident.setParcelStatus("RETURNED_TO_HUB");
+        if (incident.getRecoveryBoxId() != null) {
+            try {
+                lockerClient.occupyBox(incident.getRecoveryBoxId());
+            } catch (Exception ex) {
+                log.warn("Could not occupy recovery box {} for incident {}: {}",
+                        incident.getRecoveryBoxId(), incident.getIncidentCode(), ex.getMessage());
+            }
+            incident.setRecoveryBoxDepositedAt(LocalDateTime.now());
+        }
         incidentRepository.save(incident);
-        timeline(incident, "PARCEL_RETURNED_TO_HUB", "VERIFIED", "CLOSED", actorUserId, null, null);
-        recordRecoveryAudit("PARCEL_RETURNED_TO_HUB", incident, "VERIFIED", "CLOSED", null, actorUserId, roles);
+        String boxNote = incident.getRecoveryBoxNumber() != null
+                ? "KTV đã cất kiện vào ô #" + incident.getRecoveryBoxNumber()
+                        + (incident.getRecoveryStationName() != null ? " tại trạm " + incident.getRecoveryStationName() : "")
+                : null;
+        timeline(incident, "PARCEL_RETURNED_TO_HUB", "VERIFIED", "CLOSED", actorUserId, boxNote, null);
+        recordRecoveryAudit("PARCEL_RETURNED_TO_HUB", incident, "VERIFIED", "CLOSED", boxNote, actorUserId, roles);
+        if (rules.droneIncidentRequireStorageReceiptConfirmation()) {
+            Long idCopy = incident.getId();
+            String codeCopy = incident.getIncidentCode();
+            String stationCopy = incident.getRecoveryStationName();
+            Integer boxNumCopy = incident.getRecoveryBoxNumber();
+            afterCommit(() -> notifyAdminsQuietly(
+                    "Kiện rơi đã bỏ vào ô/trạm — chờ xác nhận giữ hàng",
+                    "Sự cố " + codeCopy + (boxNumCopy != null ? " (ô #" + boxNumCopy + ")" : "")
+                            + (stationCopy != null ? " tại " + stationCopy : "")
+                            + " đã được KTV bàn giao. Vào Đồ lưu kho hoặc chi tiết sự cố để xác nhận giữ hàng.",
+                    "DRONE_INCIDENT_STORAGE_RECEIPT_PENDING", idCopy));
+        }
         return toResponse(incident);
+    }
+
+    /// KTV thu hồi (hoặc Admin) mở khoá ô tủ được cấp tại trạm để bỏ kiện vào sau khi đã xác minh tìm thấy.
+    @Transactional(readOnly = true)
+    public Map<String, Object> openRecoveryBox(Long incidentId, Long actorUserId, String roles) {
+        DroneParcelIncident incident = locked(incidentId);
+        if (!UserRoles.isAdmin(roles) && !Objects.equals(actorUserId, incident.getRecoveryAssignedToUserId())) {
+            throw new BusinessException("RECOVERY_FORBIDDEN",
+                    "Only the assigned technician or Admin may open the recovery box", HttpStatus.FORBIDDEN);
+        }
+        if (incident.getRecoveryBoxId() == null) {
+            throw new BusinessException("RECOVERY_BOX_NOT_ALLOCATED",
+                    "Sự cố chưa được cấp ô tủ tại trạm thu hồi", HttpStatus.CONFLICT);
+        }
+        var response = lockerClient.unlockBox(
+                incident.getRecoveryBoxId(),
+                actorUserId,
+                "DRONE_RECOVERY_OPEN_BOX",
+                "Mở ô #" + (incident.getRecoveryBoxNumber() != null ? incident.getRecoveryBoxNumber() : incident.getRecoveryBoxId())
+                        + " bàn giao kiện sự cố " + incident.getIncidentCode());
+        return response != null && response.data() != null ? response.data() : Map.of("accepted", true);
+    }
+
+    /// Admin / Kho xác nhận đã tiếp nhận kiện / giữ ô tại Đồ lưu kho (mở khoá bước tạo phương án cho khách).
+    @Transactional
+    public DroneParcelIncidentResponse confirmStorageReceipt(
+            Long incidentId, Long adminUserId, String roles, String note) {
+        requireAdmin(roles);
+        DroneParcelIncident incident = locked(incidentId);
+        if (!"RETURNED_TO_HUB".equals(incident.getParcelStatus())) {
+            throw new BusinessException("PARCEL_NOT_AT_HUB",
+                    "KTV chưa bàn giao kiện về trạm/Hub", HttpStatus.CONFLICT);
+        }
+        if (incident.getRecoveryStorageConfirmedAt() != null) {
+            return toResponse(incident);
+        }
+        LocalDateTime now = LocalDateTime.now();
+        incident.setRecoveryStorageConfirmedAt(now);
+        incident.setRecoveryStorageConfirmedBy(adminUserId);
+        if (incident.getRecoveryBoxId() != null && incident.getRecoveryBoxDepositedAt() == null) {
+            try {
+                lockerClient.occupyBox(incident.getRecoveryBoxId());
+            } catch (Exception ex) {
+                log.warn("Could not occupy recovery box {} during storage receipt for {}: {}",
+                        incident.getRecoveryBoxId(), incident.getIncidentCode(), ex.getMessage());
+            }
+            incident.setRecoveryBoxDepositedAt(now);
+        }
+        incidentRepository.save(incident);
+        String boxSummary = incident.getRecoveryBoxNumber() != null
+                ? " (giữ tại ô #" + incident.getRecoveryBoxNumber() + ")"
+                : " (tại kho)";
+        String fullNote = StringUtils.hasText(note)
+                ? "Admin/Kho xác nhận đã nhận kiện" + boxSummary + ": " + note.trim()
+                : "Admin/Kho xác nhận đã nhận kiện" + boxSummary;
+        timeline(incident, "STORAGE_RECEIPT_CONFIRMED", null, null, adminUserId, fullNote, null);
+        recordRecoveryAudit("STORAGE_RECEIPT_CONFIRMED", incident, null, null, fullNote, adminUserId, roles);
+        return toResponse(incident);
+    }
+
+    /// Chuyển kiện của sự cố sang quy trình lưu kho / trao trả trực tiếp tại quầy (/admin/storage).
+    @Transactional
+    public DroneParcelIncidentResponse transferToStorage(
+            Long incidentId, Long adminUserId, String roles, String note) {
+        requireAdmin(roles);
+        DroneParcelIncident incident = locked(incidentId);
+        if (!"RETURNED_TO_HUB".equals(incident.getParcelStatus())) {
+            throw new BusinessException("PARCEL_NOT_AT_HUB",
+                    "Chỉ chuyển về kho trao trả khi kiện đã bàn giao về trạm/Hub", HttpStatus.CONFLICT);
+        }
+        if (incident.getRedeliveryOrderId() != null) {
+            throw new BusinessException("REDELIVERY_ALREADY_CREATED",
+                    "Sự cố đã có đơn giao lại — không thể chuyển về kho trao trả", HttpStatus.CONFLICT);
+        }
+        LockerOrder order = orderRepository.findById(incident.getOrderId())
+                .orElseThrow(() -> new BusinessException("ORDER_NOT_FOUND", "Order not found"));
+        String reason = StringUtils.hasText(note)
+                ? note.trim()
+                : "Chuyển kiện sự cố " + incident.getIncidentCode() + " về kho để trao trả trực tiếp cho khách";
+        moveIncidentParcelIntoCounterStorage(incident, order, adminUserId, reason);
+        if (incident.getRecoveryStorageConfirmedAt() == null) {
+            incident.setRecoveryStorageConfirmedAt(LocalDateTime.now());
+            incident.setRecoveryStorageConfirmedBy(adminUserId);
+        }
+        incidentRepository.save(incident);
+        timeline(incident, "PARCEL_TRANSFERRED_TO_STORAGE", "RETURNED_TO_HUB", "TRANSFERRED_TO_STORAGE",
+                adminUserId, reason, null);
+        recordRecoveryAudit("PARCEL_TRANSFERRED_TO_STORAGE", incident, "RETURNED_TO_HUB", "TRANSFERRED_TO_STORAGE",
+                reason, adminUserId, roles);
+        return toResponse(incident);
+    }
+
+    /// Giải phóng các ô tủ ở trạm đã quá hạn giữ hàng (`station-hold-hours`) bằng cách chuyển về kho trao trả.
+    @Transactional
+    public Map<String, Object> releaseExpiredRecoveryHolds() {
+        List<DroneParcelIncident> expired = incidentRepository
+                .findByRecoveryBoxIdIsNotNullAndRecoveryStationHoldUntilBefore(LocalDateTime.now());
+        int transferred = 0;
+        for (DroneParcelIncident incident : expired) {
+            if (incident.getRedeliveryOrderId() != null || !"RETURNED_TO_HUB".equals(incident.getParcelStatus())) {
+                continue;
+            }
+            LockerOrder order = orderRepository.findById(incident.getOrderId()).orElse(null);
+            if (order == null) {
+                continue;
+            }
+            String note = "Quá hạn giữ kiện tại trạm (" + rules.droneIncidentStationHoldHours()
+                    + " giờ) — tự động lập phiếu chuyển về kho trao trả";
+            moveIncidentParcelIntoCounterStorage(incident, order, null, note);
+            incidentRepository.save(incident);
+            timeline(incident, "RECOVERY_HOLD_EXPIRED_TO_STORAGE", "RETURNED_TO_HUB", "TRANSFERRED_TO_STORAGE",
+                    null, note, null);
+            transferred++;
+        }
+        return Map.of("transferredToStorage", transferred);
     }
 
     @Transactional
@@ -1205,6 +1371,13 @@ public class DroneParcelIncidentService {
         if (redelivery && notRedeliverable(incident)) {
             throw new BusinessException("PARCEL_NOT_REDELIVERABLE",
                     "Kiện hư nặng không giao lại được — chọn bồi thường hoặc thoả thuận riêng", HttpStatus.CONFLICT);
+        }
+        if ("RETURNED_TO_HUB".equals(incident.getParcelStatus())
+                && rules.droneIncidentRequireStorageReceiptConfirmation()
+                && incident.getRecoveryStorageConfirmedAt() == null) {
+            throw new BusinessException("STORAGE_RECEIPT_NOT_CONFIRMED",
+                    "Cần Admin/Kho xác nhận đã nhận kiện / giữ ô tại Đồ lưu kho trước khi gửi phương án cho khách.",
+                    HttpStatus.CONFLICT);
         }
         if ("FREE_REDELIVERY".equals(type) && (!redelivery || amount.signum() != 0)
                 || "REDELIVERY_PARTIAL_COMPENSATION".equals(type) && (!redelivery || amount.signum() <= 0)
@@ -1537,7 +1710,13 @@ public class DroneParcelIncidentService {
                 incident.getRecoveryOfferRadiusM(),
                 incident.getRecoveryOfferedAt(),
                 offerResponses(incident, lookups),
-                trackPointResponses(incident));
+                trackPointResponses(incident),
+                incident.getRecoveryBoxId(),
+                incident.getRecoveryBoxNumber(),
+                incident.getRecoveryBoxPin(),
+                incident.getRecoveryBoxDepositedAt(),
+                incident.getRecoveryStorageConfirmedAt(),
+                incident.getRecoveryStationHoldUntil());
     }
 
     /// Lưu lại toạ độ GPS liên tục khi KTV di chuyển trong ca thu hồi (ASSIGNED / ACCEPTED / SEARCHING).
@@ -1769,10 +1948,34 @@ public class DroneParcelIncidentService {
         timelineRepository.save(item);
     }
 
-    /// Khách chọn phương án không giao lại: đơn gốc kết thúc tại đây và ô nhận đã giữ được nhả — nếu không, ô bị
-    /// giữ mãi cho một kiện sẽ không bao giờ tới. (Có giao lại thì đơn giao lại dùng tiếp ô này.)
+    /// Khách chọn phương án không giao lại: nếu kiện đã thu hồi / đang giữ trong ô ở trạm thì chuyển sang
+    /// luồng Đồ lưu kho (`EXPIRED`) để KTV lấy về quầy và trao trả trực tiếp cho khách; nếu chưa tìm thấy
+    /// kiện thì huỷ đơn và nhả ô nhận như cũ.
     private void closeOrderWithoutRedelivery(DroneParcelIncident incident, LockerOrder order, Long actorUserId) {
         if (Set.of("CANCELED", "COMPLETED", "EXPIRED").contains(order.getStatus())) {
+            return;
+        }
+        if (orderService != null
+                && ("RETURNED_TO_HUB".equals(incident.getParcelStatus()) || incident.getRecoveryBoxId() != null)) {
+            Long destinationReservedBox = order.getReservedBoxId();
+            if (destinationReservedBox != null && !Objects.equals(destinationReservedBox, incident.getRecoveryBoxId())) {
+                order.setReservedBoxId(null);
+                Long closedOrderId = order.getId();
+                afterCommit(() -> {
+                    try {
+                        lockerClient.releaseBox(destinationReservedBox);
+                    } catch (RuntimeException ex) {
+                        log.warn("Could not release destination reserved box {} of order {}: {}",
+                                destinationReservedBox, closedOrderId, ex.getMessage());
+                    }
+                });
+            }
+            moveIncidentParcelIntoCounterStorage(
+                    incident,
+                    order,
+                    actorUserId,
+                    "Khách chọn không giao lại (" + incident.getIncidentCode() + ") — chuyển về kho để trao trả");
+            incidentRepository.save(incident);
             return;
         }
         String previous = order.getStatus();
@@ -1795,6 +1998,104 @@ public class DroneParcelIncidentService {
         }
         addOrderHistory(order.getId(), previous, "CANCELED", actorUserId,
                 "Đóng đơn do sự cố rơi kiện " + incident.getIncidentCode() + " — không giao lại, đã nhả ô nhận");
+    }
+
+    private void moveIncidentParcelIntoCounterStorage(
+            DroneParcelIncident incident, LockerOrder order, Long actorUserId, String reason) {
+        if (orderService == null) {
+            throw new BusinessException("ORDER_SERVICE_UNAVAILABLE", "OrderService unavailable");
+        }
+        Long recoveryLockerId = incident.getRecoveryLockerId();
+        Long recoveryBoxId = incident.getRecoveryBoxId();
+        orderService.transferIncidentParcelToStorage(order, recoveryLockerId, recoveryBoxId, actorUserId, reason);
+        // Quyền kiểm soát ô tủ (nếu có) và mã mở ô KTV đã chuyển sang LockerOrder.storageRetrievalBoxId / pinCode.
+        incident.setRecoveryBoxId(null);
+        incident.setRecoveryBoxPin(null);
+        incident.setParcelStatus("TRANSFERRED_TO_STORAGE");
+    }
+
+    private void allocateRecoveryBox(DroneParcelIncident incident, LockerInfo locker, Long adminUserId) {
+        if (locker == null || locker.id() == null || lockerCellClient == null) {
+            return;
+        }
+        if (incident.getRecoveryBoxId() != null && Objects.equals(incident.getRecoveryLockerId(), locker.id())) {
+            if (incident.getRecoveryStationHoldUntil() == null) {
+                incident.setRecoveryStationHoldUntil(
+                        LocalDateTime.now().plusHours(rules.droneIncidentStationHoldHours()));
+            }
+            return;
+        }
+        if (incident.getRecoveryBoxId() != null && !Objects.equals(incident.getRecoveryLockerId(), locker.id())) {
+            try {
+                lockerClient.releaseBox(incident.getRecoveryBoxId());
+            } catch (Exception ex) {
+                log.warn("Could not release old recovery box {} for {}: {}",
+                        incident.getRecoveryBoxId(), incident.getIncidentCode(), ex.getMessage());
+            }
+        }
+        CellDto cell = findAvailableCustodyCell(locker.id());
+        if (cell == null || cell.id() == null) {
+            incident.setRecoveryBoxId(null);
+            incident.setRecoveryBoxNumber(null);
+            incident.setRecoveryBoxPin(null);
+            incident.setRecoveryBoxDepositedAt(null);
+            incident.setRecoveryStationHoldUntil(null);
+            timeline(incident, "RECOVERY_BOX_UNAVAILABLE", null, null, adminUserId,
+                    "Trạm " + incident.getRecoveryStationName()
+                            + " hiện không còn ô tủ thường trống — KTV bàn giao trực tiếp với nhân viên trạm",
+                    null);
+            return;
+        }
+        try {
+            lockerClient.reserveBox(cell.id(), "STORAGE");
+            String pin = generateCustodyPin();
+            incident.setRecoveryBoxId(cell.id());
+            incident.setRecoveryBoxNumber(cell.boxNumber());
+            incident.setRecoveryBoxPin(pin);
+            incident.setRecoveryBoxDepositedAt(null);
+            incident.setRecoveryStationHoldUntil(
+                    LocalDateTime.now().plusHours(rules.droneIncidentStationHoldHours()));
+        } catch (Exception ex) {
+            log.warn("Could not reserve recovery box {} at locker {} for {}: {}",
+                    cell.id(), locker.id(), incident.getIncidentCode(), ex.getMessage());
+            incident.setRecoveryBoxId(null);
+            incident.setRecoveryBoxNumber(null);
+            incident.setRecoveryBoxPin(null);
+            incident.setRecoveryBoxDepositedAt(null);
+            incident.setRecoveryStationHoldUntil(null);
+            timeline(incident, "RECOVERY_BOX_UNAVAILABLE", null, null, adminUserId,
+                    "Không thể giữ ô tủ tại trạm " + incident.getRecoveryStationName()
+                            + " — KTV bàn giao trực tiếp với nhân viên trạm",
+                    null);
+        }
+    }
+
+    private CellDto findAvailableCustodyCell(Long lockerId) {
+        for (String cellType : List.of("STANDARD", "XL")) {
+            try {
+                var resp = lockerCellClient.findAvailable(lockerId, null, cellType);
+                if (resp != null && resp.data() != null && resp.data().id() != null
+                        && !"DRONE".equalsIgnoreCase(resp.data().cellType())) {
+                    return resp.data();
+                }
+            } catch (Exception ignored) {
+                // Thử loại ô kế tiếp
+            }
+        }
+        return null;
+    }
+
+    private String generateCustodyPin() {
+        for (int attempt = 0; attempt < 15; attempt++) {
+            String candidate = String.format(Locale.ROOT, "%06d", 100000 + CUSTODY_PIN_RANDOM.nextInt(900000));
+            boolean takenByOrder = orderRepository.findByPinCode(candidate).isPresent();
+            boolean takenByIncident = incidentRepository.findFirstByRecoveryBoxPinAndRecoveryBoxIdIsNotNull(candidate)
+                    .isPresent();
+            if (!takenByOrder && !takenByIncident) {
+                return candidate;
+            }
+        }
+        return String.format(Locale.ROOT, "%06d", 100000 + CUSTODY_PIN_RANDOM.nextInt(900000));
     }
 
     private void addOrderHistory(Long orderId, String from, String to, Long actor, String note) {

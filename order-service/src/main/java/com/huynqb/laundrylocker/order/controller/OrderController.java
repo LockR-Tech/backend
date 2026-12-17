@@ -507,6 +507,16 @@ public class OrderController {
                                 droneOrderMaintenanceService.accept(orderId, userId, idempotencyKey, request)));
     }
 
+    @PostMapping("/api/drone-technician/drone-orders/{orderId}/open-source-box")
+    public ApiResponse<java.util.Map<String, Object>> openSourceBoxForLoading(
+            @PathVariable Long orderId,
+            @RequestHeader("X-User-Id") Long userId) {
+        return ApiResponse.ok(
+                "SOURCE_BOX_OPENED",
+                "Source box unlocked for loading",
+                droneOrderMaintenanceService.openSourceBox(orderId, userId));
+    }
+
     @PostMapping("/api/drone-technician/drone-orders/{orderId}/loading-confirmation")
     public ApiResponse<DroneMissionResponse> confirmDroneLoading(
             @PathVariable Long orderId,

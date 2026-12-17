@@ -15,6 +15,11 @@ public interface DroneFlightLogRepository
 
     List<DroneFlightLog> findByOrderIdOrderByStartedAtAscIdAsc(Long orderId);
 
+    List<DroneFlightLog> findByMissionId(Long missionId);
+
+    @Query("select count(l) > 0 from DroneFlightLog l where l.missionId = :missionId and l.sessionId not like 'demo-%' and l.sessionId not like 'live-%'")
+    boolean existsRealByMissionId(Long missionId);
+
     @Query("select distinct l.droneCode from DroneFlightLog l order by l.droneCode")
     List<String> findDistinctDroneCodes();
 }

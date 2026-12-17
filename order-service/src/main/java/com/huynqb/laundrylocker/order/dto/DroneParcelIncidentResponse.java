@@ -92,5 +92,12 @@ public record DroneParcelIncidentResponse(
         /// KTV được báo, gần nhất trước: OFFERED (đang chờ) | CLAIMED (người nhận) | WITHDRAWN (đã rút).
         List<DroneRecoveryOfferResponse> recoveryOffers,
         /// Hành trình toạ độ GPS đã lưu của KTV trong quá trình nhận việc, di chuyển và thu hồi.
-        List<DroneRecoveryTrackPointResponse> recoveryTrackPoints) {
+        List<DroneRecoveryTrackPointResponse> recoveryTrackPoints,
+        /// Ô tủ & mã PIN được cấp ở trạm bay gần nhất (hoặc kiosk bàn giao) để KTV bỏ hàng / KTV drone mở lấy nạp.
+        Long recoveryBoxId,
+        Integer recoveryBoxNumber,
+        String recoveryBoxPin,
+        LocalDateTime recoveryBoxDepositedAt,
+        LocalDateTime recoveryStorageConfirmedAt,
+        LocalDateTime recoveryStationHoldUntil) {
 }

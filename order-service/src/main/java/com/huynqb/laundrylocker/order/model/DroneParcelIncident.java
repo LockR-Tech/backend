@@ -130,6 +130,20 @@ public class DroneParcelIncident {
     private Integer recoveryOfferRadiusM;
     @Column(name = "recovery_offered_at")
     private LocalDateTime recoveryOfferedAt;
+    @Column(name = "recovery_box_id")
+    private Long recoveryBoxId;
+    @Column(name = "recovery_box_number")
+    private Integer recoveryBoxNumber;
+    @Column(name = "recovery_box_pin", length = 20)
+    private String recoveryBoxPin;
+    @Column(name = "recovery_box_deposited_at")
+    private LocalDateTime recoveryBoxDepositedAt;
+    @Column(name = "recovery_storage_confirmed_at")
+    private LocalDateTime recoveryStorageConfirmedAt;
+    @Column(name = "recovery_storage_confirmed_by")
+    private Long recoveryStorageConfirmedBy;
+    @Column(name = "recovery_station_hold_until")
+    private LocalDateTime recoveryStationHoldUntil;
     @Column(name = "created_at", nullable = false, updatable = false)
     private LocalDateTime createdAt;
     @Column(name = "updated_at", nullable = false)

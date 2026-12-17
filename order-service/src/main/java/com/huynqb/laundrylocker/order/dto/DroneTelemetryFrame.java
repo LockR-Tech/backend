@@ -25,7 +25,30 @@ public record DroneTelemetryFrame(
         Velocity velocity,
         Flight flight,
         Landed landed,
-        PiInfo pi) {
+        PiInfo pi,
+        Blackbox blackbox) {
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    public record Blackbox(
+            Double airspeedMs,
+            Double hdop,
+            Double rollDeg,
+            Double pitchDeg,
+            java.util.List<Integer> motorPwms,
+            java.util.List<Integer> motorRpms,
+            Double escTempC,
+            String escStatus,
+            java.util.List<Integer> rcChannels,
+            Integer rcRssi,
+            Double gyroX,
+            Double gyroY,
+            Double gyroZ,
+            Double accelX,
+            Double accelY,
+            Double accelZ,
+            Double pressureHpa,
+            Double baroTempC) {
+    }
 
     private static final Set<String> AIRBORNE_STATES = Set.of("IN_AIR", "TAKEOFF", "LANDING");
 
@@ -83,7 +106,23 @@ public record DroneTelemetryFrame(
             Velocity velocity,
             Flight flight,
             Landed landed) {
-        this(schemaVersion, droneId, sequence, observedAt, link, position, gps, battery, velocity, flight, landed, null);
+        this(schemaVersion, droneId, sequence, observedAt, link, position, gps, battery, velocity, flight, landed, null, null);
+    }
+
+    public DroneTelemetryFrame(
+            Integer schemaVersion,
+            String droneId,
+            Long sequence,
+            String observedAt,
+            Link link,
+            Position position,
+            Gps gps,
+            Battery battery,
+            Velocity velocity,
+            Flight flight,
+            Landed landed,
+            PiInfo pi) {
+        this(schemaVersion, droneId, sequence, observedAt, link, position, gps, battery, velocity, flight, landed, pi, null);
     }
 
     /// `observedAt` dạng epoch mili giây; null nếu thiếu hoặc sai định dạng.

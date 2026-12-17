@@ -169,6 +169,28 @@ public class DroneParcelIncidentController {
                 "Redelivery marked as completed", service.completeRedelivery(id, userId, roles));
     }
 
+    @PostMapping("/api/admin/drone-incidents/{id}/confirm-storage-receipt")
+    public ApiResponse<DroneParcelIncidentResponse> confirmStorageReceipt(
+            @PathVariable Long id,
+            @RequestHeader("X-User-Id") Long userId,
+            @RequestHeader(value = "X-User-Roles", required = false) String roles,
+            @RequestBody(required = false) Map<String, String> body) {
+        return ApiResponse.ok("STORAGE_RECEIPT_CONFIRMED",
+                "Storage receipt confirmed",
+                service.confirmStorageReceipt(id, userId, roles, body == null ? null : body.get("note")));
+    }
+
+    @PostMapping("/api/admin/drone-incidents/{id}/transfer-to-storage")
+    public ApiResponse<DroneParcelIncidentResponse> transferToStorage(
+            @PathVariable Long id,
+            @RequestHeader("X-User-Id") Long userId,
+            @RequestHeader(value = "X-User-Roles", required = false) String roles,
+            @RequestBody(required = false) Map<String, String> body) {
+        return ApiResponse.ok("PARCEL_TRANSFERRED_TO_STORAGE",
+                "Incident parcel transferred to storage handover flow",
+                service.transferToStorage(id, userId, roles, body == null ? null : body.get("note")));
+    }
+
     @GetMapping("/api/locker-technician/drone-recoveries")
     public ApiResponse<List<DroneParcelIncidentResponse>> recoveryQueue(
             @RequestHeader("X-User-Id") Long userId,
@@ -206,6 +228,15 @@ public class DroneParcelIncidentController {
             @RequestHeader("X-User-Id") Long userId,
             @Valid @RequestBody DroneRecoverySubmitRequest request) {
         return ApiResponse.ok("RECOVERY_SUBMITTED", "Recovery result submitted", service.submitRecovery(id, userId, request));
+    }
+
+    @PostMapping("/api/locker-technician/drone-recoveries/{id}/open-box")
+    public ApiResponse<Map<String, Object>> openRecoveryBox(
+            @PathVariable Long id,
+            @RequestHeader("X-User-Id") Long userId,
+            @RequestHeader(value = "X-User-Roles", required = false) String roles) {
+        return ApiResponse.ok("RECOVERY_BOX_OPENED", "Recovery locker cell unlocked",
+                service.openRecoveryBox(id, userId, roles));
     }
 
     @PostMapping("/api/locker-technician/drone-recoveries/{id}/hub-handover")

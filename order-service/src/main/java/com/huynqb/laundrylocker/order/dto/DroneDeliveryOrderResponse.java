@@ -118,7 +118,9 @@ public record DroneDeliveryOrderResponse(
         /// F1-G15 — kiểm hàng ở trạm; null khi chưa có nhiệm vụ bay.
         DroneLoadingCheckView loadingCheck,
         /// F1-G19 — drone bay về trạm sau khi thả hàng; null khi chưa thả hàng hoặc với khách.
-        DroneReturnView returnFlight) {
+        DroneReturnView returnFlight,
+        /// Mã mở ô ở tủ gửi dành riêng cho KTV drone khi kiện đang nằm trong ô chờ nạp (vd. giao lại từ sự cố).
+        String sourceBoxPin) {
 
     /** Constructor tương thích cho response ngay sau khi tạo đơn/chưa có mission. */
     public DroneDeliveryOrderResponse(
@@ -140,6 +142,6 @@ public record DroneDeliveryOrderResponse(
                 null, null, null, null, null, null, null, null, null, null, null, null,
                 null, null, null, null, null, null,
                 null, null, null, null, null,
-                null, null, null, null, null, null, null);
+                null, null, null, null, null, null, null, null);
     }
 }

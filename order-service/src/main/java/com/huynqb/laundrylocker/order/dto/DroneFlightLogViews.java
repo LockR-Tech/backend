@@ -130,7 +130,7 @@ public final class DroneFlightLogViews {
             List<FlightLogEventView> events) {
     }
 
-    /// Một điểm của đường bay rút gọn (mỗi giây một điểm).
+    /// Một điểm của đường bay rút gọn (mỗi giây một điểm), mang đủ 9 nhóm dữ liệu hộp đen.
     public record TrackPoint(
             LocalDateTime at,
             double lat,
@@ -141,7 +141,31 @@ public final class DroneFlightLogViews {
             Integer battery,
             String mode,
             String landed,
-            Boolean armed) {
+            Boolean armed,
+            Double airspeedMs,
+            Double climbMs,
+            Double rollDeg,
+            Double pitchDeg,
+            Double voltageV,
+            Double currentA,
+            Integer satellites,
+            Integer gpsFixType,
+            Double gpsHdop,
+            List<Integer> motorPwms,
+            List<Integer> motorRpms,
+            Double escTempC,
+            String escStatus,
+            List<Integer> rcChannels,
+            Integer rcRssi,
+            Double gyroX,
+            Double gyroY,
+            Double gyroZ,
+            Double accelX,
+            Double accelY,
+            Double accelZ,
+            Double pressureHpa,
+            Double baroTempC,
+            String dataSource) {
     }
 
     /// Thẻ tổng quan trên trang hộp đen: bấm vào con số ra đúng danh sách (cùng bộ lọc).

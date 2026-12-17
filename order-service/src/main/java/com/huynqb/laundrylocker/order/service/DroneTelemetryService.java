@@ -58,6 +58,9 @@ public class DroneTelemetryService {
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private DroneReturnFlightService returnFlight;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private DroneLiveTelemetryBlackboxService liveTelemetryBlackbox;
+
     void setReturnFlight(DroneReturnFlightService returnFlight) {
         this.returnFlight = returnFlight;
     }
@@ -93,6 +96,9 @@ public class DroneTelemetryService {
             return;
         }
         try {
+            if (liveTelemetryBlackbox != null) {
+                liveTelemetryBlackbox.onTelemetry(droneCode, frame);
+            }
             syncBatteryQuietly(droneCode, frame, now);
             track(droneCode, frame, now);
         } catch (Exception ex) {

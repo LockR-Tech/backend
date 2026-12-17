@@ -134,7 +134,17 @@ public record AdminOrderResponse(
     public record DropIncident(
             Long id, String incidentCode, String status, String parcelStatus, String redeliveryStatus,
             String compensationStatus, boolean atHub, LocalDateTime returnedToHubAt, Long returnedToHubByUserId,
-            String returnedToHubByName, Long hubLockerId, String hubName) {
+            String returnedToHubByName, Long hubLockerId, String hubName,
+            Integer recoveryBoxNumber, String recoveryBoxPin, LocalDateTime recoveryStorageConfirmedAt) {
+
+        public DropIncident(
+                Long id, String incidentCode, String status, String parcelStatus, String redeliveryStatus,
+                String compensationStatus, boolean atHub, LocalDateTime returnedToHubAt, Long returnedToHubByUserId,
+                String returnedToHubByName, Long hubLockerId, String hubName) {
+            this(id, incidentCode, status, parcelStatus, redeliveryStatus, compensationStatus, atHub,
+                    returnedToHubAt, returnedToHubByUserId, returnedToHubByName, hubLockerId, hubName,
+                    null, null, null);
+        }
     }
 
     public record DelegateInfo(String name, String phone, String note, LocalDateTime delegatedAt) {

@@ -464,6 +464,46 @@ public class OrderRules {
                 recoverySlaHours, approvalRequired, disputeAllowed);
     }
 
+    public boolean droneBlackboxTelemetrySnapshotEnabled() {
+        return settings.getBoolean(DRONE_BLACKBOX_SNAPSHOT_ENABLED);
+    }
+
+    public int droneBlackboxTelemetrySnapshotIntervalSeconds() {
+        return settings.getInt(DRONE_BLACKBOX_SNAPSHOT_INTERVAL_SECONDS);
+    }
+
+    public int droneBlackboxTelemetrySnapshotMaxPoints() {
+        return settings.getInt(DRONE_BLACKBOX_SNAPSHOT_MAX_POINTS);
+    }
+
+    public int droneBlackboxTrackPointMinIntervalMs() {
+        return settings.getInt(DRONE_BLACKBOX_TRACK_MIN_INTERVAL_MS);
+    }
+
+    public double droneBlackboxImpactThresholdMs2() {
+        return settings.getDecimal(DRONE_BLACKBOX_IMPACT_THRESHOLD_MS2).doubleValue();
+    }
+
+    public double droneBlackboxExtremeTiltDeg() {
+        return settings.getDecimal(DRONE_BLACKBOX_EXTREME_TILT_DEG).doubleValue();
+    }
+
+    public boolean droneBlackboxDemoAutoRecordEnabled() {
+        return settings.getBoolean(DRONE_BLACKBOX_DEMO_AUTO_RECORD);
+    }
+
+    public String droneBlackboxDefaultDroneCode() {
+        return settings.getString(DRONE_BLACKBOX_DEFAULT_DRONE_CODE);
+    }
+
+    public boolean droneIncidentRequireStorageReceiptConfirmation() {
+        return settings.getBoolean(DRONE_INCIDENT_REQUIRE_STORAGE_RECEIPT);
+    }
+
+    public int droneIncidentStationHoldHours() {
+        return settings.getInt(DRONE_INCIDENT_STATION_HOLD_HOURS);
+    }
+
     public record IncidentPolicy(
             String version,
             boolean enabled,

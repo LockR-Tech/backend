@@ -100,6 +100,9 @@ public class OrderSettingsCatalog implements SettingsCatalog {
     public static final String INCIDENT_RECOVERY_SLA_HOURS = "app.order.incident-recovery-sla-hours";
     public static final String INCIDENT_APPROVAL_REQUIRED = "app.order.incident-approval-required";
     public static final String INCIDENT_DISPUTE_ALLOWED = "app.order.incident-dispute-allowed";
+    public static final String DRONE_INCIDENT_REQUIRE_STORAGE_RECEIPT =
+            "app.drone.incident.require-storage-receipt-confirmation";
+    public static final String DRONE_INCIDENT_STATION_HOLD_HOURS = "app.drone.incident.station-hold-hours";
     public static final String MAX_VOUCHERS_PER_ORDER = "app.order.max-vouchers-per-order";
     public static final String DRONE_RETURN_MIN_BATTERY = "app.order.drone-return-min-battery-percent";
     public static final String DRONE_PICKUP_REOFFER_COOLDOWN_MINUTES = "app.order.drone-pickup-reoffer-cooldown-minutes";
@@ -126,6 +129,16 @@ public class OrderSettingsCatalog implements SettingsCatalog {
     public static final String TELEMETRY_DEPARTED_DISTANCE = "app.drone.telemetry.departed-distance-m";
     public static final String TELEMETRY_APPROACH_DISTANCE = "app.drone.telemetry.approach-distance-m";
     public static final String TELEMETRY_ARRIVAL_RADIUS = "app.drone.telemetry.arrival-radius-m";
+    public static final String DRONE_BLACKBOX_SNAPSHOT_ENABLED = "app.drone.blackbox.telemetry-snapshot-enabled";
+    public static final String DRONE_BLACKBOX_SNAPSHOT_INTERVAL_SECONDS =
+            "app.drone.blackbox.telemetry-snapshot-interval-seconds";
+    public static final String DRONE_BLACKBOX_SNAPSHOT_MAX_POINTS = "app.drone.blackbox.telemetry-snapshot-max-points";
+    public static final String DRONE_BLACKBOX_TRACK_MIN_INTERVAL_MS =
+            "app.drone.blackbox.track-point-min-interval-ms";
+    public static final String DRONE_BLACKBOX_IMPACT_THRESHOLD_MS2 = "app.drone.blackbox.impact-threshold-ms2";
+    public static final String DRONE_BLACKBOX_EXTREME_TILT_DEG = "app.drone.blackbox.extreme-tilt-deg";
+    public static final String DRONE_BLACKBOX_DEMO_AUTO_RECORD = "app.drone.blackbox.demo-auto-record-enabled";
+    public static final String DRONE_BLACKBOX_DEFAULT_DRONE_CODE = "app.drone.blackbox.default-drone-code";
 
     private static final String PRICING = "Giá & phí";
     private static final String DEADLINES = "Thời hạn & tự động hoá";
@@ -138,6 +151,7 @@ public class OrderSettingsCatalog implements SettingsCatalog {
     private static final String VOUCHER = "Mã giảm giá";
     private static final String WEATHER = "Thời tiết & điều kiện bay";
     private static final String DRONE_LINK = "Kết nối tủ & định vị drone";
+    private static final String DRONE_BLACKBOX = "Hộp đen & Telemetry Drone";
 
     @Override
     public List<SettingDefinition> definitions() {
@@ -352,6 +366,16 @@ public class OrderSettingsCatalog implements SettingsCatalog {
                 integer(DRONE_PICKUP_CONFIRM_MAX_DISTANCE, DRONE, "KTV phải ở gần điểm lấy hàng khi xác nhận đã lấy",
                         "Theo GPS ca trực (cập nhật trong hạn \"vị trí KTV còn hiệu lực\"): xa hơn mức này thì không cho "
                                 + "bấm \"Đã lấy hàng\". 0 = không kiểm (chỉ dùng khi thử nghiệm tại bàn).", 300, 0, 50000, "mét"),
+                bool(DRONE_INCIDENT_REQUIRE_STORAGE_RECEIPT, INCIDENT,
+                        "Bắt buộc Đồ lưu kho xác nhận tiếp nhận trước khi đề xuất phương án",
+                        "Bật (quy trình chặt 2 bước): sau khi KTV bỏ kiện rơi vào ô tủ tại trạm hoặc giao về kho, "
+                                + "Admin/Kho phải bấm xác nhận đã tiếp nhận trên Đồ lưu kho rồi mới gửi phương án giao lại.",
+                        true),
+                integer(DRONE_INCIDENT_STATION_HOLD_HOURS, INCIDENT,
+                        "Thời hạn giữ kiện rơi trong ô tủ tại trạm (giờ)",
+                        "Sau số giờ này kể từ khi cấp ô tại trạm mà kiện chưa được giao lại, hệ thống nhắc hoặc "
+                                + "chuyển thu hồi về Kho tổng để trả ô trống cho trạm.",
+                        24, 1, 168, "giờ"),
 
                 // === THỜI TIẾT & ĐIỀU KIỆN BAY ===
                 // Chỉnh theo khung drone thật và giấy phép bay. Áp cho đặt đơn, đội bay phóng drone và bảng thời tiết.
@@ -409,6 +433,36 @@ public class OrderSettingsCatalog implements SettingsCatalog {
                                 + "'Đã tới tủ nhận'; ở trạm về ⇒ tự xác nhận drone đã về (KTV vẫn bấm tay được). "
                                 + "GPS thường lệch 2–3 m: đặt nhỏ hơn thì thường phải xác nhận tay.",
                         "3", "0.3", "3", "mét"),
+
+                // === HỘP ĐEN & TELEMETRY DRONE ===
+                bool(DRONE_BLACKBOX_SNAPSHOT_ENABLED, DRONE_BLACKBOX, "Lưu hộp đen dự phòng từ telemetry trực tiếp",
+                        "Khi drone thật (như DRONE-S550-07) kết nối qua MQTT, tự động gom 9 nhóm số đo theo chu kỳ "
+                                + "cấu hình để dựng hộp đen dự phòng nếu Pi chưa kịp upload file .tlog khi xảy ra sự cố.",
+                        true),
+                integer(DRONE_BLACKBOX_SNAPSHOT_INTERVAL_SECONDS, DRONE_BLACKBOX,
+                        "Chu kỳ lưu snapshot telemetry hộp đen",
+                        "Khoảng thời gian (giây) giữa hai lần lấy mẫu 9 nhóm telemetry từ drone thật làm hộp đen dự phòng.",
+                        3, 1, 60, "giây"),
+                integer(DRONE_BLACKBOX_SNAPSHOT_MAX_POINTS, DRONE_BLACKBOX, "Số điểm snapshot giữ tối đa mỗi drone",
+                        "Giới hạn bộ đệm trong RAM cho mỗi drone trước khi chốt phiên hộp đen.",
+                        600, 30, 3600, "điểm"),
+                integer(DRONE_BLACKBOX_TRACK_MIN_INTERVAL_MS, DRONE_BLACKBOX,
+                        "Chu kỳ tối thiểu lưu điểm đường bay live",
+                        "Khoảng thời gian tối thiểu (ms) giữa hai lần ghi toạ độ đường bay vào CSDL để vẽ bản đồ theo dõi đơn.",
+                        2000, 500, 30000, "ms"),
+                decimal(DRONE_BLACKBOX_IMPACT_THRESHOLD_MS2, DRONE_BLACKBOX, "Ngưỡng gia tốc va chạm hộp đen",
+                        "Tổng gia tốc IMU khi đang arm đạt từ mức này trở lên (~34,3 m/s² ≈ 3,5G) sẽ gắn cờ sự kiện "
+                                + "IMPACT_DETECTED (nghiêm trọng).",
+                        "34.3", "15", "100", "m/s²"),
+                decimal(DRONE_BLACKBOX_EXTREME_TILT_DEG, DRONE_BLACKBOX, "Ngưỡng góc nghiêng bất thường hộp đen",
+                        "Góc Roll hoặc Pitch khi đang arm đạt từ mức này trở lên sẽ gắn cờ sự kiện ATTITUDE_EXTREME.",
+                        "60", "25", "89", "°"),
+                bool(DRONE_BLACKBOX_DEMO_AUTO_RECORD, DRONE_BLACKBOX, "Tự tạo hộp đen Demo khi không có drone thật",
+                        "Khi chưa có drone thật kết nối, đơn DEMO hoàn tất hoặc có sự cố sẽ tự sinh dữ liệu hộp đen mô phỏng.",
+                        true),
+                string(DRONE_BLACKBOX_DEFAULT_DRONE_CODE, DRONE_BLACKBOX, "Mã drone mặc định khi tạo hộp đen",
+                        "Mã drone dùng mặc định cho hộp đen khi không chỉ định từ đơn/phiếu (vd. DRONE-S550-07).",
+                        "DRONE-S550-07", List.of()),
 
                 // === MÔ PHỎNG & THỬ NGHIỆM DRONE (DEMO) ===
                 bool(DRONE_DEMO_INDOOR_ARUCO_ENABLED, DRONE_DEMO, "Bật mô phỏng giao hàng bằng nhận diện ArUco trong phòng",

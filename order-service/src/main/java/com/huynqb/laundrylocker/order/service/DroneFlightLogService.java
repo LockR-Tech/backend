@@ -157,7 +157,17 @@ public class DroneFlightLogService {
 
             storage.commit(incoming, storageKey);
             committed = true;
+            List<DroneFlightLog> supersededDemos = new ArrayList<>();
             DroneFlightLog saved = transactions.execute(status -> {
+                if (row.getMissionId() != null && !isSyntheticSession(row.getSessionId())) {
+                    for (DroneFlightLog prior : logRepository.findByMissionId(row.getMissionId())) {
+                        if (isSyntheticSession(prior.getSessionId())) {
+                            eventRepository.deleteByFlightLogId(prior.getId());
+                            logRepository.delete(prior);
+                            supersededDemos.add(prior);
+                        }
+                    }
+                }
                 DroneFlightLog entity = logRepository.save(row);
                 for (DroneFlightLogEvent event : parsedEvents) {
                     event.setFlightLogId(entity.getId());
@@ -165,6 +175,9 @@ public class DroneFlightLogService {
                 eventRepository.saveAll(parsedEvents);
                 return entity;
             });
+            for (DroneFlightLog demo : supersededDemos) {
+                storage.discard(storage.resolve(demo.getStorageKey()));
+            }
             log.info("Flight log {} of drone {} stored: {} s, {} m, {} events ({} warnings, {} critical), order {}",
                     saved.getSessionId(), droneCode, saved.getDurationS(), saved.getDistanceM(), saved.getEventCount(),
                     saved.getWarningCount(), saved.getCriticalCount(), saved.getOrderId());
@@ -414,12 +427,43 @@ public class DroneFlightLogService {
                 if (!n.hasNonNull("lat") || !n.hasNonNull("lng") || !n.hasNonNull("t")) {
                     continue;
                 }
-                points.add(new TrackPoint(fromEpochSeconds(n.get("t").asDouble()), n.get("lat").asDouble(),
-                        n.get("lng").asDouble(), dbl(n, "altM"), dbl(n, "headingDeg"), dbl(n, "speedMs"),
-                        n.hasNonNull("battery") ? n.get("battery").asInt() : null,
-                        n.hasNonNull("mode") ? n.get("mode").asText() : null,
-                        n.hasNonNull("landed") ? n.get("landed").asText() : null,
-                        n.hasNonNull("armed") ? n.get("armed").asBoolean() : null));
+                String fallbackSource = row.getSessionId() != null && row.getSessionId().startsWith("demo-")
+                        ? "DEMO" : "REAL_DRONE";
+                points.add(new TrackPoint(
+                        fromEpochSeconds(n.get("t").asDouble()),
+                        n.get("lat").asDouble(),
+                        n.get("lng").asDouble(),
+                        dbl(n, "altM"),
+                        dbl(n, "headingDeg"),
+                        dbl(n, "speedMs"),
+                        intVal(n, "battery"),
+                        str(n, "mode"),
+                        str(n, "landed"),
+                        n.hasNonNull("armed") ? n.get("armed").asBoolean() : null,
+                        dbl(n, "airspeedMs"),
+                        dbl(n, "climbMs"),
+                        dbl(n, "rollDeg"),
+                        dbl(n, "pitchDeg"),
+                        dbl(n, "voltageV"),
+                        dbl(n, "currentA"),
+                        intVal(n, "satellites"),
+                        intVal(n, "gpsFixType"),
+                        dbl(n, "gpsHdop"),
+                        intList(n, "motorPwms"),
+                        intList(n, "motorRpms"),
+                        dbl(n, "escTempC"),
+                        str(n, "escStatus"),
+                        intList(n, "rcChannels"),
+                        intVal(n, "rcRssi"),
+                        dbl(n, "gyroX"),
+                        dbl(n, "gyroY"),
+                        dbl(n, "gyroZ"),
+                        dbl(n, "accelX"),
+                        dbl(n, "accelY"),
+                        dbl(n, "accelZ"),
+                        dbl(n, "pressureHpa"),
+                        dbl(n, "baroTempC"),
+                        n.hasNonNull("dataSource") ? n.get("dataSource").asText() : fallbackSource));
             }
         } catch (IOException e) {
             throw new BusinessException("FLIGHT_LOG_UNREADABLE", "Track file cannot be read", HttpStatus.INTERNAL_SERVER_ERROR);
@@ -527,6 +571,10 @@ public class DroneFlightLogService {
 
     // ------------------------------------------------------------------ tiện ích
 
+    private static boolean isSyntheticSession(String sessionId) {
+        return sessionId != null && (sessionId.startsWith("demo-") || sessionId.startsWith("live-"));
+    }
+
     private JsonNode json(String raw) {
         if (raw == null) {
             return null;
@@ -540,6 +588,28 @@ public class DroneFlightLogService {
 
     private static Double dbl(JsonNode n, String field) {
         return n.hasNonNull(field) && n.get(field).isNumber() ? n.get(field).asDouble() : null;
+    }
+
+    private static Integer intVal(JsonNode n, String field) {
+        return n.hasNonNull(field) && n.get(field).isNumber() ? n.get(field).asInt() : null;
+    }
+
+    private static String str(JsonNode n, String field) {
+        return n.hasNonNull(field) ? n.get(field).asText() : null;
+    }
+
+    private static List<Integer> intList(JsonNode n, String field) {
+        JsonNode node = n.get(field);
+        if (node == null || !node.isArray() || node.isEmpty()) {
+            return null;
+        }
+        List<Integer> values = new ArrayList<>(node.size());
+        for (JsonNode item : node) {
+            if (item != null && item.isNumber()) {
+                values.add(item.asInt());
+            }
+        }
+        return values.isEmpty() ? null : values;
     }
 
     static Instant instant(String iso) {

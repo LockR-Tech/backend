@@ -3,8 +3,10 @@ package com.huynqb.laundrylocker.order.service;
 import com.huynqb.laundrylocker.order.dto.DroneFlightTrackPointResponse;
 import com.huynqb.laundrylocker.order.model.DroneFlightTrackPoint;
 import com.huynqb.laundrylocker.order.repository.DroneFlightTrackPointRepository;
+import com.huynqb.laundrylocker.order.settings.OrderRules;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 import java.time.Instant;
@@ -29,6 +31,9 @@ public class DroneFlightTrackRecorder {
     private final DroneFlightTrackPointRepository repository;
     private final Map<Long, Long> lastRecordedAtMs = new ConcurrentHashMap<>();
 
+    @Autowired(required = false)
+    private OrderRules rules;
+
     public record Point(
             Long orderId,
             Long missionId,
@@ -48,8 +53,9 @@ public class DroneFlightTrackRecorder {
         if (point.orderId() == null || point.stage() == null || point.latitude() == null || point.longitude() == null) {
             return;
         }
+        long minIntervalMs = rules != null ? Math.max(0L, rules.droneBlackboxTrackPointMinIntervalMs()) : MIN_INTERVAL_MS;
         Long last = lastRecordedAtMs.get(point.orderId());
-        if (last != null && point.observedAtMs() - last < MIN_INTERVAL_MS) {
+        if (last != null && point.observedAtMs() - last < minIntervalMs) {
             return;
         }
         try {

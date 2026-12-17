@@ -109,6 +109,14 @@ public class OrderService {
     private StoreLookupClient storeLookupClient;
     private ReceiverOrderQueryService receiverOrderQueryService;
 
+    /// Sự cố rơi kiện đang giữ ô tủ ở trạm thu hồi — tuỳ chọn để unit test dựng OrderService bằng tay không gãy.
+    private DroneParcelIncidentRepository droneParcelIncidentRepository;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setDroneParcelIncidentRepository(DroneParcelIncidentRepository droneParcelIncidentRepository) {
+        this.droneParcelIncidentRepository = droneParcelIncidentRepository;
+    }
+
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     @org.springframework.context.annotation.Lazy
     void setReceiverOrderQueryService(ReceiverOrderQueryService receiverOrderQueryService) {
@@ -1990,13 +1998,21 @@ public class OrderService {
 
     @Transactional(readOnly = true)
     OrderResponse getByPin(String pinCode) {
-        LockerOrder order =
-                orderRepository
-                        .findByPinCode(pinCode)
-                        .orElseThrow(() -> new BusinessException("ORDER_NOT_FOUND", "Order not found for PIN"));
-        assertAccessCredentialActive(order);
-        assertCodeLookupAllowed(order);
-        return toResponse(order);
+        Optional<LockerOrder> orderOpt = orderRepository.findByPinCode(pinCode);
+        if (orderOpt.isPresent()) {
+            LockerOrder order = orderOpt.get();
+            assertAccessCredentialActive(order);
+            assertCodeLookupAllowed(order);
+            return kioskAccessResponse(order);
+        }
+        if (droneParcelIncidentRepository != null) {
+            Optional<DroneParcelIncident> incidentOpt =
+                    droneParcelIncidentRepository.findFirstByRecoveryBoxPinAndRecoveryBoxIdIsNotNull(pinCode);
+            if (incidentOpt.isPresent()) {
+                return incidentCustodyResponse(incidentOpt.get());
+            }
+        }
+        throw new BusinessException("ORDER_NOT_FOUND", "Order not found for PIN");
     }
 
     // Single entry point for the cabinet screen: a 6-digit PIN or a signed QR
@@ -2607,6 +2623,13 @@ public class OrderService {
                 heldBoxIds.add(order.getSourceBoxId());
             }
         }
+        if (droneParcelIncidentRepository != null) {
+            for (DroneParcelIncident incident : droneParcelIncidentRepository.findByRecoveryBoxIdIsNotNull()) {
+                if (incident.getRecoveryBoxId() != null) {
+                    heldBoxIds.add(incident.getRecoveryBoxId());
+                }
+            }
+        }
         return heldBoxIds;
     }
 
@@ -2701,6 +2724,46 @@ public class OrderService {
         return response;
     }
 
+    /// Chuyển kiện của sự cố rơi kiện sang quy trình lưu kho & trao trả trực tiếp tại quầy (`EXPIRED`):
+    /// miễn phí lưu giữ (0đ PAID); nếu kiện vẫn đang giữ trong ô tủ tại trạm thu hồi thì lập phiếu cho KTV
+    /// mang về quầy (`AWAITING_RETRIEVAL`), còn nếu đã ra ngoài ô tủ thì vào thẳng `IN_STORAGE` để trao trả.
+    @Transactional
+    public OrderResponse transferIncidentParcelToStorage(
+            LockerOrder order, Long recoveryLockerId, Long recoveryBoxId, Long actorId, String note) {
+        if (recoveryBoxId != null && recoveryLockerId != null) {
+            order.setLockerId(recoveryLockerId);
+        }
+        order.setSendBoxId(recoveryBoxId);
+        order.setReceiveBoxId(null);
+        order.setSourceBoxId(null);
+        order.setExtraFee(BigDecimal.ZERO);
+        order.setDiscount(BigDecimal.ZERO);
+        order.setTotalPrice(BigDecimal.ZERO);
+        order.setPaymentStatus("PAID");
+        if (order.getPaidAt() == null) {
+            order.setPaidAt(LocalDateTime.now());
+        }
+        if (recoveryBoxId != null) {
+            order.setPinCode(generatePinCode());
+            order.setPinCodeIssuedAt(LocalDateTime.now());
+            order.setStorageCodeExpiresAt(LocalDateTime.now().plusHours(12));
+            order.setStorageRetrievalBoxId(recoveryBoxId);
+            order.setStorageStage(STORAGE_AWAITING_RETRIEVAL);
+            OrderResponse response = transition(order, "EXPIRED", actorId, null, note);
+            requestStorageRetrievalTask(order);
+            notifyStorageStarted(order);
+            return response;
+        }
+        order.setPinCode(null);
+        order.setStorageCodeExpiresAt(null);
+        order.setStorageRetrievalBoxId(null);
+        order.setStorageStage(STORAGE_IN_STORAGE);
+        order.setStorageReceivedAt(LocalDateTime.now());
+        order.setStorageReceivedBy(actorId);
+        order.setStorageReceivedNote(StringUtils.hasText(note) ? note.trim() : null);
+        return transition(order, "EXPIRED", actorId, null, note);
+    }
+
     private void freezeOvertimeFee(LockerOrder order) {
         BigDecimal overtime = calculatePickupOvertimeFee(order);
         if (overtime.compareTo(BigDecimal.ZERO) <= 0) {
@@ -2777,6 +2840,7 @@ public class OrderService {
         // locker-service đã nhả ô: cắt tham chiếu để không nhả nhầm ô đã cấp cho đơn khác.
         order.setSendBoxId(null);
         order.setReceiveBoxId(null);
+        order.setSourceBoxId(null);
         LockerOrder saved = orderRepository.save(order);
         addHistory(saved.getId(), "EXPIRED", "EXPIRED", technicianId,
                 "KTV đã lấy đồ ra khỏi ô"
@@ -3227,6 +3291,30 @@ public class OrderService {
         return toResponse(saved);
     }
 
+    private boolean isRedeliverySourceBoxCredential(LockerOrder order) {
+        return "DRONE_DELIVERY".equalsIgnoreCase(order.getType())
+                && "AWAITING_DISPATCH".equalsIgnoreCase(order.getStatus())
+                && order.getSourceBoxId() != null
+                && StringUtils.hasText(order.getPinCode());
+    }
+
+    private OrderResponse kioskAccessResponse(LockerOrder order) {
+        OrderResponse response = toResponse(order);
+        if (isRedeliverySourceBoxCredential(order)) {
+            return response.forSourceBoxKioskLookup(order.getSourceLockerId(), order.getSourceBoxId());
+        }
+        return response;
+    }
+
+    private OrderResponse incidentCustodyResponse(DroneParcelIncident incident) {
+        return OrderResponse.forIncidentCustody(
+                incident.getOrderId(),
+                incident.getIncidentCode(),
+                incident.getRecoveryLockerId(),
+                incident.getRecoveryBoxId(),
+                incident.getRecoveryBoxPin());
+    }
+
     private int resolveRentalDurationHours(LockerOrder order) {
         if (order.getRentalDurationHours() != null && order.getRentalDurationHours() > 0) {
             return clampRentalDurationHours(order.getRentalDurationHours());
@@ -3245,11 +3333,13 @@ public class OrderService {
     }
 
     private void assertAccessCredentialActive(LockerOrder order) {
-        if (isStorageRetrievalCode(order)) {
-            return;
-        }
-        if (!Set.of("INITIALIZED", "STORING", "RETURNED").contains(order.getStatus())) {
-            throw new BusinessException("INVALID_ACCESS_CODE", "Access code is no longer active");
+        if (!isStorageRetrievalCode(order)) {
+            if (isRedeliverySourceBoxCredential(order)) {
+                return;
+            }
+            if (!Set.of("INITIALIZED", "STORING", "RETURNED").contains(order.getStatus())) {
+                throw new BusinessException("INVALID_ACCESS_CODE", "Access code is no longer active");
+            }
         }
     }
 

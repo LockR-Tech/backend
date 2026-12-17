@@ -944,6 +944,115 @@ class DroneParcelIncidentServiceTest {
         verify(trackRepo, times(2)).save(any());
     }
 
+    @Test
+    void verifyRecoveryAllocatesNormalLockerBoxWithPinAndHoldExpiry() {
+        DroneSourceLockerSelector selector = mock(DroneSourceLockerSelector.class);
+        com.huynqb.laundrylocker.order.client.LockerCellClient cellClient =
+                mock(com.huynqb.laundrylocker.order.client.LockerCellClient.class);
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "stationSelector", selector);
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "lockerCellClient", cellClient);
+        when(rules.droneIncidentStationHoldHours()).thenReturn(24);
+
+        DroneParcelIncident incident = incident("SUBMITTED");
+        incident.setRecoveryOutcome("FOUND");
+        incident.setParcelStatus("FOUND");
+        incident.setParcelCondition("INTACT");
+        incident.setRecoveredLatitude(10.899);
+        incident.setRecoveredLongitude(106.397);
+
+        LockerOrder order = policyOrder();
+        order.setDestinationLockerId(30L);
+        when(incidentRepository.findByIdForUpdate(7L)).thenReturn(Optional.of(incident));
+        when(orderRepository.findById(21L)).thenReturn(Optional.of(order));
+
+        var locker = new com.huynqb.laundrylocker.order.dto.admin.LockerInfo(
+                32L, 1L, "LK-32", "Căn 32", "ACTIVE", "Hà Nội", 10.898, 106.397, true, null, "OK", 4, 4);
+        when(selector.recoveryStation(10.899, 106.397, 30L))
+                .thenReturn(Optional.of(new DroneSourceLockerSelector.RecoveryStation(locker, 120, 500, true)));
+        when(cellClient.findAvailable(32L, null, "STANDARD"))
+                .thenReturn(com.huynqb.laundrylocker.common.dto.ApiResponse.ok(
+                        new com.huynqb.laundrylocker.order.dto.CellDto(
+                                905L, 5, "MEDIUM", "STANDARD", 1, 1, "AVAILABLE", null, 32L)));
+
+        DroneParcelIncidentResponse response = service.verifyRecovery(7L, 1L);
+
+        assertEquals(32L, response.recoveryLockerId());
+        assertEquals(905L, response.recoveryBoxId());
+        assertEquals(5, response.recoveryBoxNumber());
+        assertNotNull(response.recoveryBoxPin());
+        assertEquals(6, response.recoveryBoxPin().length());
+        assertNotNull(response.recoveryStationHoldUntil());
+        verify(lockerClient).reserveBox(905L, "STORAGE");
+    }
+
+    @Test
+    void openRecoveryBoxAndConfirmHandoverRequiresStorageReceiptBeforeProposal() {
+        when(rules.droneIncidentRequireStorageReceiptConfirmation()).thenReturn(true);
+
+        DroneParcelIncident incident = incident("VERIFIED");
+        incident.setRecoveryOutcome("FOUND");
+        incident.setParcelStatus("FOUND");
+        incident.setRecoveryLockerId(32L);
+        incident.setRecoveryStationName("Căn 32");
+        incident.setRecoveryBoxId(905L);
+        incident.setRecoveryBoxNumber(5);
+        incident.setRecoveryBoxPin("456789");
+
+        when(incidentRepository.findByIdForUpdate(7L)).thenReturn(Optional.of(incident));
+        when(lockerClient.unlockBox(eq(905L), eq(44L), eq("DRONE_RECOVERY_OPEN_BOX"), any()))
+                .thenReturn(com.huynqb.laundrylocker.common.dto.ApiResponse.ok(Map.of("accepted", true)));
+
+        Map<String, Object> unlocked = service.openRecoveryBox(7L, 44L, "LOCKER_TECHNICIAN");
+        assertEquals(true, unlocked.get("accepted"));
+
+        DroneParcelIncidentResponse handedOver = service.confirmHubHandover(7L, 44L, "LOCKER_TECHNICIAN");
+        assertEquals("RETURNED_TO_HUB", handedOver.parcelStatus());
+        assertNotNull(handedOver.recoveryBoxDepositedAt());
+        verify(lockerClient).occupyBox(905L);
+
+        LockerOrder order = policyOrder();
+        when(orderRepository.findById(21L)).thenReturn(Optional.of(order));
+
+        BusinessException blocked = assertThrows(BusinessException.class,
+                () -> service.propose(7L, 1L, new DroneIncidentProposalRequest(
+                        "FREE_REDELIVERY", true, BigDecimal.ZERO, false, null, null)));
+        assertEquals("STORAGE_RECEIPT_NOT_CONFIRMED", blocked.getCode());
+
+        DroneParcelIncidentResponse confirmed = service.confirmStorageReceipt(7L, 1L, "ADMIN", "Đã kiểm kê tại trạm");
+        assertNotNull(confirmed.recoveryStorageConfirmedAt());
+
+        DroneParcelIncidentResponse proposed = service.propose(7L, 1L, new DroneIncidentProposalRequest(
+                "FREE_REDELIVERY", true, BigDecimal.ZERO, false, null, null));
+        assertEquals("AWAITING_CUSTOMER_RESPONSE", proposed.status());
+    }
+
+    @Test
+    void transferToStorageMovesHeldBoxToCounterHandoverFlow() {
+        OrderService orderService = mock(OrderService.class);
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "orderService", orderService);
+
+        DroneParcelIncident incident = incident("CLOSED");
+        incident.setRecoveryOutcome("FOUND");
+        incident.setParcelStatus("RETURNED_TO_HUB");
+        incident.setRecoveryLockerId(32L);
+        incident.setRecoveryBoxId(905L);
+        incident.setRecoveryBoxNumber(5);
+        incident.setRecoveryBoxPin("456789");
+
+        LockerOrder order = policyOrder();
+        when(incidentRepository.findByIdForUpdate(7L)).thenReturn(Optional.of(incident));
+        when(orderRepository.findById(21L)).thenReturn(Optional.of(order));
+
+        DroneParcelIncidentResponse response = service.transferToStorage(
+                7L, 1L, "ADMIN", "Khách nhờ chuyển về quầy lấy trực tiếp");
+
+        assertEquals("TRANSFERRED_TO_STORAGE", response.parcelStatus());
+        assertNull(response.recoveryBoxId());
+        assertNull(response.recoveryBoxPin());
+        assertNotNull(response.recoveryStorageConfirmedAt());
+        verify(orderService).transferIncidentParcelToStorage(eq(order), eq(32L), eq(905L), eq(1L), any());
+    }
+
     private static LockerOrder policyOrder() {
         LockerOrder order = new LockerOrder();
         order.setId(21L);
