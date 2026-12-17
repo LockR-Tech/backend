@@ -5,6 +5,7 @@ Bản ghi mới nhất nằm trên cùng.
 
 | Thời điểm (UTC) | Kết quả | Commit | Người đẩy | Nghiệm thu |
 |---|---|---|---|---|
+| 2026-12-17 09:05 | failure | [`2c705f9`](https://github.com/LockR-Tech/backend/commit/2c705f9595977f908d2c0dd50dbf5abf8c0688a6) | @TruongNguyenThaiBinh77 | **THẤT BẠI** — [run 50016386501](https://github.com/LockR-Tech/backend/actions/runs/50016386501); đã rollback |
 | 2026-12-17 08:09 | success | [`5da4d53`](https://github.com/LockR-Tech/backend/commit/5da4d537f988dbca78276aa523114264e2428b85) | @BaoHuy-Dev | health 200 · public 200 · admin 401 · bypass 404 |
 | 2026-12-17 04:18 | success | [`ae0bc1e`](https://github.com/LockR-Tech/backend/commit/ae0bc1e3ed527152cee4e381c5a1c0b5f1112852) | @TruongNguyenThaiBinh77 | health 200 · public 200 · admin 401 · bypass 404 |
 | 2026-12-17 02:45 | success | [`107b3ae`](https://github.com/LockR-Tech/backend/commit/107b3ae983ce17a4d78f0f28d49cfed7ef76471d) | @TruongNguyenThaiBinh77 | health 200 · public 200 · admin 401 · bypass 404 |
