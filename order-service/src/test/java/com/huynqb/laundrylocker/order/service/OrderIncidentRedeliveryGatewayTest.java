@@ -123,6 +123,91 @@ class OrderIncidentRedeliveryGatewayTest {
         assertTrue(created.getDescription().contains("(đơn cũ: ORD-21)"));
         assertTrue(created.getStaffNote().contains("Kho lưu trữ"));
         assertTrue(created.getStaffNote().contains("Kiosk #1"));
+        assertNull(created.getStaffId());
+    }
+
+    @Test
+    void assignsRedeliveryDirectlyAndNotifiesWhenRecoveryTechnicianIsDroneTechnician() {
+        com.huynqb.laundrylocker.order.client.UserClient userClient =
+                mock(com.huynqb.laundrylocker.order.client.UserClient.class);
+        com.huynqb.laundrylocker.order.client.NotificationClient notificationClient =
+                mock(com.huynqb.laundrylocker.order.client.NotificationClient.class);
+        DroneSourceLockerSelector selector = mock(DroneSourceLockerSelector.class);
+        org.springframework.test.util.ReflectionTestUtils.setField(gateway, "userClient", userClient);
+        org.springframework.test.util.ReflectionTestUtils.setField(gateway, "notificationClient", notificationClient);
+        org.springframework.test.util.ReflectionTestUtils.setField(gateway, "sourceLockerSelector", selector);
+        when(selector.isDroneStation(32L)).thenReturn(true);
+        when(userClient.getUser(77L)).thenReturn(com.huynqb.laundrylocker.common.dto.ApiResponse.ok(
+                new com.huynqb.laundrylocker.common.dto.UserSummary(
+                        77L, "dt@lockr.vn", "0900000077", "KTV Drone", "ACTIVE", java.util.Set.of("DRONE_TECHNICIAN"))));
+
+        LockerOrder old = oldOrder();
+        old.setSourceLockerId(32L);
+        when(orderRepository.findById(21L)).thenReturn(Optional.of(old));
+        when(orderRepository.save(any())).thenAnswer(invocation -> {
+            LockerOrder saved = invocation.getArgument(0);
+            if (saved.getId() == null) {
+                saved.setId(91L);
+            }
+            return saved;
+        });
+
+        DroneParcelIncident incident = new DroneParcelIncident();
+        incident.setId(7L);
+        incident.setIncidentCode("DPI-21-3");
+        incident.setRecoveryAssignedToUserId(77L);
+        incident.setRecoveryLockerId(32L);
+        incident.setRecoveryStationName("Căn 32");
+        incident.setRecoveryBoxId(905L);
+        incident.setRecoveryBoxNumber(5);
+        incident.setRecoveryBoxPin("456789");
+        when(incidentRepository.findById(7L)).thenReturn(Optional.of(incident));
+
+        IncidentRedeliveryGateway.Submission result = gateway.createAttempt(7L, 21L, 3L, "key");
+
+        assertTrue(result.accepted());
+        var captor = org.mockito.ArgumentCaptor.forClass(LockerOrder.class);
+        verify(orderRepository, times(2)).save(captor.capture());
+        LockerOrder created = captor.getAllValues().get(0);
+        assertEquals(77L, created.getStaffId());
+        assertTrue(created.getStaffNote().contains("KTV drone đã thu hồi kiện"));
+        verify(notificationClient).requestNotification(argThat(n ->
+                Long.valueOf(77L).equals(n.userId())
+                        && "DRONE_ORDER_CREATED".equals(n.type())
+                        && "DELIVERY".equals(n.referenceType())
+                        && Long.valueOf(91L).equals(n.referenceId())));
+    }
+
+    @Test
+    void leavesRedeliveryInSharedQueueWhenRecoveryTechnicianIsLockerTechnician() {
+        com.huynqb.laundrylocker.order.client.UserClient userClient =
+                mock(com.huynqb.laundrylocker.order.client.UserClient.class);
+        org.springframework.test.util.ReflectionTestUtils.setField(gateway, "userClient", userClient);
+        when(userClient.getUser(44L)).thenReturn(com.huynqb.laundrylocker.common.dto.ApiResponse.ok(
+                new com.huynqb.laundrylocker.common.dto.UserSummary(
+                        44L, "lt@lockr.vn", "0900000044", "KTV Tu", "ACTIVE", java.util.Set.of("LOCKER_TECHNICIAN"))));
+
+        LockerOrder old = oldOrder();
+        when(orderRepository.findById(21L)).thenReturn(Optional.of(old));
+        when(orderRepository.save(any())).thenAnswer(invocation -> {
+            LockerOrder saved = invocation.getArgument(0);
+            if (saved.getId() == null) {
+                saved.setId(92L);
+            }
+            return saved;
+        });
+
+        DroneParcelIncident incident = new DroneParcelIncident();
+        incident.setId(7L);
+        incident.setIncidentCode("DPI-21-4");
+        incident.setRecoveryAssignedToUserId(44L);
+        when(incidentRepository.findById(7L)).thenReturn(Optional.of(incident));
+
+        gateway.createAttempt(7L, 21L, 3L, "key");
+
+        var captor = org.mockito.ArgumentCaptor.forClass(LockerOrder.class);
+        verify(orderRepository, times(2)).save(captor.capture());
+        assertNull(captor.getAllValues().get(0).getStaffId());
     }
 
     private static LockerOrder oldOrder() {

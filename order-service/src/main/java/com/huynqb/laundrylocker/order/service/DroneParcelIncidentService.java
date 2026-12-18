@@ -1573,13 +1573,14 @@ public class DroneParcelIncidentService {
         orderRepository.findAllById(incidents.stream().map(DroneParcelIncident::getOrderId)
                         .filter(Objects::nonNull).distinct().toList())
                 .forEach(order -> orders.put(order.getId(), order));
-        Lookups lookups = new Lookups(orders, new HashMap<>(), new HashMap<>(), hideOffers);
+        Lookups lookups = new Lookups(orders, new HashMap<>(), new HashMap<>(), new HashMap<>(), hideOffers);
         return incidents.stream().map(incident -> toResponse(incident, lookups)).toList();
     }
 
     private record Lookups(Map<Long, LockerOrder> orders,
                            Map<Long, Optional<com.huynqb.laundrylocker.common.dto.UserSummary>> users,
                            Map<Long, String> inspections,
+                           Map<Long, Optional<Boolean>> stationDrones,
                            boolean hideOffers) {
     }
 
@@ -1707,7 +1708,7 @@ public class DroneParcelIncidentService {
                 incident.getRecoveryStationLatitude(),
                 incident.getRecoveryStationLongitude(),
                 incident.getRecoveryStationDistanceM(),
-                incident.getRecoveryStationDroneAvailable(),
+                resolveStationDroneAvailable(incident, lookups),
                 incident.getRecoveryStationDispatchedAt(),
                 incident.getIncidentKind(),
                 incident.getStallReason(),
@@ -1860,6 +1861,21 @@ public class DroneParcelIncidentService {
             }
         };
         return (lookups == null ? load.apply(userId) : lookups.users().computeIfAbsent(userId, load)).orElse(null);
+    }
+
+    private Boolean resolveStationDroneAvailable(DroneParcelIncident incident, Lookups lookups) {
+        Boolean snapshot = incident.getRecoveryStationDroneAvailable();
+        Long stationId = incident.getRecoveryLockerId();
+        if (stationId == null || stationSelector == null
+                || incident.getRedeliveryOrderId() != null
+                || "TRANSFERRED_TO_STORAGE".equals(incident.getParcelStatus())
+                || Set.of("RESOLVED", "CLOSED").contains(incident.getStatus())) {
+            return snapshot;
+        }
+        Optional<Boolean> live = lookups == null
+                ? stationSelector.liveDroneAvailable(stationId)
+                : lookups.stationDrones().computeIfAbsent(stationId, stationSelector::liveDroneAvailable);
+        return live.orElse(snapshot);
     }
 
     private static boolean notRedeliverable(DroneParcelIncident incident) {

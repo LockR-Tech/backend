@@ -196,6 +196,22 @@ class DroneSourceLockerSelectorTest {
         assertTrue(withStops.recoveryStation(10.7000, 106.7000, 9L).isEmpty());
     }
 
+    @Test
+    void liveDroneAvailableReflectsCurrentFleetAndReturnsEmptyOnFailure() {
+        when(rules.droneMinPreflightBatteryPercent()).thenReturn(20);
+        when(drones.listDroneUnits(32L)).thenReturn(ApiResponse.ok(List.of(drone("IDLE", 90, true))));
+        assertEquals(java.util.Optional.of(true), selector.liveDroneAvailable(32L));
+
+        when(drones.listDroneUnits(32L)).thenReturn(ApiResponse.ok(List.of(drone("FAULT", 90, true))));
+        assertEquals(java.util.Optional.of(false), selector.liveDroneAvailable(32L));
+
+        when(drones.listDroneUnits(32L)).thenReturn(null);
+        assertEquals(java.util.Optional.empty(), selector.liveDroneAvailable(32L));
+
+        when(drones.listDroneUnits(32L)).thenThrow(new RuntimeException("down"));
+        assertEquals(java.util.Optional.empty(), selector.liveDroneAvailable(32L));
+    }
+
     private static LockerInfo station(Long id, double lat, double lng) {
         return new LockerInfo(
                 id, 1L, "S" + id, "Trạm " + id, "ACTIVE", null, lat, lng, true, null, 4, 4);

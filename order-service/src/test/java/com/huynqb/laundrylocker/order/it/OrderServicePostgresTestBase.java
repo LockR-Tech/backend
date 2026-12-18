@@ -49,7 +49,9 @@ import org.testcontainers.junit.jupiter.Testcontainers;
         "app.drone.return.sweep-initial-delay-ms=86400000",
         "app.drone.stall.sweep-delay-ms=86400000",
         "app.drone.stall.sweep-initial-delay-ms=86400000",
-        "app.drone.telemetry.enabled=false"
+        "app.drone.telemetry.enabled=false",
+        // CI runner không có quyền tạo /data/drone-flight-logs; trỏ về thư mục tạm để test đen/tạo sự cố không lỗi I/O.
+        "app.drone.flight-log.storage-dir=${java.io.tmpdir}/lockr-test-flight-logs"
 })
 @Testcontainers(disabledWithoutDocker = true)
 public abstract class OrderServicePostgresTestBase {

@@ -1053,6 +1053,29 @@ class DroneParcelIncidentServiceTest {
         verify(orderService).transferIncidentParcelToStorage(eq(order), eq(32L), eq(905L), eq(1L), any());
     }
 
+    @Test
+    void responseRefreshesRecoveryStationDroneAvailableFromLiveStationFleet() {
+        DroneSourceLockerSelector selector = mock(DroneSourceLockerSelector.class);
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "stationSelector", selector);
+
+        DroneParcelIncident incident = incident("AWAITING_ADMIN_REVIEW");
+        incident.setRecoveryStatus("CLOSED");
+        incident.setParcelStatus("RETURNED_TO_HUB");
+        incident.setRecoveryLockerId(32L);
+        incident.setRecoveryStationName("Căn 32");
+        incident.setRecoveryStationDroneAvailable(false);
+
+        when(incidentRepository.findById(7L)).thenReturn(Optional.of(incident));
+        when(orderRepository.findById(21L)).thenReturn(Optional.of(policyOrder()));
+        when(selector.liveDroneAvailable(32L)).thenReturn(Optional.of(true));
+
+        DroneParcelIncidentResponse response = service.get(7L, 1L, "ADMIN");
+        assertEquals(true, response.recoveryStationDroneAvailable());
+
+        when(selector.liveDroneAvailable(32L)).thenReturn(Optional.empty());
+        assertEquals(false, service.get(7L, 1L, "ADMIN").recoveryStationDroneAvailable());
+    }
+
     private static LockerOrder policyOrder() {
         LockerOrder order = new LockerOrder();
         order.setId(21L);

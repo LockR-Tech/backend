@@ -162,6 +162,27 @@ class DroneDeliveryQueryServiceTest {
     }
 
     @Test
+    void preassignedRedeliveryOrderIsVisibleOnlyToAssignedDroneTechnician() {
+        LockerOrder sharedQueue = order();
+        sharedQueue.setId(22L);
+        sharedQueue.setDeliveryStage("AWAITING_DISPATCH");
+        LockerOrder assignedTo77 = order();
+        assignedTo77.setId(25L);
+        assignedTo77.setDeliveryStage("AWAITING_DISPATCH");
+        assignedTo77.setStaffId(77L);
+        when(orderRepository.findByTypeAndStatusNotInOrderByUpdatedAtDesc(any(), any()))
+                .thenReturn(List.of(sharedQueue, assignedTo77));
+        when(missionRepository.findByOrderId(22L)).thenReturn(Optional.empty());
+        when(missionRepository.findByOrderId(25L)).thenReturn(Optional.empty());
+
+        List<DroneDeliveryOrderResponse> for77 = service.operations(null, 77L, false);
+        List<DroneDeliveryOrderResponse> for88 = service.operations(null, 88L, false);
+
+        assertEquals(List.of(22L, 25L), for77.stream().map(DroneDeliveryOrderResponse::orderId).toList());
+        assertEquals(List.of(22L), for88.stream().map(DroneDeliveryOrderResponse::orderId).toList());
+    }
+
+    @Test
     void dropReportedOrderLeavesTheActiveQueueButCanStillBeFiltered() {
         LockerOrder active = order();
         LockerOrder dropped = order();
