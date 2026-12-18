@@ -99,5 +99,12 @@ public record DroneParcelIncidentResponse(
         String recoveryBoxPin,
         LocalDateTime recoveryBoxDepositedAt,
         LocalDateTime recoveryStorageConfirmedAt,
-        LocalDateTime recoveryStationHoldUntil) {
+        LocalDateTime recoveryStationHoldUntil,
+        /// Đơn giao lại (redeliveryOrderId): mã, trạng thái, chặng giao — khách thấy "đơn của bạn đang được giao lại
+        /// ORD-…" rồi "đã giao lại xong"; null khi chưa tạo đơn giao lại.
+        String redeliveryOrderCode,
+        String redeliveryOrderStatus,
+        String redeliveryDeliveryStage,
+        /// Lúc sự cố đóng (RESOLVED); null khi còn mở.
+        LocalDateTime resolvedAt) {
 }

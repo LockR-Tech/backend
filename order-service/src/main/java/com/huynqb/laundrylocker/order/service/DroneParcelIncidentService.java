@@ -609,6 +609,26 @@ public class DroneParcelIncidentService {
         return toResponses(incidents);
     }
 
+    /// Sự cố trên đơn của chính khách (người gửi / người nhận) cho app khách — không xét vai trò: tài khoản vừa là
+    /// khách vừa là KTV tủ trước đây đi nhánh KTV nên thấy hàng thu hồi của mình thay vì sự cố của đơn mình.
+    @Transactional(readOnly = true)
+    public List<DroneParcelIncidentResponse> listForCustomer(Long customerUserId) {
+        return toResponses(incidentRepository.findVisibleToCustomer(customerUserId), true);
+    }
+
+    /// Chi tiết một sự cố cho app khách: chỉ người gửi / người nhận của đơn; bản cho khách (không PIN ô, không
+    /// danh sách KTV được báo, không hành trình GPS của KTV).
+    @Transactional(readOnly = true)
+    public DroneParcelIncidentResponse getForCustomer(Long incidentId, Long customerUserId) {
+        DroneParcelIncident incident = find(incidentId);
+        LockerOrder order = orderRepository.findById(incident.getOrderId()).orElse(null);
+        if (order == null || !(customerUserId.equals(order.getUserId())
+                || customerUserId.equals(order.getReceiverUserId()))) {
+            throw new BusinessException("INCIDENT_FORBIDDEN", "You cannot view this incident", HttpStatus.FORBIDDEN);
+        }
+        return toResponses(List.of(incident), true).get(0);
+    }
+
     /// Danh sách sự cố cho app KTV drone: sự cố mình báo, mình được giao thu hồi, hoặc xảy ra trên
     /// chuyến bay mình đã tiếp nhận (kể cả khi admin báo thay). Chỉ vai trò DRONE_TECHNICIAN.
     @Transactional(readOnly = true)
@@ -1595,13 +1615,16 @@ public class DroneParcelIncidentService {
         return toResponses(incidents, false);
     }
 
-    /// [hideOffers]: bản cho khách — bỏ danh sách KTV được báo đi thu hồi (F1-G30).
-    private List<DroneParcelIncidentResponse> toResponses(List<DroneParcelIncident> incidents, boolean hideOffers) {
+    /// [customerView]: bản cho khách — bỏ danh sách KTV được báo đi thu hồi (F1-G30), mã PIN ô cất kiện ở
+    /// trạm và hành trình GPS của KTV (chỉ KTV / admin cần; lộ PIN thì người khác mở ô lấy kiện được).
+    private List<DroneParcelIncidentResponse> toResponses(List<DroneParcelIncident> incidents, boolean customerView) {
         Map<Long, LockerOrder> orders = new HashMap<>();
-        orderRepository.findAllById(incidents.stream().map(DroneParcelIncident::getOrderId)
+        orderRepository.findAllById(incidents.stream()
+                        .flatMap(incident -> java.util.stream.Stream.of(
+                                incident.getOrderId(), incident.getRedeliveryOrderId()))
                         .filter(Objects::nonNull).distinct().toList())
                 .forEach(order -> orders.put(order.getId(), order));
-        Lookups lookups = new Lookups(orders, new HashMap<>(), new HashMap<>(), new HashMap<>(), hideOffers);
+        Lookups lookups = new Lookups(orders, new HashMap<>(), new HashMap<>(), new HashMap<>(), customerView);
         return incidents.stream().map(incident -> toResponse(incident, lookups)).toList();
     }
 
@@ -1609,7 +1632,19 @@ public class DroneParcelIncidentService {
                            Map<Long, Optional<com.huynqb.laundrylocker.common.dto.UserSummary>> users,
                            Map<Long, String> inspections,
                            Map<Long, Optional<Boolean>> stationDrones,
-                           boolean hideOffers) {
+                           boolean customerView) {
+    }
+
+    /// Đơn giao lại của sự cố (mã + trạng thái) để khách thấy "đơn của bạn đang được giao lại ORD-…".
+    private LockerOrder redeliveryOrderOf(DroneParcelIncident incident, Lookups lookups) {
+        Long id = incident.getRedeliveryOrderId();
+        if (id == null) {
+            return null;
+        }
+        if (lookups != null && lookups.orders().containsKey(id)) {
+            return lookups.orders().get(id);
+        }
+        return orderRepository.findById(id).orElse(null);
     }
 
     private DroneParcelIncidentResponse toResponse(DroneParcelIncident incident) {
@@ -1701,6 +1736,8 @@ public class DroneParcelIncidentService {
         BigDecimal declaredValue = order != null && order.getParcelDeclaredValue() != null
                 ? order.getParcelDeclaredValue()
                 : (order != null ? order.getTotalPrice() : null);
+        boolean customerView = lookups != null && lookups.customerView();
+        LockerOrder redeliveryOrder = redeliveryOrderOf(incident, lookups);
         return new DroneParcelIncidentResponse(
                 incident.getId(), incident.getIncidentCode(), incident.getOrderId(),
                 order == null ? null : order.getOrderCode(), incident.getMissionId(), incident.getDroneUnitId(),
@@ -1745,13 +1782,17 @@ public class DroneParcelIncidentService {
                 incident.getRecoveryOfferRadiusM(),
                 incident.getRecoveryOfferedAt(),
                 offerResponses(incident, lookups),
-                trackPointResponses(incident),
+                customerView ? List.of() : trackPointResponses(incident),
                 incident.getRecoveryBoxId(),
                 incident.getRecoveryBoxNumber(),
-                incident.getRecoveryBoxPin(),
+                customerView ? null : incident.getRecoveryBoxPin(),
                 incident.getRecoveryBoxDepositedAt(),
                 incident.getRecoveryStorageConfirmedAt(),
-                incident.getRecoveryStationHoldUntil());
+                incident.getRecoveryStationHoldUntil(),
+                redeliveryOrder == null ? null : redeliveryOrder.getOrderCode(),
+                redeliveryOrder == null ? null : redeliveryOrder.getStatus(),
+                redeliveryOrder == null ? null : redeliveryOrder.getDeliveryStage(),
+                incident.getResolvedAt());
     }
 
     /// Lưu lại toạ độ GPS liên tục khi KTV di chuyển trong ca thu hồi (ASSIGNED / ACCEPTED / SEARCHING).
@@ -1859,7 +1900,7 @@ public class DroneParcelIncidentService {
     /// F1-G30 — KTV được báo đi thu hồi, gần nhất trước (bản đồ admin tô người được báo, app KTV thấy lời mời của mình).
     private List<DroneRecoveryOfferResponse> offerResponses(DroneParcelIncident incident, Lookups lookups) {
         if (offerRepository == null || incident.getRecoveryOfferedAt() == null
-                || (lookups != null && lookups.hideOffers())) {
+                || (lookups != null && lookups.customerView())) {
             return List.of();
         }
         return offerRepository.findByIncidentIdOrderByDistanceMAscIdAsc(incident.getId()).stream()

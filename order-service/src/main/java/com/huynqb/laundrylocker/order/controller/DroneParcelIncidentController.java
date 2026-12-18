@@ -251,7 +251,7 @@ public class DroneParcelIncidentController {
     public ApiResponse<List<DroneParcelIncidentResponse>> customerList(
             @RequestHeader("X-User-Id") Long userId,
             @RequestHeader(value = "X-User-Roles", required = false) String roles) {
-        return ApiResponse.ok(service.list(userId, roles, false));
+        return ApiResponse.ok(service.listForCustomer(userId));
     }
 
     @GetMapping("/api/orders/drone-incidents/{id}")
@@ -259,7 +259,7 @@ public class DroneParcelIncidentController {
             @PathVariable Long id,
             @RequestHeader("X-User-Id") Long userId,
             @RequestHeader(value = "X-User-Roles", required = false) String roles) {
-        return ApiResponse.ok(service.get(id, userId, roles));
+        return ApiResponse.ok(service.getForCustomer(id, userId));
     }
 
     @PostMapping("/api/orders/drone-incidents/{id}/response")
