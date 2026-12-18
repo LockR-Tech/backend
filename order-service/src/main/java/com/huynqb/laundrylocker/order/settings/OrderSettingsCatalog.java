@@ -79,6 +79,8 @@ public class OrderSettingsCatalog implements SettingsCatalog {
     public static final String DRONE_OPEN_LID_MAX_WAIT_SECONDS = "app.drone.delivery.open-lid-max-wait-seconds";
     /// Nắp ô đã mở nhưng Pi drone chỉ nhả hàng khi camera đo độ cao tới mã ArUco ô đích ≤ ngưỡng này (cm). 0 = tắt.
     public static final String DRONE_RELEASE_MAX_HEIGHT_CM = "app.drone.delivery.release-max-height-cm";
+    /// Pi drone chờ hạ xuống dưới ngưỡng độ cao chừng này giây (tính từ lúc nắp mở) rồi bỏ cuộc, báo không nhả. 0 = chờ mãi.
+    public static final String DRONE_RELEASE_HEIGHT_TIMEOUT_SECONDS = "app.drone.delivery.release-height-timeout-seconds";
     /// Chế độ thử nắp theo ArUco (trang Nhật ký Drone & Tủ): camera thấy mã ⇒ mở nắp ô tương ứng, chờ, đóng. Không cần đơn.
     public static final String DRONE_LID_TEST_ENABLED = "app.drone.lid-test.enabled";
     public static final String DRONE_LID_TEST_LOCKER_ID = "app.drone.lid-test.locker-id";
@@ -322,6 +324,11 @@ public class OrderSettingsCatalog implements SettingsCatalog {
                                 + "của ô đích (mã 8 cm) không quá mức này, liên tiếp vài khung hình, servo mới mở chốt. "
                                 + "Hạ không tới trong thời gian chờ thì drone báo không nhả được, tủ đóng nắp an toàn. "
                                 + "Đặt 0 để tắt điều kiện (nhả ngay khi nắp mở).", 50, 0, 500, "cm"),
+                integer(DRONE_RELEASE_HEIGHT_TIMEOUT_SECONDS, DRONE, "Thời gian chờ drone hạ độ cao để nhả hàng",
+                        "Tính từ lúc tủ báo nắp ô đã mở: Pi drone chờ chừng này giây để KTV hạ drone xuống dưới độ cao tối "
+                                + "đa ở trên. Quá hạn mà chưa đủ thấp thì drone báo không nhả hàng, tủ đóng nắp an toàn, kiện "
+                                + "vẫn trên drone để KTV xử lý. Đặt 0 để chờ mãi (nắp mở tới khi drone hạ đủ thấp).",
+                        180, 0, 1800, "giây"),
                 integer(DRONE_WEIGHT_TOLERANCE, DRONE, "Sai số cân cho phép khi nạp hàng drone",
                         "Cân thực tế vượt khối lượng khai báo không quá mức này thì không thu thêm.",
                         50, 0, 10_000, "gram").asPublic(),
