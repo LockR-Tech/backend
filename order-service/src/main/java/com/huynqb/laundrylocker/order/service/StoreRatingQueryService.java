@@ -7,7 +7,6 @@ import com.huynqb.laundrylocker.order.repository.OrderRatingRepository;
 import com.huynqb.laundrylocker.order.service.AdminReferenceResolver.Lookup;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 
 import java.util.HashMap;
@@ -30,7 +29,6 @@ public class StoreRatingQueryService {
     private final OrderRatingRepository ratingRepository;
     private final AdminReferenceResolver references;
 
-    @Transactional(readOnly = true)
     public List<Map<String, Object>> storeRatings(Long storeId) {
         if (storeId == null) {
             return List.of();

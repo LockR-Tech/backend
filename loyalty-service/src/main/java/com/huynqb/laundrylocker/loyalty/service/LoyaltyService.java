@@ -519,7 +519,6 @@ public class LoyaltyService {
 
     /// Giao dịch tạo nên "điểm đã phát" (ISSUED), "điểm đã dùng" (REDEEMED) hoặc "tổng giao dịch" (ALL).
     /// `from`/`to` (yyyy-MM-dd theo giờ Việt Nam) ưu tiên hơn `thisMonth`; lọc được theo người và loại đơn.
-    @Transactional(readOnly = true)
     public LoyaltyTransactionsResponse transactions(
             String scope, boolean thisMonth, String from, String to, Long userId, String orderType, int page, int size) {
         String normalized = scope == null ? TRANSACTION_SCOPE_ALL : scope.trim().toUpperCase(Locale.ROOT);

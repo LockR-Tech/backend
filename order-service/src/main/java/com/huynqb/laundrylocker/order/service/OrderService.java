@@ -68,6 +68,10 @@ public class OrderService {
     /// khách chỉ thấy mã ở màn theo dõi). Null trong test đơn vị không dựng repository này.
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private com.huynqb.laundrylocker.order.repository.DronePickupRepository dronePickupRepository;
+
+    /// Giao dịch ngắn cho phần ghi của hàm đọc (F3-G33). Null trong unit test dựng OrderService bằng tay.
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private org.springframework.transaction.PlatformTransactionManager transactionManager;
     private static final Set<String> PIN_RESETTABLE = Set.of("INITIALIZED", "STORING", "RETURNED");
 
     /// Bước admin được đổi tay (trạng thái hiện tại → đích). Đơn đã COMPLETED/CANCELED là đóng hẳn.
@@ -915,7 +919,6 @@ public class OrderService {
     }
 
     /// Chi tiết đơn nhận (`GET /api/orders/incoming/{id}`) kèm phí quá hạn, số còn phải trả và lý do mã bị chặn.
-    @Transactional(readOnly = true)
     public ReceiverOrderDetailResponse receiverDetail(Long userId, Long orderId) {
         return receiverOrderQueryService.detail(userId, orderId, this::pickupCharge);
     }
@@ -1927,7 +1930,6 @@ public class OrderService {
                 "ORDER_REORDER_UNSUPPORTED", "Chỉ đặt lại được đơn gửi hàng hoặc thuê tủ");
     }
 
-    @Transactional(readOnly = true)
     public OrderResponse get(Long id) {
         return toResponse(find(id));
     }
@@ -2017,7 +2019,6 @@ public class OrderService {
 
     // Single entry point for the cabinet screen: a 6-digit PIN or a signed QR
     // token are interchangeable access credentials.
-    @Transactional(readOnly = true)
     public OrderResponse getByAccess(String code) {
         if (!StringUtils.hasText(code)) {
             throw new BusinessException("INVALID_ACCESS_CODE", "Access code is required");
@@ -2087,29 +2088,34 @@ public class OrderService {
         return sent;
     }
 
-    @Transactional
+    /// Không bọc cả hàm trong một giao dịch (F3-G33): dựng danh sách gọi locker/user/payment-service, giữ kết nối
+    /// CSDL suốt lúc chờ làm cạn pool và treo cả order lẫn locker-service. Chỉ phần tự huỷ đơn chưa thanh toán
+    /// quá hạn (hiếm) chạy trong giao dịch riêng, ngắn.
     public List<OrderResponse> listByUser(Long userId) {
         int autoCancelUnpaidMinutes = rules.autoCancelUnpaidMinutes();
         LocalDateTime cutoffUnpaid = LocalDateTime.now().minusMinutes(autoCancelUnpaidMinutes);
         List<LockerOrder> orders = orderRepository.findByUserIdOrderByCreatedAtDesc(userId);
-        boolean dirty = false;
-        for (LockerOrder order : orders) {
-            if ("INITIALIZED".equalsIgnoreCase(order.getStatus())
-                    && !isOrderPaid(order)
-                    && order.getCreatedAt() != null
-                    && order.getCreatedAt().isBefore(cutoffUnpaid)) {
-                order.setPinCode(null);
-                releaseBoxes(order);
-                transition(
-                        order,
-                        "CANCELED",
-                        null,
-                        null,
-                        "Tự hủy: chưa thanh toán trong " + autoCancelUnpaidMinutes + " phút; đã nhả ô");
-                dirty = true;
-            }
-        }
-        if (dirty) {
+        List<LockerOrder> staleUnpaid = orders.stream()
+                .filter(order -> staleUnpaid(order, cutoffUnpaid))
+                .toList();
+        if (!staleUnpaid.isEmpty()) {
+            inTransaction(() -> {
+                for (LockerOrder loaded : staleUnpaid) {
+                    // Đọc lại trong giao dịch: khách có thể vừa thanh toán xong giữa hai lần đọc.
+                    LockerOrder order = orderRepository.findById(loaded.getId()).orElse(loaded);
+                    if (!staleUnpaid(order, cutoffUnpaid)) {
+                        continue;
+                    }
+                    order.setPinCode(null);
+                    releaseBoxes(order);
+                    transition(
+                            order,
+                            "CANCELED",
+                            null,
+                            null,
+                            "Tự hủy: chưa thanh toán trong " + autoCancelUnpaidMinutes + " phút; đã nhả ô");
+                }
+            });
             orders = orderRepository.findByUserIdOrderByCreatedAtDesc(userId);
         }
         // Lịch sử của cả danh sách trong một truy vấn (mốc thời gian của từng đơn).
@@ -2124,7 +2130,6 @@ public class OrderService {
                 .toList();
     }
 
-    @Transactional(readOnly = true)
     public List<OrderResponse> list(String status, String type, Long staffId) {
         if (staffId != null) {
             return orderRepository.findByStaffIdOrderByCreatedAtDesc(staffId).stream().map(this::toResponse).toList();
@@ -2282,7 +2287,6 @@ public class OrderService {
 
     /// Danh sách admin. `lockerId` > 0 ⇒ chỉ mã của tủ đó; `lockerId` = 0 hoặc `scope=GLOBAL` ⇒ chỉ mã toàn
     /// hệ thống; `scope=LOCKER` ⇒ mọi mã theo tủ.
-    @Transactional(readOnly = true)
     public List<PromotionView> promotions(String code, String status, Long lockerId, String scope) {
         String q = code == null ? null : code.toLowerCase();
         boolean globalOnly = (lockerId != null && lockerId <= 0) || "GLOBAL".equalsIgnoreCase(scope);
@@ -2302,7 +2306,6 @@ public class OrderService {
         return promotionRepository.findById(id).orElseThrow(() -> new NotFoundException("Promotion", id));
     }
 
-    @Transactional(readOnly = true)
     public PromotionView promotionView(Long id) {
         return promotionViews.view(promotion(id), true);
     }
@@ -2367,12 +2370,10 @@ public class OrderService {
         CatalogChangeEvents.publish(rabbitTemplate, "order-service", CatalogChangeEvents.PROMOTION, id);
     }
 
-    @Transactional(readOnly = true)
     public List<PromotionView> promotionsByStatus(String status) {
         return promotionViews.views(promotionRepository.findByStatus(status.toUpperCase()), true);
     }
 
-    @Transactional(readOnly = true)
     public List<PromotionView> searchPromotions(String keyword) {
         String lower = keyword == null ? "" : keyword.toLowerCase();
         return promotionViews.views(promotionRepository.findAll().stream()
@@ -2382,12 +2383,10 @@ public class OrderService {
     }
 
     /// Admin tra mã: chỉ kiểm hiệu lực/lượt, không kiểm tủ.
-    @Transactional(readOnly = true)
     public Map<String, Object> validatePromotion(String code) {
         return validatePromotion(code, null, null, null, false);
     }
 
-    @Transactional(readOnly = true)
     public Map<String, Object> validatePromotion(String code, Long lockerId, Long userId) {
         return validatePromotion(code, lockerId, userId, null, true);
     }
@@ -2395,7 +2394,6 @@ public class OrderService {
     /// Validate mã cho client: hiệu lực, tủ áp dụng (mã theo tủ mà `lockerId` thiếu hoặc khác ⇒
     /// `valid:false`, lý do nêu tên tủ), đơn tối thiểu khi có `orderTotal`, lượt dùng còn lại của `userId`.
     /// Trả `{code, valid, reason?, promotion}` — promotion là DTO đã lọc (không lộ createdByUserId…).
-    @Transactional(readOnly = true)
     public Map<String, Object> validatePromotion(
             String code, Long lockerId, Long userId, BigDecimal orderTotal, boolean checkLocker) {
         Promotion promotion = promotionRepository.findByCodeIgnoreCase(code).orElse(null);
@@ -2468,7 +2466,6 @@ public class OrderService {
 
     /// "Ví voucher" của user: các mã đã lưu kèm trạng thái SAVED/USED/EXPIRED. Có `lockerId` ⇒ chỉ mã toàn
     /// hệ thống + mã của đúng tủ đó.
-    @Transactional(readOnly = true)
     public List<Map<String, Object>> myVouchers(Long userId, String status, Long lockerId) {
         List<PromotionClaim> claims = promotionClaimRepository.findByUserIdOrderByCreatedAtDesc(userId);
         Map<Long, Promotion> promotions = new HashMap<>();
@@ -2489,7 +2486,6 @@ public class OrderService {
                 .toList();
     }
 
-    @Transactional(readOnly = true)
     public List<Map<String, Object>> myVouchers(Long userId, String status) {
         return myVouchers(userId, status, null);
     }
@@ -2515,7 +2511,6 @@ public class OrderService {
     }
 
     /// Mã đang chạy cho app. Có `lockerId` ⇒ mã toàn hệ thống + mã của đúng tủ đó; không có ⇒ tất cả.
-    @Transactional(readOnly = true)
     public List<PromotionView> activePromotions(Long lockerId) {
         return promotionViews.views(promotionRepository.findByStatus("ACTIVE").stream()
                 .filter(Promotion::activeNow)
@@ -2525,7 +2520,6 @@ public class OrderService {
                 .toList(), false);
     }
 
-    @Transactional(readOnly = true)
     public List<PromotionView> activePromotions() {
         return activePromotions(null);
     }
@@ -3551,6 +3545,23 @@ public class OrderService {
         }
     }
 
+    private boolean staleUnpaid(LockerOrder order, LocalDateTime cutoffUnpaid) {
+        return "INITIALIZED".equalsIgnoreCase(order.getStatus())
+                && !isOrderPaid(order)
+                && order.getCreatedAt() != null
+                && order.getCreatedAt().isBefore(cutoffUnpaid);
+    }
+
+    /// Chạy `work` trong một giao dịch riêng (F3-G33). Không có transaction manager (unit test dựng tay) thì chạy thẳng.
+    private void inTransaction(Runnable work) {
+        if (transactionManager == null) {
+            work.run();
+            return;
+        }
+        new org.springframework.transaction.support.TransactionTemplate(transactionManager)
+                .executeWithoutResult(status -> work.run());
+    }
+
     private boolean isOrderPaid(LockerOrder order) {
         if ("PAID".equalsIgnoreCase(order.getPaymentStatus())) {
             return true;
@@ -4072,7 +4083,6 @@ public class OrderService {
         return states;
     }
 
-    @Transactional(readOnly = true)
     public ActiveBoxOrderResponse getActiveOrderByBox(Long boxId) {
         List<LockerOrder> list = orderRepository.findActiveByBoxId(boxId);
         if (list.isEmpty()) {

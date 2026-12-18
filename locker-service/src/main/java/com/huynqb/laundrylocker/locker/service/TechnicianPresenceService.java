@@ -157,7 +157,6 @@ public class TechnicianPresenceService {
         }
     }
 
-    @Transactional(readOnly = true)
     public TechnicianPresenceResponse getPresence(Long userId, String roles) {
         if (userId == null) {
             throw new BusinessException("USER_ID_REQUIRED", "User ID is required", HttpStatus.BAD_REQUEST);
@@ -171,7 +170,6 @@ public class TechnicianPresenceService {
                 ));
     }
 
-    @Transactional(readOnly = true)
     public List<TechnicianPresenceResponse> getActivePresences(String filterType) {
         List<TechnicianPresence> list;
         if (StringUtils.hasText(filterType)) {
@@ -182,7 +180,6 @@ public class TechnicianPresenceService {
         return list.stream().map(this::toResponse).toList();
     }
 
-    @Transactional(readOnly = true)
     public List<TechnicianPresenceResponse> getAllPresences(String filterType) {
         List<TechnicianPresence> list;
         if (StringUtils.hasText(filterType)) {
@@ -193,7 +190,6 @@ public class TechnicianPresenceService {
         return list.stream().map(this::toResponse).toList();
     }
 
-    @Transactional(readOnly = true)
     public List<TechnicianPresenceResponse> getAllPresences() {
         return getAllPresences(null);
     }

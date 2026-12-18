@@ -128,7 +128,6 @@ public class AdminOrderQueryService {
         }
     }
 
-    @Transactional(readOnly = true)
     public PageResponse<AdminOrderResponse> search(SearchCriteria criteria) {
         if (criteria.page() < 0) {
             throw new BusinessException("INVALID_PAGE", "page must be >= 0");
@@ -176,7 +175,6 @@ public class AdminOrderQueryService {
         return new PageResponse<>(content, page.getNumber(), page.getSize(), page.getTotalElements(), page.getTotalPages());
     }
 
-    @Transactional(readOnly = true)
     public AdminOrderResponse detail(Long id) {
         LockerOrder order = orderRepository.findById(id).orElseThrow(() -> new NotFoundException("Order", id));
         return enrich(List.of(order), true).get(0);
