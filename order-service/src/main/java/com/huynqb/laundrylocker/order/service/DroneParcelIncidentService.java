@@ -616,6 +616,26 @@ public class DroneParcelIncidentService {
         return toResponses(incidents);
     }
 
+    /// Sự cố trên đơn của chính khách (người gửi / người nhận) cho app khách — không xét vai trò: tài khoản vừa là
+    /// khách vừa là KTV tủ trước đây đi nhánh KTV nên thấy hàng thu hồi của mình thay vì sự cố của đơn mình.
+    @Transactional(readOnly = true)
+    public List<DroneParcelIncidentResponse> listForCustomer(Long customerUserId) {
+        return toResponses(incidentRepository.findVisibleToCustomer(customerUserId), true);
+    }
+
+    /// Chi tiết một sự cố cho app khách: chỉ người gửi / người nhận của đơn; bản cho khách (không PIN ô, không
+    /// danh sách KTV được báo, không hành trình GPS của KTV).
+    @Transactional(readOnly = true)
+    public DroneParcelIncidentResponse getForCustomer(Long incidentId, Long customerUserId) {
+        DroneParcelIncident incident = find(incidentId);
+        LockerOrder order = orderRepository.findById(incident.getOrderId()).orElse(null);
+        if (order == null || !(customerUserId.equals(order.getUserId())
+                || customerUserId.equals(order.getReceiverUserId()))) {
+            throw new BusinessException("INCIDENT_FORBIDDEN", "You cannot view this incident", HttpStatus.FORBIDDEN);
+        }
+        return toResponses(List.of(incident), true).get(0);
+    }
+
     /// Danh sách sự cố cho app KTV drone: sự cố mình báo, mình được giao thu hồi, hoặc xảy ra trên
     /// chuyến bay mình đã tiếp nhận (kể cả khi admin báo thay). Chỉ vai trò DRONE_TECHNICIAN.
     public List<DroneParcelIncidentResponse> listForDroneTechnician(Long actorUserId, String roles) {
@@ -902,6 +922,10 @@ public class DroneParcelIncidentService {
                     "DRONE_PARCEL_RECOVERY_ASSIGNED", assignedId);
             notifyWithdrawnQuietly(withdrawn, code, kindText, assignedId);
         });
+        // Đổi người thu hồi thì khách đã biết có KTV đi tìm — chỉ báo lần đầu có người nhận.
+        if (previousAssignee == null) {
+            announceTechnicianOnTheWay(incident);
+        }
         return toResponse(incident);
     }
 
@@ -964,6 +988,7 @@ public class DroneParcelIncidentService {
                     "Sự cố " + code + " (" + kindText + "): một KTV cách ~" + distance + " đã nhận đi thu hồi.",
                     "DRONE_PARCEL_RECOVERY_CLAIMED", claimedId);
         });
+        announceTechnicianOnTheWay(incident);
         return toResponse(incident);
     }
 
@@ -1166,6 +1191,87 @@ public class DroneParcelIncidentService {
         incidentRepository.save(incident);
         timeline(incident, "INCIDENT_RESOLVED", "RESOLUTION_IN_PROGRESS", "RESOLVED", actorUserId,
                 "Đã hoàn tất phương án xử lý", null);
+        announceResolved(incident);
+    }
+
+    /// F1-G31 — phiếu khép lại ⇒ báo người gửi / người nhận như phiếu sự cố tủ (`locker.report.resolved`). Người
+    /// gửi thấy cả khoản bồi thường; người nhận chỉ thấy kết quả giao hàng.
+    private void announceResolved(DroneParcelIncident incident) {
+        LockerOrder order = orderRepository.findById(incident.getOrderId()).orElse(null);
+        if (order == null) {
+            return;
+        }
+        String code = incident.getIncidentCode();
+        String redeliveryCode = redeliveryOrderCode(incident);
+        String paid = "PAID".equals(incident.getCompensationStatus()) ? latestCompensationText(incident) : null;
+        String outcome;
+        if (redeliveryCode != null && "COMPLETED".equals(incident.getRedeliveryStatus())) {
+            outcome = "Đơn giao lại " + redeliveryCode + " đã giao xong";
+        } else if (paid != null) {
+            outcome = "Đã bồi thường " + paid + " cho đơn " + order.getOrderCode();
+        } else {
+            outcome = "Lock.R đã hoàn tất xử lý đơn " + order.getOrderCode();
+        }
+        String senderMessage = outcome
+                + (paid != null && redeliveryCode != null ? ", kèm bồi thường " + paid : "")
+                + ". Phiếu " + code + " đã khép lại.";
+        String receiverMessage = (paid != null && redeliveryCode == null
+                ? "Lock.R đã hoàn tất xử lý đơn " + order.getOrderCode()
+                : outcome) + ". Phiếu " + code + " đã khép lại.";
+        afterCommit(() -> notifyPartiesQuietly(order, "Sự cố " + code + " đã xử lý xong", senderMessage,
+                receiverMessage, "DRONE_INCIDENT_RESOLVED", order.getId()));
+    }
+
+    /// F1-G31 — KTV nhận việc thu hồi (tự nhận hoặc admin phân công lần đầu) ⇒ khách biết đã có người đi tìm kiện,
+    /// như phiếu tủ báo `locker.report.claimed`.
+    private void announceTechnicianOnTheWay(DroneParcelIncident incident) {
+        LockerOrder order = orderRepository.findById(incident.getOrderId()).orElse(null);
+        if (order == null) {
+            return;
+        }
+        String message = "Kỹ thuật viên đã nhận việc và đang tới tìm kiện của đơn " + order.getOrderCode()
+                + " (" + incident.getIncidentCode() + ").";
+        afterCommit(() -> notifyPartiesQuietly(order, "Kỹ thuật viên đang đi tìm kiện", message, message,
+                "DRONE_INCIDENT_TECHNICIAN_ASSIGNED", order.getId()));
+    }
+
+    /// F1-G31 — đơn giao lại vừa tạo ⇒ "Đơn của bạn đang được giao lại ORD-…", mở thẳng theo dõi đơn mới.
+    private void announceRedeliveryCreated(DroneParcelIncident incident, LockerOrder order, Long redeliveryOrderId) {
+        String newCode = orderRepository.findById(redeliveryOrderId).map(LockerOrder::getOrderCode)
+                .orElse("#" + redeliveryOrderId);
+        String message = "Kiện của đơn " + order.getOrderCode() + " được giao lại miễn phí bằng đơn " + newCode
+                + " (sự cố " + incident.getIncidentCode() + "). Theo dõi drone trong ứng dụng.";
+        afterCommit(() -> notifyPartiesQuietly(order, "Đơn của bạn đang được giao lại " + newCode, message, message,
+                "DRONE_INCIDENT_REDELIVERY_CREATED", redeliveryOrderId));
+    }
+
+    /// F1-G31 — tiền bồi thường đã chuyển mà phiếu chưa khép (đơn giao lại còn chạy): báo riêng người gửi.
+    private void announceCompensationPaid(DroneParcelIncident incident) {
+        LockerOrder order = orderRepository.findById(incident.getOrderId()).orElse(null);
+        if (order == null) {
+            return;
+        }
+        String amount = latestCompensationText(incident);
+        String message = "Lock.R đã chuyển " + (amount == null ? "tiền bồi thường" : amount)
+                + " về tài khoản của bạn cho sự cố " + incident.getIncidentCode() + " (đơn " + order.getOrderCode()
+                + ").";
+        afterCommit(() -> notifyCustomerQuietly(order.getUserId(),
+                amount == null ? "Đã bồi thường" : "Đã bồi thường " + amount, message,
+                "DRONE_INCIDENT_COMPENSATION_PAID", order.getId()));
+    }
+
+    private String redeliveryOrderCode(DroneParcelIncident incident) {
+        return incident.getRedeliveryOrderId() == null ? null
+                : orderRepository.findById(incident.getRedeliveryOrderId()).map(LockerOrder::getOrderCode)
+                        .orElse("#" + incident.getRedeliveryOrderId());
+    }
+
+    private String latestCompensationText(DroneParcelIncident incident) {
+        return proposalRepository.findFirstByIncidentIdOrderByProposalVersionDesc(incident.getId())
+                .map(DroneIncidentResolutionProposal::getCompensationAmount)
+                .filter(amount -> amount.signum() > 0)
+                .map(PaymentIncidentCompensationGateway::formatVnd)
+                .orElse(null);
     }
 
     @Transactional
@@ -1589,6 +1695,9 @@ public class DroneParcelIncidentService {
                 json(Map.of("reference", request.reference() == null ? "" : request.reference())));
         if ("PAID".equals(next)) {
             resolveIfSettled(incident, null);
+            if (!"RESOLVED".equals(incident.getStatus())) {
+                announceCompensationPaid(incident);
+            }
         }
         return toResponse(incident);
     }
@@ -1599,13 +1708,16 @@ public class DroneParcelIncidentService {
         return toResponses(incidents, false);
     }
 
-    /// [hideOffers]: bản cho khách — bỏ danh sách KTV được báo đi thu hồi (F1-G30).
-    private List<DroneParcelIncidentResponse> toResponses(List<DroneParcelIncident> incidents, boolean hideOffers) {
+    /// [customerView]: bản cho khách — bỏ danh sách KTV được báo đi thu hồi (F1-G30), mã PIN ô cất kiện ở
+    /// trạm và hành trình GPS của KTV (chỉ KTV / admin cần; lộ PIN thì người khác mở ô lấy kiện được).
+    private List<DroneParcelIncidentResponse> toResponses(List<DroneParcelIncident> incidents, boolean customerView) {
         Map<Long, LockerOrder> orders = new HashMap<>();
-        orderRepository.findAllById(incidents.stream().map(DroneParcelIncident::getOrderId)
+        orderRepository.findAllById(incidents.stream()
+                        .flatMap(incident -> java.util.stream.Stream.of(
+                                incident.getOrderId(), incident.getRedeliveryOrderId()))
                         .filter(Objects::nonNull).distinct().toList())
                 .forEach(order -> orders.put(order.getId(), order));
-        Lookups lookups = new Lookups(orders, new HashMap<>(), new HashMap<>(), new HashMap<>(), hideOffers);
+        Lookups lookups = new Lookups(orders, new HashMap<>(), new HashMap<>(), new HashMap<>(), customerView);
         return incidents.stream().map(incident -> toResponse(incident, lookups)).toList();
     }
 
@@ -1613,7 +1725,19 @@ public class DroneParcelIncidentService {
                            Map<Long, Optional<com.huynqb.laundrylocker.common.dto.UserSummary>> users,
                            Map<Long, String> inspections,
                            Map<Long, Optional<Boolean>> stationDrones,
-                           boolean hideOffers) {
+                           boolean customerView) {
+    }
+
+    /// Đơn giao lại của sự cố (mã + trạng thái) để khách thấy "đơn của bạn đang được giao lại ORD-…".
+    private LockerOrder redeliveryOrderOf(DroneParcelIncident incident, Lookups lookups) {
+        Long id = incident.getRedeliveryOrderId();
+        if (id == null) {
+            return null;
+        }
+        if (lookups != null && lookups.orders().containsKey(id)) {
+            return lookups.orders().get(id);
+        }
+        return orderRepository.findById(id).orElse(null);
     }
 
     private DroneParcelIncidentResponse toResponse(DroneParcelIncident incident) {
@@ -1705,6 +1829,8 @@ public class DroneParcelIncidentService {
         BigDecimal declaredValue = order != null && order.getParcelDeclaredValue() != null
                 ? order.getParcelDeclaredValue()
                 : (order != null ? order.getTotalPrice() : null);
+        boolean customerView = lookups != null && lookups.customerView();
+        LockerOrder redeliveryOrder = redeliveryOrderOf(incident, lookups);
         return new DroneParcelIncidentResponse(
                 incident.getId(), incident.getIncidentCode(), incident.getOrderId(),
                 order == null ? null : order.getOrderCode(), incident.getMissionId(), incident.getDroneUnitId(),
@@ -1749,13 +1875,17 @@ public class DroneParcelIncidentService {
                 incident.getRecoveryOfferRadiusM(),
                 incident.getRecoveryOfferedAt(),
                 offerResponses(incident, lookups),
-                trackPointResponses(incident),
+                customerView ? List.of() : trackPointResponses(incident),
                 incident.getRecoveryBoxId(),
                 incident.getRecoveryBoxNumber(),
-                incident.getRecoveryBoxPin(),
+                customerView ? null : incident.getRecoveryBoxPin(),
                 incident.getRecoveryBoxDepositedAt(),
                 incident.getRecoveryStorageConfirmedAt(),
-                incident.getRecoveryStationHoldUntil());
+                incident.getRecoveryStationHoldUntil(),
+                redeliveryOrder == null ? null : redeliveryOrder.getOrderCode(),
+                redeliveryOrder == null ? null : redeliveryOrder.getStatus(),
+                redeliveryOrder == null ? null : redeliveryOrder.getDeliveryStage(),
+                incident.getResolvedAt());
     }
 
     /// Lưu lại toạ độ GPS liên tục khi KTV di chuyển trong ca thu hồi (ASSIGNED / ACCEPTED / SEARCHING).
@@ -1863,7 +1993,7 @@ public class DroneParcelIncidentService {
     /// F1-G30 — KTV được báo đi thu hồi, gần nhất trước (bản đồ admin tô người được báo, app KTV thấy lời mời của mình).
     private List<DroneRecoveryOfferResponse> offerResponses(DroneParcelIncident incident, Lookups lookups) {
         if (offerRepository == null || incident.getRecoveryOfferedAt() == null
-                || (lookups != null && lookups.hideOffers())) {
+                || (lookups != null && lookups.customerView())) {
             return List.of();
         }
         return offerRepository.findByIncidentIdOrderByDistanceMAscIdAsc(incident.getId()).stream()
@@ -1940,6 +2070,9 @@ public class DroneParcelIncidentService {
         if (result.accepted()) {
             incident.setRedeliveryStatus("PREPARING");
             incident.setRedeliveryOrderId(result.deliveryOrderId());
+            if (result.deliveryOrderId() != null) {
+                announceRedeliveryCreated(incident, order, result.deliveryOrderId());
+            }
         }
         timeline(incident,
                 result.integrationAvailable() ? "REDELIVERY_REQUESTED" : "REDELIVERY_INTEGRATION_UNAVAILABLE",
@@ -2437,6 +2570,16 @@ public class DroneParcelIncidentService {
                     order.getId(), order.getDeliveryStage(), order.getDeliveryStage(), null, note));
         } catch (RuntimeException ex) {
             log.warn("Could not record mail note for order {}: {}", order.getId(), ex.getMessage());
+        }
+    }
+
+    /// Người gửi và (nếu khác) người nhận của đơn, mỗi bên một nội dung; tham chiếu [referenceOrderId] (đơn gốc,
+    /// hoặc đơn giao lại khi báo đơn mới).
+    private void notifyPartiesQuietly(LockerOrder order, String title, String senderMessage, String receiverMessage,
+            String type, Long referenceOrderId) {
+        notifyCustomerQuietly(order.getUserId(), title, senderMessage, type, referenceOrderId);
+        if (order.getReceiverUserId() != null && !order.getReceiverUserId().equals(order.getUserId())) {
+            notifyCustomerQuietly(order.getReceiverUserId(), title, receiverMessage, type, referenceOrderId);
         }
     }
 

@@ -743,6 +743,126 @@ class DroneParcelIncidentServiceTest {
         assertEquals("COMMAND_ACCEPTED", incident.getReturnFlightStatus());
     }
 
+    // ---- F1-G31: mốc phiếu INC báo khách như phiếu sự cố tủ (claimed / resolved) ----
+
+    private List<com.huynqb.laundrylocker.common.dto.NotificationRequest> sentNotifications() {
+        org.mockito.ArgumentCaptor<com.huynqb.laundrylocker.common.dto.NotificationRequest> sent =
+                org.mockito.ArgumentCaptor.forClass(com.huynqb.laundrylocker.common.dto.NotificationRequest.class);
+        verify(notificationClient, atLeastOnce()).requestNotification(sent.capture());
+        return sent.getAllValues();
+    }
+
+    private static DroneIncidentResolutionProposal acceptedProposal(BigDecimal amount) {
+        DroneIncidentResolutionProposal proposal = new DroneIncidentResolutionProposal();
+        proposal.setProposalVersion(1);
+        proposal.setStatus("ACCEPTED");
+        proposal.setCompensationAmount(amount);
+        return proposal;
+    }
+
+    /// Giao lại xong + phiếu khép ⇒ người gửi và người nhận nhận "Sự cố … đã xử lý xong" kèm mã đơn giao lại,
+    /// mở theo dõi đơn gốc; chỉ người gửi thấy số tiền bồi thường.
+    @Test
+    void completedRedeliveryResolvesAndTellsBothPartiesWithTheRedeliveryCode() {
+        DroneParcelIncident incident = incident("CLOSED");
+        incident.setStatus("RESOLUTION_IN_PROGRESS");
+        incident.setRedeliveryStatus("PREPARING");
+        incident.setRedeliveryOrderId(90L);
+        incident.setCompensationStatus("PAID");
+        LockerOrder order = policyOrder();
+        order.setUserId(55L);
+        order.setReceiverUserId(66L);
+        LockerOrder redelivery = new LockerOrder();
+        redelivery.setId(90L);
+        redelivery.setOrderCode("ORD-90");
+        when(incidentRepository.findFirstByRedeliveryOrderId(90L)).thenReturn(Optional.of(incident));
+        when(incidentRepository.findByIdForUpdate(7L)).thenReturn(Optional.of(incident));
+        when(orderRepository.findById(21L)).thenReturn(Optional.of(order));
+        when(orderRepository.findById(90L)).thenReturn(Optional.of(redelivery));
+        when(proposalRepository.findFirstByIncidentIdOrderByProposalVersionDesc(7L))
+                .thenReturn(Optional.of(acceptedProposal(new BigDecimal("50000"))));
+
+        service.onRedeliveryOrderCompleted(90L);
+
+        assertEquals("RESOLVED", incident.getStatus());
+        var resolved = sentNotifications().stream()
+                .filter(n -> "DRONE_INCIDENT_RESOLVED".equals(n.type())).toList();
+        assertEquals(2, resolved.size());
+        var sender = resolved.stream().filter(n -> n.userId().equals(55L)).findFirst().orElseThrow();
+        assertTrue(sender.message().contains("Đơn giao lại ORD-90 đã giao xong"), sender.message());
+        assertTrue(sender.message().contains("kèm bồi thường"), sender.message());
+        assertEquals(21L, sender.referenceId());
+        assertEquals("DRONE_ORDER", sender.referenceType());
+        var receiver = resolved.stream().filter(n -> n.userId().equals(66L)).findFirst().orElseThrow();
+        assertTrue(receiver.message().contains("ORD-90"), receiver.message());
+        assertFalse(receiver.message().contains("bồi thường"), receiver.message());
+    }
+
+    /// Tiền bồi thường về trong lúc đơn giao lại còn chạy ⇒ phiếu chưa khép, báo riêng người gửi "Đã bồi thường".
+    @Test
+    void paidCompensationWhileRedeliveryRunsTellsOnlyTheSender() {
+        DroneParcelIncident incident = incident("CLOSED");
+        incident.setStatus("RESOLUTION_IN_PROGRESS");
+        incident.setRedeliveryStatus("PREPARING");
+        incident.setRedeliveryOrderId(90L);
+        incident.setCompensationStatus("PROCESSING");
+        LockerOrder order = policyOrder();
+        order.setUserId(55L);
+        order.setReceiverUserId(66L);
+        when(incidentRepository.findByIncidentCode("DPI-21-1")).thenReturn(Optional.of(incident));
+        when(orderRepository.findById(21L)).thenReturn(Optional.of(order));
+        when(proposalRepository.findFirstByIncidentIdOrderByProposalVersionDesc(7L))
+                .thenReturn(Optional.of(acceptedProposal(new BigDecimal("50000"))));
+
+        service.updateCompensation("DPI-21-1", new com.huynqb.laundrylocker.order.dto.IncidentCompensationUpdateRequest(
+                "PAID", "RF-1", "Đã chuyển"));
+
+        assertEquals("RESOLUTION_IN_PROGRESS", incident.getStatus());
+        var sent = sentNotifications();
+        assertEquals(1, sent.size());
+        assertEquals(55L, sent.get(0).userId());
+        assertEquals("DRONE_INCIDENT_COMPENSATION_PAID", sent.get(0).type());
+        assertTrue(sent.get(0).title().startsWith("Đã bồi thường 50"), sent.get(0).title());
+    }
+
+    /// Khách đồng ý giao lại ⇒ "Đơn của bạn đang được giao lại ORD-…" cho cả hai bên, mở theo dõi ĐƠN MỚI.
+    @Test
+    void acceptingRedeliveryTellsBothPartiesTheNewOrderCode() {
+        DroneParcelIncident incident = incident("CLOSED");
+        incident.setStatus("AWAITING_CUSTOMER_RESPONSE");
+        incident.setRecoveryOutcome("FOUND");
+        LockerOrder order = policyOrder();
+        order.setUserId(55L);
+        order.setReceiverUserId(66L);
+        order.setStatus("AWAITING_DISPATCH");
+        DroneIncidentResolutionProposal proposal = new DroneIncidentResolutionProposal();
+        proposal.setProposalVersion(1);
+        proposal.setResolutionType("FREE_REDELIVERY");
+        proposal.setStatus("AWAITING_CUSTOMER_ACCEPTANCE");
+        proposal.setRedeliveryOffered(true);
+        proposal.setCompensationAmount(BigDecimal.ZERO);
+        LockerOrder redelivery = new LockerOrder();
+        redelivery.setId(90L);
+        redelivery.setOrderCode("ORD-90");
+        when(incidentRepository.findByIdForUpdate(7L)).thenReturn(Optional.of(incident));
+        when(orderRepository.findById(21L)).thenReturn(Optional.of(order));
+        when(orderRepository.findById(90L)).thenReturn(Optional.of(redelivery));
+        when(proposalRepository.findFirstByIncidentIdOrderByProposalVersionDesc(7L)).thenReturn(Optional.of(proposal));
+        when(redeliveryGateway.createAttempt(eq(7L), eq(21L), eq(55L), any()))
+                .thenReturn(new IncidentRedeliveryGateway.Submission(true, true, 90L, "Đã tạo đơn ORD-90"));
+
+        service.customerRespond(7L, 55L, new DroneIncidentCustomerResponseRequest("ACCEPT", null));
+
+        var created = sentNotifications().stream()
+                .filter(n -> "DRONE_INCIDENT_REDELIVERY_CREATED".equals(n.type())).toList();
+        assertEquals(2, created.size());
+        assertTrue(created.stream().allMatch(n -> n.title().equals("Đơn của bạn đang được giao lại ORD-90")));
+        assertTrue(created.stream().allMatch(n -> n.referenceId().equals(90L)));
+        assertEquals(java.util.Set.of(55L, 66L),
+                created.stream().map(com.huynqb.laundrylocker.common.dto.NotificationRequest::userId)
+                        .collect(java.util.stream.Collectors.toSet()));
+    }
+
     private static DroneParcelIncident incident(String recoveryStatus) {
         DroneParcelIncident value = new DroneParcelIncident();
         value.setId(7L);

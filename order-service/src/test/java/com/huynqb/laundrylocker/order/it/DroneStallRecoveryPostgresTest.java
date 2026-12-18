@@ -135,7 +135,7 @@ class DroneStallRecoveryPostgresTest extends DroneFlowPostgresTestBase {
         assertEquals(2, view.recoveryOffers().size());
         assertEquals(1200, view.recoveryOffers().get(0).distanceM());
         // Khách thấy loại sự cố nhưng không thấy danh sách KTV được báo.
-        DroneParcelIncidentResponse customerView = incidentService.list(SENDER, "CUSTOMER", false).stream()
+        DroneParcelIncidentResponse customerView = incidentService.listForCustomer(SENDER).stream()
                 .filter(item -> item.id() == incidentId).findFirst().orElseThrow();
         assertEquals("DRONE_STALLED", customerView.incidentKind());
         assertTrue(customerView.recoveryOffers().isEmpty());
@@ -146,6 +146,9 @@ class DroneStallRecoveryPostgresTest extends DroneFlowPostgresTestBase {
         assertEquals(LOCKER_TECH_1, claimed.recoveryAssignedToUserId());
         assertEquals(LOCKER_C, claimed.recoveryLockerId());
         assertEquals(List.of("CLAIMED", "WITHDRAWN"), offerStatuses(incidentId));
+        // F1-G31 — khách được báo đã có KTV đi tìm kiện (như phiếu tủ báo "đã có KTV nhận"), mở theo dõi đơn.
+        assertEquals(1, notifications().stream().filter(n -> n.userId() == SENDER
+                && "DRONE_INCIDENT_TECHNICIAN_ASSIGNED".equals(n.type()) && n.referenceId() == orderId).count());
         BusinessException late = assertThrows(BusinessException.class,
                 () -> incidentService.claimRecovery(incidentId, LOCKER_TECH_2));
         assertEquals("RECOVERY_ALREADY_CLAIMED", late.getCode());
@@ -206,6 +209,13 @@ class DroneStallRecoveryPostgresTest extends DroneFlowPostgresTestBase {
         DroneParcelIncidentResponse assigned = incidentService.assignRecovery(incidentId, ADMIN, "ADMIN",
                 new AssignDroneRecoveryRequest(TECH_NEAR, LOCKER_A, "Gần nhất trên bản đồ"));
         assertEquals("ASSIGNED", assigned.recoveryStatus());
+        // Admin phân công lần đầu ⇒ khách biết có KTV đi tìm; đổi người sau đó thì không báo lại.
+        assertEquals(1, notifications().stream().filter(n -> n.userId() == SENDER
+                && "DRONE_INCIDENT_TECHNICIAN_ASSIGNED".equals(n.type())).count());
+        incidentService.assignRecovery(incidentId, ADMIN, "ADMIN",
+                new AssignDroneRecoveryRequest(TECH_NEAR, LOCKER_A, "Giao lại cùng người"));
+        assertEquals(1, notifications().stream().filter(n -> n.userId() == SENDER
+                && "DRONE_INCIDENT_TECHNICIAN_ASSIGNED".equals(n.type())).count());
     }
 
     @Test
@@ -281,6 +291,48 @@ class DroneStallRecoveryPostgresTest extends DroneFlowPostgresTestBase {
         assertTrue(notifications().stream().noneMatch(n -> n.userId() == SENDER));
         assertTrue(notifications().stream().anyMatch(n -> n.userId() == TECH_NEAR
                 && n.title().contains("Drone dừng bất thường khi bay về")));
+    }
+
+    /// Phiếu sự cố trên app khách: thấy mã + trạng thái đơn giao lại ("đơn của bạn đang được giao lại ORD-…"), không
+    /// thấy PIN ô cất kiện ở trạm; khách là chủ đơn xem được kể cả khi tài khoản còn vai trò KTV tủ; người ngoài bị chặn.
+    @Test
+    void customerSeesRedeliveryOrderButNeverTheStationBoxPin() {
+        long orderId = flyingOrder("EN_ROUTE");
+        LocalDateTime now = LocalDateTime.now();
+        stationaryTrack(orderId, "EN_ROUTE", now, 11);
+        detector.sweep(now);
+        long incidentId = jdbc.queryForObject(
+                "select id from order_schema.drone_parcel_incidents where order_id = ?", Long.class, orderId);
+
+        // Như luồng thật: ô nhận chuyển sang đơn giao lại (đơn cũ bỏ giữ ô) ⇒ tủ nhận lại có ô drone trống.
+        boxStatus.put(DEST_BOX, "AVAILABLE");
+        long redeliveryId = bookedAndPickedUpBy(TECH_NEAR);
+        String redeliveryCode = order(redeliveryId).getOrderCode();
+        jdbc.update("update order_schema.drone_parcel_incidents set recovery_outcome = 'FOUND', parcel_status = 'FOUND', "
+                        + "redelivery_status = 'PREPARING', redelivery_order_id = ?, recovery_box_id = 905, "
+                        + "recovery_box_number = 5, recovery_box_pin = '456789' where id = ?",
+                redeliveryId, incidentId);
+
+        DroneParcelIncidentResponse mine = incidentService.listForCustomer(SENDER).stream()
+                .filter(item -> item.id() == incidentId).findFirst().orElseThrow();
+        assertEquals(redeliveryId, mine.redeliveryOrderId());
+        assertEquals(redeliveryCode, mine.redeliveryOrderCode());
+        assertEquals(order(redeliveryId).getStatus(), mine.redeliveryOrderStatus());
+        assertEquals(order(redeliveryId).getDeliveryStage(), mine.redeliveryDeliveryStage());
+        assertEquals(5, mine.recoveryBoxNumber());
+        assertNull(mine.recoveryBoxPin(), "khách không được thấy PIN ô cất kiện ở trạm");
+        assertTrue(mine.recoveryTrackPoints().isEmpty());
+
+        DroneParcelIncidentResponse single = incidentService.getForCustomer(incidentId, SENDER);
+        assertEquals(redeliveryCode, single.redeliveryOrderCode());
+        assertNull(single.recoveryBoxPin());
+        BusinessException stranger = assertThrows(BusinessException.class,
+                () -> incidentService.getForCustomer(incidentId, 99_999L));
+        assertEquals("INCIDENT_FORBIDDEN", stranger.getCode());
+
+        // Admin / KTV vẫn thấy PIN để mở ô lấy kiện.
+        assertEquals("456789", incidentService.get(incidentId, 1L, "ADMIN").recoveryBoxPin());
+        assertEquals(redeliveryCode, incidentService.get(incidentId, 1L, "ADMIN").redeliveryOrderCode());
     }
 
     @Test
