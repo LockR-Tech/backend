@@ -94,8 +94,12 @@ public class DemoGatewaySyncService {
         deviceStatusRepository.save(status);
     }
 
+    /// Chỉ gửi heartbeat giả khi bộ điều khiển đã gán im lặng quá
+    /// [LockerMqttService#EXTERNAL_CONTROLLER_WINDOW_SECONDS]: Pi / trạm thử kiosk ảo gửi mỗi 60 s, cửa sổ
+    /// ngắn hơn chu kỳ đó sẽ chen heartbeat giả vào giữa hai heartbeat thật.
     private void publishHeartbeatIfQuiet(Long lockerId, String mac) {
-        if (!mqtt.isConnected() || mqtt.hasRecentExternalHeartbeat(lockerId, 50)) {
+        if (!mqtt.isConnected()
+                || mqtt.hasRecentExternalHeartbeat(lockerId, LockerMqttService.EXTERNAL_CONTROLLER_WINDOW_SECONDS)) {
             return;
         }
         try {
