@@ -112,6 +112,26 @@ class DroneOrderMaintenanceServiceTest {
     }
 
     @Test
+    void acceptRejectsAnotherTechnicianWhenRedeliveryIsAssignedToRecoveryDroneTechnician() {
+        DroneOrderMaintenanceService service =
+                new DroneOrderMaintenanceService(
+                        orderRepository,
+                        missionRepository,
+                        lockerDroneClient,
+                        lockerClient,
+                        historyRepository,
+                        notificationClient,
+                        TestOrderRules.defaults(), pickupRepository, mailer, benefits, lockerLookupClient, weatherService, flightControl);
+        LockerOrder order = droneOrder(21L, "AWAITING_DISPATCH");
+        order.setStaffId(77L);
+        when(orderRepository.findByIdForUpdate(21L)).thenReturn(Optional.of(order));
+
+        BusinessException err = assertThrows(BusinessException.class,
+                () -> service.accept(21L, 88L, "accept-88", new AcceptDroneOrderRequest(9L)));
+        assertEquals("DRONE_ORDER_ASSIGNED_TO_OTHER_TECHNICIAN", err.getCode());
+    }
+
+    @Test
     void acceptReturnsExistingMissionForSameIdempotencyKey() {
         DroneOrderMaintenanceService service =
                 new DroneOrderMaintenanceService(

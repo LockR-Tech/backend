@@ -10,6 +10,7 @@ import com.huynqb.laundrylocker.order.settings.OrderRules;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 
@@ -88,7 +89,7 @@ public class DroneLiveTelemetryBlackboxService {
     }
 
     /// Dựng hộp đen từ chuỗi telemetry thật nếu đã có ít nhất 1 snapshot GPS và mission chưa có `.tlog` từ Pi.
-    @Transactional
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
     public boolean flushIfAvailable(String droneCode, DroneMission mission, LockerOrder order, String endReason) {
         if (!StringUtils.hasText(droneCode) || !rules.droneBlackboxTelemetrySnapshotEnabled()) {
             return false;

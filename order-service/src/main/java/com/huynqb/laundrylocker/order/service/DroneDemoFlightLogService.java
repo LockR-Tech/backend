@@ -17,6 +17,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 
@@ -58,7 +59,8 @@ public class DroneDemoFlightLogService {
     @Autowired(required = false)
     private AdminReferenceResolver references;
 
-    @Transactional
+    // REQUIRES_NEW: lỗi I/O khi ghi file hộp đen không được đánh dấu rollback-only lên transaction đơn/sự cố của caller.
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void recordForIncidentIfOffline(DroneParcelIncident incident, DroneMission mission, LockerOrder order) {
         if (incident == null) {
             return;
@@ -90,7 +92,8 @@ public class DroneDemoFlightLogService {
                 route, true, endReason, incident.getIncidentCode(), incidentDetail);
     }
 
-    @Transactional
+    // REQUIRES_NEW: lỗi I/O khi ghi file hộp đen không được đánh dấu rollback-only lên transaction hoàn tất đơn của caller.
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void recordForCompletedDemoFlightIfOffline(LockerOrder order, DroneMission mission) {
         if (mission == null) {
             return;

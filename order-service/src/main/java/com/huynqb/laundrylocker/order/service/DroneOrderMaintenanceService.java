@@ -26,6 +26,7 @@ import com.huynqb.laundrylocker.order.settings.OrderRules;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
@@ -91,6 +92,14 @@ public class DroneOrderMaintenanceService {
         }
         if (!"AWAITING_DISPATCH".equals(order.getStatus())) {
             throw new BusinessException("DRONE_ORDER_STATUS_INVALID", "Drone order is not awaiting dispatch");
+        }
+        if (order.getPickupLatitude() == null
+                && order.getStaffId() != null
+                && !Objects.equals(order.getStaffId(), userId)) {
+            throw new BusinessException(
+                    "DRONE_ORDER_ASSIGNED_TO_OTHER_TECHNICIAN",
+                    "Đơn giao lại này đã được giao cho KTV drone đã thu hồi kiện",
+                    HttpStatus.FORBIDDEN);
         }
         assertParcelInHand(order, userId);
         assertFlightsNotSuspended(DroneFlightBlock.ACCEPT, DroneFlightControl.Context.of(order, userId));

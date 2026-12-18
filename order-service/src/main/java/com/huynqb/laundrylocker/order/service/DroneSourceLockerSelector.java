@@ -260,6 +260,23 @@ public class DroneSourceLockerSelector {
         return drones != null && drones.stream().anyMatch(this::ready);
     }
 
+    /// Kiểm tra trực tiếp trạm còn drone sẵn sàng hay không; trả về empty nếu không tra được
+    /// để caller giữ nguyên snapshot đã lưu.
+    public java.util.Optional<Boolean> liveDroneAvailable(Long lockerId) {
+        if (lockerId == null) {
+            return java.util.Optional.empty();
+        }
+        try {
+            List<DroneUnitDto> drones = data(lockerDroneClient.listDroneUnits(lockerId));
+            if (drones == null) {
+                return java.util.Optional.empty();
+            }
+            return java.util.Optional.of(drones.stream().anyMatch(this::ready));
+        } catch (RuntimeException ex) {
+            return java.util.Optional.empty();
+        }
+    }
+
     public boolean ready(DroneUnitDto drone) {
         return usable(drone) && "IDLE".equals(drone.status())
                 && drone.batteryPercent() != null && drone.batteryPercent() > rules.droneMinPreflightBatteryPercent();

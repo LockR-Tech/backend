@@ -213,9 +213,9 @@ public class DroneDeliveryQueryService {
     }
 
     /**
-     * KTV drone chỉ thấy việc của mình: đơn họ đang được mời/đã nhận lấy hàng/đã lấy, và nhiệm vụ bay
-     * họ phụ trách. Đơn tạo trước khi có lấy hàng tận nhà (không có điểm lấy hàng) và chưa ai nhận thì
-     * vẫn là hàng chờ chung như cũ.
+     * KTV drone chỉ thấy việc của mình: đơn họ đang được mời/đã nhận lấy hàng/đã lấy, nhiệm vụ bay
+     * họ phụ trách, hoặc đơn giao lại từ sự cố được giao cho chính họ. Đơn không có điểm lấy hàng
+     * và chưa gán cho ai (`staffId == null`) thì vẫn là hàng chờ chung như cũ.
      */
     private static boolean visibleToTechnician(Row row, Long userId) {
         if (row.mission() != null) {
@@ -227,7 +227,10 @@ public class DroneDeliveryQueryService {
                     && !DronePickup.SEARCHING.equals(pickup.getStatus())
                     && !DronePickup.CANCELED.equals(pickup.getStatus());
         }
-        return row.order().getPickupLatitude() == null;
+        if (row.order().getPickupLatitude() == null) {
+            return row.order().getStaffId() == null || Objects.equals(userId, row.order().getStaffId());
+        }
+        return false;
     }
 
     /// Tra tủ, ô và người dùng một lần cho cả danh sách (không gọi Feign theo từng đơn).

@@ -1,11 +1,17 @@
 package com.huynqb.laundrylocker.order.service;
 
+import com.huynqb.laundrylocker.common.dto.NotificationRequest;
+import com.huynqb.laundrylocker.common.dto.UserSummary;
 import com.huynqb.laundrylocker.order.client.LockerLookupClient;
+import com.huynqb.laundrylocker.order.client.NotificationClient;
+import com.huynqb.laundrylocker.order.client.UserClient;
 import com.huynqb.laundrylocker.order.dto.admin.LockerInfo;
 import com.huynqb.laundrylocker.order.model.DroneParcelIncident;
+import com.huynqb.laundrylocker.order.model.DroneRecoveryOffer;
 import com.huynqb.laundrylocker.order.model.LockerOrder;
 import com.huynqb.laundrylocker.order.model.OrderStatusHistory;
 import com.huynqb.laundrylocker.order.repository.DroneParcelIncidentRepository;
+import com.huynqb.laundrylocker.order.repository.DroneRecoveryOfferRepository;
 import com.huynqb.laundrylocker.order.repository.LockerOrderRepository;
 import com.huynqb.laundrylocker.order.repository.OrderStatusHistoryRepository;
 import lombok.RequiredArgsConstructor;
@@ -13,6 +19,8 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.annotation.Primary;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.util.StringUtils;
 
 import java.math.BigDecimal;
@@ -40,6 +48,15 @@ public class OrderIncidentRedeliveryGateway implements IncidentRedeliveryGateway
 
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private LockerLookupClient lockerLookupClient;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private UserClient userClient;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private DroneRecoveryOfferRepository offerRepository;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private NotificationClient notificationClient;
 
     @Override
     @Transactional
@@ -148,6 +165,12 @@ public class OrderIncidentRedeliveryGateway implements IncidentRedeliveryGateway
                     + " — mang kiện tới Kiosk " + targetKioskName + " trước khi nạp lên drone.";
         }
 
+        Long assignedDroneTechId = resolveAssignedDroneTechnician(incident);
+        if (assignedDroneTechId != null) {
+            transferNote += " Đơn giao lại được giao cho KTV drone đã thu hồi kiện — mở danh sách đơn để chọn drone, "
+                    + "nạp hàng và phóng.";
+        }
+
         // Vì hàng đã được KTV thu hồi về trạm/kho nên đơn mới BỎ QUA LUÔN bước lấy hàng tận nhà
         newOrder.setPickupAddress(null);
         newOrder.setPickupLatitude(null);
@@ -184,8 +207,9 @@ public class OrderIncidentRedeliveryGateway implements IncidentRedeliveryGateway
                 + oldOrder.getOrderCode() + " (sự cố " + incidentCode + ")");
         newOrder.setStaffNote(transferNote);
 
-        // Kiện đã sẵn sàng tại trạm/kho: đơn vào hàng chờ chung của đội bay như đơn gửi tại tủ — KTV drone
-        // nào rảnh cũng thấy, tự gán drone ở tủ gửi rồi nạp và phóng như thường.
+        // Kiện đã sẵn sàng tại trạm/kho: nếu người thu hồi là KTV drone thì giao thẳng đơn giao lại
+        // cho KTV đó thực hiện (nhận đơn, chọn drone, nạp và phóng); nếu là KTV tủ thì vào hàng chờ chung.
+        newOrder.setStaffId(assignedDroneTechId);
         newOrder.setStatus("AWAITING_DISPATCH");
         newOrder.setDeliveryStage("AWAITING_DISPATCH");
         newOrder = orderRepository.save(newOrder);
@@ -222,8 +246,13 @@ public class OrderIncidentRedeliveryGateway implements IncidentRedeliveryGateway
             incidentRepository.save(incident);
         }
 
-        log.info("Closed old order {} and created new redelivery order {} from {} for incident {}",
-                oldOrder.getOrderCode(), newOrderCode, originSummary, incidentCode);
+        if (assignedDroneTechId != null) {
+            notifyAssignedDroneTechnicianAfterCommit(
+                    assignedDroneTechId, newOrder.getId(), newOrderCode, incidentCode, originShort);
+        }
+
+        log.info("Closed old order {} and created new redelivery order {} from {} for incident {} (assignedDroneTechId={})",
+                oldOrder.getOrderCode(), newOrderCode, originSummary, incidentCode, assignedDroneTechId);
         return new Submission(true, true, newOrder.getId(),
                 "Đã tạo đơn mới " + newOrderCode + " giao lại miễn phí từ " + originShort
                         + " và đóng đơn cũ " + oldOrder.getOrderCode());
@@ -270,5 +299,64 @@ public class OrderIncidentRedeliveryGateway implements IncidentRedeliveryGateway
             }
         }
         return null;
+    }
+
+    private Long resolveAssignedDroneTechnician(DroneParcelIncident incident) {
+        if (incident == null || incident.getRecoveryAssignedToUserId() == null) {
+            return null;
+        }
+        Long techId = incident.getRecoveryAssignedToUserId();
+        if (userClient != null) {
+            try {
+                var resp = userClient.getUser(techId);
+                UserSummary user = resp == null ? null : resp.data();
+                if (user != null && user.roles() != null && !user.roles().isEmpty()) {
+                    return user.roles().contains("DRONE_TECHNICIAN") ? techId : null;
+                }
+            } catch (RuntimeException ex) {
+                log.debug("Could not verify role of recovery technician {}: {}", techId, ex.getMessage());
+            }
+        }
+        if (offerRepository != null && incident.getId() != null) {
+            DroneRecoveryOffer offer = offerRepository
+                    .findByIncidentIdAndTechnicianId(incident.getId(), techId)
+                    .orElse(null);
+            if (offer != null && "DRONE_TECHNICIAN".equalsIgnoreCase(offer.getTechnicianType())) {
+                return techId;
+            }
+        }
+        return null;
+    }
+
+    private void notifyAssignedDroneTechnicianAfterCommit(
+            Long technicianId, Long orderId, String orderCode, String incidentCode, String originShort) {
+        if (notificationClient == null || technicianId == null) {
+            return;
+        }
+        Runnable send = () -> {
+            try {
+                notificationClient.requestNotification(new NotificationRequest(
+                        technicianId,
+                        "Đơn giao lại từ sự cố " + incidentCode,
+                        "Khách đã đồng ý giao lại qua đơn " + orderCode + " tại " + originShort
+                                + ". Bạn được giao thực hiện đơn này — vào nhận đơn, nạp hàng và phóng.",
+                        "DRONE_ORDER_CREATED",
+                        orderId,
+                        "DELIVERY"));
+            } catch (RuntimeException ex) {
+                log.debug("Could not notify recovery drone technician {} about redelivery order {}: {}",
+                        technicianId, orderCode, ex.getMessage());
+            }
+        };
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    send.run();
+                }
+            });
+        } else {
+            send.run();
+        }
     }
 }
