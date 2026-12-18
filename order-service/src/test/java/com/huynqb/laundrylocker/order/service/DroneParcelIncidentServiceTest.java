@@ -929,6 +929,23 @@ class DroneParcelIncidentServiceTest {
         assertEquals(false, cam.get("arucoHeightOk"));
     }
 
+    /// Pi bản cũ dùng sai ma trận camera có thể gửi độ cao âm: không hiện, càng không coi là "đủ thấp".
+    @Test
+    void negativeArucoHeightIsTreatedAsNoMeasurement() {
+        when(rules.droneReleaseMaxHeightCm()).thenReturn(30);
+        when(telemetryRegistry.isPiOnline("DRONE-S550-07", 60_000L)).thenReturn(true);
+        when(telemetryRegistry.isPiOnline("DRONE-S550-07", DroneParcelIncidentService.ARUCO_FRESH_WINDOW_MS))
+                .thenReturn(true);
+        when(telemetryRegistry.latest("DRONE-S550-07")).thenReturn(Optional.of(frameWithAruco(
+                new DroneTelemetryFrame.Aruco(true, 1, null, false, -0.06, -0.04, 0.03, 120L, 0.08, 0.3, true, null,
+                        "NO_TARGET"))));
+
+        Map<String, Object> cam = service.adminDroneCamera("DRONE-S550-07");
+        assertEquals(false, cam.get("arucoVisible"));
+        assertNull(cam.get("arucoHeightM"));
+        assertEquals(false, cam.get("arucoHeightOk"), "độ cao âm bị báo là đủ thấp để nhả hàng");
+    }
+
     @Test
     void staleOrMissingArucoHeightIsNotShownAsCurrent() {
         when(telemetryRegistry.isPiOnline("DRONE-S550-07", 60_000L)).thenReturn(false);

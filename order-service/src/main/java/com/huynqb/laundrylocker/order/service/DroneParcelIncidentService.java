@@ -561,7 +561,9 @@ public class DroneParcelIncidentService {
     private void putArucoHeight(Map<String, Object> result, String droneCode, DroneTelemetryFrame frame) {
         DroneTelemetryFrame.Aruco aruco = frame == null ? null : frame.aruco();
         boolean fresh = aruco != null && telemetryRegistry.isPiOnline(droneCode, ARUCO_FRESH_WINDOW_MS);
-        boolean visible = fresh && Boolean.TRUE.equals(aruco.visible()) && aruco.heightM() != null;
+        // Độ cao ≤ 0 là số đo hỏng (Pi cũ dùng sai ma trận camera) — không hiện, càng không coi là "đủ thấp".
+        boolean visible = fresh && Boolean.TRUE.equals(aruco.visible()) && aruco.heightM() != null
+                && aruco.heightM() > 0;
         // Ngưỡng lấy từ cấu hình admin (nguồn gốc; Pi nhận cùng số này qua lệnh giao hàng). 0 = tắt điều kiện.
         double maxHeight = Math.max(0, rules.droneReleaseMaxHeightCm()) / 100.0;
         // Có nhiệm vụ thì chỉ mã ô đích được tính; chưa có nhiệm vụ (bàn thử, trang chi tiết drone) thì mã đang thấy.
