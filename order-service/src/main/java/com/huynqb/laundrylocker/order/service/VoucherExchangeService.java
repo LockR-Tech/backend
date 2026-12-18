@@ -41,7 +41,6 @@ public class VoucherExchangeService {
     private final LoyaltyClient loyaltyClient;
 
     /// Voucher đang đổi được, rẻ → đắt; `held` = `userId` đang giữ voucher đó chưa dùng.
-    @Transactional(readOnly = true)
     public List<ExchangeableVoucherView> exchangeable(Long userId) {
         List<Promotion> promotions = promotionRepository.findByStatus("ACTIVE").stream()
                 .filter(Promotion::activeNow)

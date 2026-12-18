@@ -37,6 +37,10 @@ import java.util.Set;
  * rơi kiện. Chặng bay về trạm ⇒ drone "Lỗi" + phiếu kiểm tra cho KTV drone ngay, không chờ hạn bay về. Chuyến không có
  * điểm đo (vận hành tay, đơn DEMO) không xét. Drone đứng trong {@value #LOCKER_EXCLUSION_M} m quanh tủ gửi/tủ nhận/trạm
  * về là đang cất/hạ cánh, không tính.
+ *
+ * <p>Chế độ thử sự cố đứng yên ({@code app.drone.stall-test.enabled}) thay cách xét chặng đi giao: tính từ lúc chuẩn bị
+ * cất cánh (LAUNCHING) tới trước khi tới tủ nhận, chỉ cần điểm đo GPS mới (điểm đo chỉ được lưu khi Pi nghe được
+ * Pixhawk và GPS đã khoá 3D) — không cần autopilot báo đang bay, không xét toạ độ tủ, không mở sự cố mất tín hiệu.
  */
 @Slf4j
 @Component
@@ -47,6 +51,9 @@ public class DroneStallDetector {
     static final double STATIONARY_RADIUS_M = 25;
     /// Quanh tủ / trạm drone đang cất, hạ cánh hoặc chờ ô tủ — không tính là dừng giữa chuyến.
     static final double LOCKER_EXCLUSION_M = 50;
+    /// Chế độ thử: điểm đo mới nhất cũ hơn mức này ⇒ Pi không còn gửi GPS kèm kết nối Pixhawk, chưa kết luận gì.
+    /// Rộng hơn chu kỳ lưu điểm tối đa (30 giây) để không bỏ lỡ.
+    static final Duration TEST_FRESH_POINT = Duration.ofSeconds(60);
     private static final Set<String> OUTBOUND_TRACK_STAGES = Set.copyOf(DroneMissionProgressService.IN_FLIGHT_STAGES);
     private static final Set<String> RETURN_TRACK_STAGES = Set.of(DronePositionBroadcaster.RETURNING_STAGE);
     private static final DateTimeFormatter CLOCK = DateTimeFormatter.ofPattern("HH:mm");
@@ -86,10 +93,17 @@ public class DroneStallDetector {
             return;
         }
         Duration limit = Duration.ofMinutes(minutes);
-        for (DroneMission mission : missionRepository.findByStatusIn(
-                List.copyOf(DroneParcelIncidentService.STALL_REPORTABLE_STATES))) {
+        boolean testMode = rules.droneStallTestEnabled();
+        Set<String> outboundStates = testMode
+                ? DroneParcelIncidentService.STALL_TEST_REPORTABLE_STATES
+                : DroneParcelIncidentService.STALL_REPORTABLE_STATES;
+        for (DroneMission mission : missionRepository.findByStatusIn(List.copyOf(outboundStates))) {
             try {
-                checkOutbound(mission, now, limit);
+                if (testMode) {
+                    checkOutboundTest(mission, now, limit);
+                } else {
+                    checkOutbound(mission, now, limit);
+                }
             } catch (RuntimeException ex) {
                 log.warn("Stall check of order {} failed: {}", mission.getOrderId(), ex.getMessage());
             }
@@ -125,6 +139,54 @@ public class DroneStallDetector {
             log.info("Drone {} stalled on order {} ({}): incident {}", mission.getDroneCode(), mission.getOrderId(),
                     stall.reason(), created.incidentCode());
         }
+    }
+
+    /// Chế độ thử sự cố đứng yên: chỉ dựa vào điểm GPS của chuyến, không xét toạ độ tủ.
+    private void checkOutboundTest(DroneMission mission, LocalDateTime now, Duration limit) {
+        if (realOrder(mission) == null) {
+            return;
+        }
+        Stall stall = detectStationaryForTest(mission.getOrderId(), now, limit).orElse(null);
+        if (stall == null) {
+            return;
+        }
+        String stage = DroneMissionProgressService.stageLabel(mission.getStatus());
+        String detail = describe(mission, stall, stage) + " — chế độ thử sự cố đứng yên, hệ thống tự mở sự cố";
+        var created = incidentService.reportStall(mission.getOrderId(), new DroneParcelIncidentService.StallReport(
+                stall.reason(), stall.since(), stall.latitude(), stall.longitude(), detail),
+                DroneParcelIncidentService.STALL_TEST_REPORTABLE_STATES);
+        if (created != null) {
+            log.info("Stall test: drone {} stationary on order {}: incident {}", mission.getDroneCode(),
+                    mission.getOrderId(), created.incidentCode());
+        }
+    }
+
+    private Optional<Stall> detectStationaryForTest(Long orderId, LocalDateTime now, Duration limit) {
+        DroneFlightTrackPoint newest = trackRepository
+                .findFirstByOrderIdAndSourceAndStageInOrderByRecordedAtDescIdDesc(
+                        orderId, DroneFlightTrackRecorder.DRONE, OUTBOUND_TRACK_STAGES)
+                .orElse(null);
+        if (newest == null || newest.getRecordedAt() == null) {
+            return Optional.empty();
+        }
+        List<Sample> window = new ArrayList<>();
+        trackRepository
+                .findByOrderIdAndSourceAndStageInAndRecordedAtGreaterThanEqualOrderByRecordedAtAscIdAsc(
+                        orderId, DroneFlightTrackRecorder.DRONE, OUTBOUND_TRACK_STAGES,
+                        newest.getRecordedAt().minus(limit.multipliedBy(3)))
+                .forEach(point -> window.add(Sample.of(point)));
+        return analyzeTest(window, Sample.of(newest), now, limit);
+    }
+
+    /**
+     * Thuần, cho chế độ thử: điểm mới nhất phải còn mới ({@link #TEST_FRESH_POINT}) — tức Pi vẫn đang gửi GPS và
+     * nghe được Pixhawk — rồi mới xét đứng yên. Im lặng thì không kết luận (không mở sự cố mất tín hiệu).
+     */
+    static Optional<Stall> analyzeTest(List<Sample> window, Sample newest, LocalDateTime now, Duration limit) {
+        if (Duration.between(newest.at(), now).compareTo(TEST_FRESH_POINT) > 0) {
+            return Optional.empty();
+        }
+        return stationary(window, newest, limit);
     }
 
     private void checkReturn(DroneMission mission, LocalDateTime now, Duration limit) {
@@ -183,6 +245,11 @@ public class DroneStallDetector {
             return Optional.of(new Stall(DroneIncidentStates.STALL_SIGNAL_LOST, newest.at(),
                     newest.latitude(), newest.longitude(), silent));
         }
+        return stationary(window, newest, limit);
+    }
+
+    /// Các điểm gần nhất cùng nằm trong {@value #STATIONARY_RADIUS_M} m quanh điểm mới nhất kéo dài từ {@code limit}.
+    private static Optional<Stall> stationary(List<Sample> window, Sample newest, Duration limit) {
         LocalDateTime earliest = newest.at();
         double[] anchor = {newest.latitude(), newest.longitude()};
         for (int i = window.size() - 1; i >= 0; i--) {

@@ -335,6 +335,56 @@ class DroneStallRecoveryPostgresTest extends DroneFlowPostgresTestBase {
         assertEquals(redeliveryCode, incidentService.get(incidentId, 1L, "ADMIN").redeliveryOrderCode());
     }
 
+    @Test
+    void stallTestModeOpensAnIncidentForADroneStillPreparingRightAtTheSourceLocker() {
+        long orderId = flyingOrder("LAUNCHING");
+        LocalDateTime now = LocalDateTime.now();
+        // Autopilot chưa bao giờ báo đã cất cánh nên chặng vẫn LAUNCHING; drone đứng ngay trên tủ gửi A 11 phút.
+        for (int second = 11 * 60; second >= 0; second -= 30) {
+            track(orderId, "LAUNCHING", now.minusSeconds(second), 10.7010 + (second % 60 == 0 ? 0.00002 : 0), 106.7000);
+        }
+
+        // Chế độ thường: chặng chuẩn bị cất cánh và vùng quanh tủ không tính.
+        detector.sweep(now);
+        assertEquals(0, incidents());
+
+        settings.update(Map.of(OrderSettingsCatalog.DRONE_STALL_TEST_ENABLED, true), null);
+        assertEquals(false, settings.getBoolean(OrderSettingsCatalog.DRONE_DEMO_ENABLED), "test mode turns the simulator off");
+        try {
+            detector.sweep(now);
+
+            Map<String, Object> incident = jdbc.queryForMap(
+                    "select incident_kind, stall_reason, auto_detected, reason from order_schema.drone_parcel_incidents "
+                            + "where order_id = ?", orderId);
+            assertEquals("DRONE_STALLED", incident.get("incident_kind"));
+            assertEquals("STATIONARY", incident.get("stall_reason"));
+            assertEquals(true, incident.get("auto_detected"));
+            assertTrue(String.valueOf(incident.get("reason")).contains("chế độ thử sự cố đứng yên"),
+                    String.valueOf(incident.get("reason")));
+            assertEquals("DROP_REPORTED", mission(orderId).getStatus());
+        } finally {
+            settings.update(Map.of(OrderSettingsCatalog.DRONE_STALL_TEST_ENABLED, false), null);
+        }
+        assertEquals(true, settings.getBoolean(OrderSettingsCatalog.DRONE_DEMO_ENABLED), "turning it off restores the simulator");
+    }
+
+    @Test
+    void stallTestModeWaitsWhileThePiNoLongerSendsGps() {
+        long orderId = flyingOrder("EN_ROUTE");
+        LocalDateTime now = LocalDateTime.now();
+        // Đứng yên 11 phút nhưng điểm cuối đã cách 2 phút: Pi không còn gửi GPS kèm kết nối Pixhawk.
+        for (int second = 13 * 60; second >= 120; second -= 30) {
+            track(orderId, "EN_ROUTE", now.minusSeconds(second), STALL_LAT, STALL_LNG);
+        }
+        settings.update(Map.of(OrderSettingsCatalog.DRONE_STALL_TEST_ENABLED, true), null);
+        try {
+            detector.sweep(now);
+            assertEquals(0, incidents());
+        } finally {
+            settings.update(Map.of(OrderSettingsCatalog.DRONE_STALL_TEST_ENABLED, false), null);
+        }
+    }
+
     // ------------------------------------------------------------------ helpers
 
     /// Đơn thật (STANDARD) đã phóng drone A1, đang ở chặng {@code stage}.

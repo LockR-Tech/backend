@@ -39,6 +39,7 @@ public class BusinessSettings {
     private static final int MAX_STRING_LENGTH = 2000;
 
     private final String scope;
+    private final List<SettingsCatalog> catalogs;
     private final Map<String, SettingDefinition> definitions;
     private final SettingsStore store;
     private final Environment environment;
@@ -61,6 +62,7 @@ public class BusinessSettings {
     BusinessSettings(
             String scope, List<SettingsCatalog> catalogs, SettingsStore store, Environment environment, Clock clock) {
         this.scope = scope;
+        this.catalogs = List.copyOf(catalogs);
         this.store = store;
         this.environment = environment;
         this.clock = clock;
@@ -161,6 +163,12 @@ public class BusinessSettings {
             normalized.put(definition.key(), normalize(definition, toRaw(entry.getValue())));
         }
         Map<String, SettingsStore.StoredSetting> before = loadFresh();
+        Map<String, String> linked = new LinkedHashMap<>();
+        normalized.forEach((key, value) -> {
+            if (!value.equals(effectiveValue(definitions.get(key), before.get(key)))) {
+                linked.putAll(linkedChanges(key, value));
+            }
+        });
         normalized.forEach((key, value) -> {
             SettingDefinition definition = definitions.get(key);
             String oldValue = effectiveValue(definition, before.get(key));
@@ -170,6 +178,9 @@ public class BusinessSettings {
             store.upsert(key, value, actorUserId);
             store.audit(key, oldValue, value, actorUserId);
         });
+        // Giá trị admin gửi trong cùng lần lưu được ưu tiên hơn giá trị đổi theo.
+        normalized.keySet().forEach(linked::remove);
+        writeLinked(linked, before, actorUserId);
         refresh();
         return list();
     }
@@ -181,9 +192,37 @@ public class BusinessSettings {
         if (before.containsKey(key)) {
             store.delete(key);
             store.audit(key, before.get(key).value(), null, actorUserId);
+            String restored = effectiveValue(definition, null);
+            if (!restored.equals(effectiveValue(definition, before.get(key)))) {
+                Map<String, String> linked = new LinkedHashMap<>(linkedChanges(key, restored));
+                linked.remove(key);
+                writeLinked(linked, before, actorUserId);
+            }
         }
         refresh();
         return list().stream().filter(view -> view.key().equals(definition.key())).toList();
+    }
+
+    /// Quy tắc đổi theo khi `key` vừa đổi sang `value` ([SettingsCatalog#linkedChanges]), đã kiểm kiểu + giới hạn.
+    private Map<String, String> linkedChanges(String key, String value) {
+        Map<String, String> linked = new LinkedHashMap<>();
+        for (SettingsCatalog catalog : catalogs) {
+            catalog.linkedChanges(key, value).forEach((linkedKey, linkedValue) ->
+                    linked.put(linkedKey, normalize(require(linkedKey), linkedValue)));
+        }
+        return linked;
+    }
+
+    /// Ghi các quy tắc đổi theo; quy tắc đang có đúng giá trị đó rồi thì bỏ qua (không thêm nhật ký thừa).
+    private void writeLinked(Map<String, String> linked, Map<String, SettingsStore.StoredSetting> before, Long actorUserId) {
+        linked.forEach((key, value) -> {
+            String oldValue = effectiveValue(definitions.get(key), before.get(key));
+            if (value.equals(oldValue)) {
+                return;
+            }
+            store.upsert(key, value, actorUserId);
+            store.audit(key, oldValue, value, actorUserId);
+        });
     }
 
     public List<SettingAuditView> audits(String key, int limit) {

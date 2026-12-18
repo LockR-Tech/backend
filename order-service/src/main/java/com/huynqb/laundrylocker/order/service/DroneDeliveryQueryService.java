@@ -30,7 +30,6 @@ import com.huynqb.laundrylocker.order.repository.OrderStatusHistoryRepository;
 import com.huynqb.laundrylocker.order.service.AdminReferenceResolver.Lookup;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 
 import java.math.BigDecimal;
@@ -63,7 +62,6 @@ public class DroneDeliveryQueryService {
     private final DronePickupRepository pickupRepository;
     private final OrderRules rules;
 
-    @Transactional(readOnly = true)
     public DroneDeliveryOrderResponse get(Long orderId, Long userId) {
         LockerOrder order = requireDroneOrder(orderId);
         if (userId == null || (!userId.equals(order.getUserId()) && !userId.equals(order.getReceiverUserId()))) {
@@ -74,7 +72,6 @@ public class DroneDeliveryQueryService {
         return buildAll(List.of(row(order)), userId.equals(order.getUserId()), false).get(0);
     }
 
-    @Transactional(readOnly = true)
     public DroneDeliveryOrderResponse getForTechnician(Long orderId, Long userId) {
         LockerOrder order = requireDroneOrder(orderId);
         Row row = row(order);
@@ -86,18 +83,15 @@ public class DroneDeliveryQueryService {
     }
 
     /// Đơn bị một phiếu sự cố chặn hoặc đã kết thúc vì phiếu đó — cho KTV sự cố và admin.
-    @Transactional(readOnly = true)
     public List<DroneDeliveryOrderResponse> byTicket(Long ticketId) {
         return buildAll(orderRepository.findDroneOrdersByTicket(ticketId).stream().map(this::row).toList());
     }
 
-    @Transactional(readOnly = true)
     public DroneDeliveryOrderResponse getForAdmin(Long orderId) {
         return build(requireDroneOrder(orderId));
     }
 
     /** Nhiệm vụ chưa kết thúc, mới nhất trước. KTV chỉ thấy hàng chờ và nhiệm vụ của mình. */
-    @Transactional(readOnly = true)
     public List<DroneDeliveryOrderResponse> operations(String deliveryStage, Long userId, boolean admin) {
         return operations(deliveryStage, userId, admin, false);
     }
@@ -106,7 +100,6 @@ public class DroneDeliveryQueryService {
      * Như trên; {@code includeFinished} trả thêm đơn đã hoàn tất/huỷ/quá hạn để admin
      * xem lại hành trình. Luôn sắp theo lần cập nhật gần nhất — đơn vừa đổi chặng lên đầu.
      */
-    @Transactional(readOnly = true)
     public List<DroneDeliveryOrderResponse> operations(
             String deliveryStage, Long userId, boolean admin, boolean includeFinished) {
         return operations(deliveryStage, userId, admin, includeFinished, null);
@@ -114,7 +107,6 @@ public class DroneDeliveryQueryService {
 
     /// Như trên; {@code droneUnitId} khác null ⇒ chỉ giữ đơn có nhiệm vụ bay gán drone đó
     /// (đơn chưa có nhiệm vụ/chưa gán drone bị loại).
-    @Transactional(readOnly = true)
     public List<DroneDeliveryOrderResponse> operations(
             String deliveryStage, Long userId, boolean admin, boolean includeFinished, Long droneUnitId) {
         List<LockerOrder> orders = includeFinished
@@ -160,7 +152,6 @@ public class DroneDeliveryQueryService {
      * (nhiệm vụ bay họ nhận, hoặc việc lấy hàng tận nhà họ nhận khi đơn chưa có nhiệm vụ bay). Mới cập nhật trước,
      * phân trang (F3-G19).
      */
-    @Transactional(readOnly = true)
     public PageResponse<DroneDeliveryOrderResponse> finishedForTechnician(Long userId, int page, int size) {
         int safeSize = Math.max(1, Math.min(size, MAX_HISTORY_PAGE_SIZE));
         int safePage = Math.max(0, page);

@@ -1160,7 +1160,9 @@ public class LockerService {
         return toCell(boxRepository.save(box));
     }
 
-    @Transactional(readOnly = true)
+    /// Không bọc @Transactional (F3-G33): hàm đọc này gọi order/iot/user-service. Giữ kết nối CSDL trong lúc
+    /// chờ dịch vụ khác làm cạn pool, và order-service đang giữ kết nối của nó gọi ngược lại ⇒ hai bên chờ nhau.
+    /// Mỗi truy vấn repository tự mở/đóng giao dịch ngắn; thực thể không có quan hệ lazy nên đọc ngoài giao dịch an toàn.
     public LockerLayoutResponse layout(Long lockerId) {
         LockerUnit locker =
                 lockerRepository.findById(lockerId).orElseThrow(() -> new NotFoundException("Locker", lockerId));
@@ -1313,7 +1315,6 @@ public class LockerService {
         publishStaffNotification(eventType, technicianId, installationId, "LOCKER_INSTALLATION", message);
     }
 
-    @Transactional(readOnly = true)
     public CellResponse findAvailableBox(Long lockerId, String size, String cellType) {
         assertLockerBookable(lockerId);
         String type = StringUtils.hasText(cellType) ? cellType.toUpperCase() : "STANDARD";
@@ -1355,7 +1356,6 @@ public class LockerService {
                 .min(Comparator.comparing(LockerBox::getBoxNumber, Comparator.nullsLast(Comparator.naturalOrder())));
     }
 
-    @Transactional(readOnly = true)
     public LockerResponse getLocker(Long id) {
         return toStaffResponse(
                 lockerRepository.findById(id).orElseThrow(() -> new NotFoundException("Locker", id)),
@@ -1367,20 +1367,17 @@ public class LockerService {
         return toSummary(findBox(id));
     }
 
-    @Transactional(readOnly = true)
     public List<LockerResponse> listLockers() {
         return toResponses(customerVisible(lockerRepository.findAll()), new HashMap<>());
     }
 
     /// Danh sách cho khách / kiosk: tủ đang lắp đặt chưa nghiệm thu thì chưa hiện.
-    @Transactional(readOnly = true)
     public List<LockerResponse> listLockers(Long storeId) {
         return listLockers(storeId, null, null);
     }
 
     /// Như trên, thêm ẩn tủ demo khi admin tắt "Hiện tủ demo cho khách" (F3-G14) — trừ admin và
     /// tài khoản demo được phép.
-    @Transactional(readOnly = true)
     public List<LockerResponse> listLockers(Long storeId, Long userId, String roles) {
         List<LockerUnit> lockers = customerVisible(
                 storeId == null ? lockerRepository.findAll() : lockerRepository.findByStoreId(storeId));
@@ -1406,7 +1403,6 @@ public class LockerService {
     }
 
     /// Góc nhìn admin/KTV: kèm KTV phụ trách. `technicianId` ⇒ chỉ các tủ người đó phụ trách.
-    @Transactional(readOnly = true)
     public List<LockerResponse> listLockersForStaff(Long storeId, Long technicianId) {
         List<LockerUnit> lockers;
         if (technicianId != null) {
@@ -1417,13 +1413,11 @@ public class LockerService {
         return toResponses(lockers, new HashMap<>());
     }
 
-    @Transactional(readOnly = true)
     public LockerResponse getLockerForStaff(Long id) {
         LockerUnit locker = lockerRepository.findById(id).orElseThrow(() -> new NotFoundException("Locker", id));
         return toStaffResponse(locker, new HashMap<>());
     }
 
-    @Transactional(readOnly = true)
     public List<LockerBoxSummary> listBoxes(Long lockerId) {
         Map<Long, String> heldStates = heldBoxStatesForLocker(lockerId);
         return boxRepository.findByLockerId(lockerId).stream()
@@ -1431,7 +1425,6 @@ public class LockerService {
                 .toList();
     }
 
-    @Transactional(readOnly = true)
     public List<LockerBoxSummary> listAvailableBoxes(Long lockerId) {
         boolean bookable = lockerRepository.findById(lockerId).map(LockerService::acceptsNewOrders).orElse(true);
         if (!bookable) {
@@ -1578,12 +1571,10 @@ public class LockerService {
         return resolveReportAndClearFault(reportId, userId, request, true);
     }
 
-    @Transactional(readOnly = true)
     public List<LockerReportResponse> myReports(Long userId) {
         return myReports(userId, null, null);
     }
 
-    @Transactional(readOnly = true)
     public List<LockerReportResponse> myReports(Long userId, Long orderId, String orderCode) {
         if (orderId != null) {
             return toReports(reportRepository.findByUserIdAndOrderIdOrderByCreatedAtDesc(userId, orderId));
@@ -1594,12 +1585,10 @@ public class LockerService {
         return toReports(reportRepository.findByUserIdOrderByCreatedAtDesc(userId));
     }
 
-    @Transactional(readOnly = true)
     public List<LockerReportResponse> allReports() {
         return toReports(reportRepository.findAllByOrderByCreatedAtDesc());
     }
 
-    @Transactional(readOnly = true)
     public LockerReportResponse getReport(Long reportId) {
         return toReport(
                 reportRepository.findById(reportId).orElseThrow(() -> new NotFoundException("LockerReport", reportId)));
@@ -1721,13 +1710,11 @@ public class LockerService {
                 .toList();
     }
 
-    @Transactional(readOnly = true)
     public List<LockerReportResponse> openReports() {
         return toReports(reportRepository.findByStatusInOrderByCreatedAtDesc(OPEN_REPORT_STATUSES));
     }
 
     /** Phiếu mở chỉ thuộc mảng tủ/Kiosk; loại bỏ phiếu sự cố Drone (WF04-041 / BUG-WF04-02). */
-    @Transactional(readOnly = true)
     public List<LockerReportResponse> openKioskReports() {
         List<LockerReport> reports = reportRepository.findByStatusInOrderByCreatedAtDesc(OPEN_REPORT_STATUSES).stream()
                 .filter(report -> !isDroneReport(report))
@@ -1735,7 +1722,6 @@ public class LockerService {
         return toReports(reports);
     }
 
-    @Transactional(readOnly = true)
     public List<LockerReportResponse> assignedKioskReports(Long userId) {
         List<LockerReport> reports = reportRepository.findByAssignedToUserIdOrderByCreatedAtDesc(userId).stream()
                 .filter(report -> !isDroneReport(report))
@@ -1747,7 +1733,6 @@ public class LockerService {
         return toReports(reports);
     }
 
-    @Transactional(readOnly = true)
     public List<LockerReportResponse> routedKioskReports(Long userId) {
         if (userId != null && !onDuty(userId)) {
             return List.of();
@@ -1772,7 +1757,6 @@ public class LockerService {
         }
     }
 
-    @Transactional(readOnly = true)
     public LockerReportResponse getKioskReport(Long reportId) {
         assertKioskReport(reportId);
         return getReport(reportId);
@@ -1791,7 +1775,6 @@ public class LockerService {
         return resolveReportAndClearFault(reportId, userId, request, admin);
     }
 
-    @Transactional(readOnly = true)
     public List<LockerReportResponse> assignedReports(Long userId) {
         return reportRepository.findByAssignedToUserIdOrderByCreatedAtDesc(userId).stream()
                 .sorted(Comparator.comparing(
@@ -1803,7 +1786,6 @@ public class LockerService {
     }
 
     /** Phiếu sự cố chỉ thuộc đội Drone; không lẫn sự cố tủ/Kiosk. */
-    @Transactional(readOnly = true)
     public List<LockerReportResponse> allDroneReports() {
         List<LockerReport> reports = reportRepository.findAllByOrderByCreatedAtDesc().stream()
                 .filter(this::isDroneReport)
@@ -1811,7 +1793,6 @@ public class LockerService {
         return toReports(reports);
     }
 
-    @Transactional(readOnly = true)
     public List<LockerReportResponse> assignedDroneReports(Long userId) {
         List<LockerReport> reports = reportRepository.findByAssignedToUserIdOrderByCreatedAtDesc(userId).stream()
                 .filter(this::isDroneReport)
@@ -1824,7 +1805,6 @@ public class LockerService {
     }
 
     /** OPEN được định tuyến riêng cho KTV Drone hoặc broadcast cho toàn bộ đội Drone. */
-    @Transactional(readOnly = true)
     public List<LockerReportResponse> routedDroneReports(Long userId) {
         if (userId != null && !onDuty(userId)) {
             return List.of();
@@ -1843,7 +1823,6 @@ public class LockerService {
      *    - Drone có KTV phụ trách: CHỈ hiển thị cho KTV phụ trách drone đó xem và nhận việc.
      *    - Drone chưa có KTV phụ trách: hiển thị cho tất cả KTV drone trong danh sách chờ nhận.
      */
-    @Transactional(readOnly = true)
     public List<LockerReportResponse> visibleDroneReportsForTechnician(Long userId) {
         return allDroneReports().stream()
                 .filter(report -> {
@@ -1865,7 +1844,6 @@ public class LockerService {
      *    - Kiosk có KTV phụ trách đang trực: CHỈ KTV phụ trách đó thấy và nhận.
      *    - Kiosk chưa gán KTV / KTV ngoài ca (routedToUserId == null): mở cho mọi KTV Kiosk thấy và nhận.
      */
-    @Transactional(readOnly = true)
     public List<LockerReportResponse> visibleKioskReportsForTechnician(Long userId) {
         List<LockerReport> reports = reportRepository.findAllByOrderByCreatedAtDesc().stream()
                 .filter(report -> !isDroneReport(report))
@@ -1883,7 +1861,6 @@ public class LockerService {
                 .toList();
     }
 
-    @Transactional(readOnly = true)
     public LockerReportResponse getDroneReport(Long reportId) {
         return toReport(requireDroneReport(reportId));
     }
@@ -1925,7 +1902,6 @@ public class LockerService {
 
     /// Phiếu OPEN đang được định tuyến cho KTV (tủ người đó phụ trách), chờ nhận.
     /// KTV ngoài ca không nhận phiếu định tuyến riêng.
-    @Transactional(readOnly = true)
     public List<LockerReportResponse> routedReports(Long userId) {
         if (userId != null && !onDuty(userId)) {
             return List.of();
@@ -2819,7 +2795,6 @@ public class LockerService {
         return toRepairLog(saved, savedAttachments);
     }
 
-    @Transactional(readOnly = true)
     public List<RepairLogResponse> repairLogs(Long reportId) {
         List<RepairLog> logs = repairLogRepository.findByReportIdOrderByCreatedAtAsc(reportId);
         Map<Long, List<ReportAttachmentResponse>> attachments =
@@ -2850,7 +2825,6 @@ public class LockerService {
         return cache.computeIfAbsent(userId, id -> Optional.ofNullable(lookupUserQuietly(id))).orElse(null);
     }
 
-    @Transactional(readOnly = true)
     public LockerReportResponse getReportForUser(Long reportId, Long userId) {
         LockerReport report = reportRepository.findById(reportId)
                 .orElseThrow(() -> new NotFoundException("LockerReport", reportId));
@@ -2858,7 +2832,6 @@ public class LockerService {
         return toReport(report);
     }
 
-    @Transactional(readOnly = true)
     public List<RepairLogResponse> repairLogsForUser(Long reportId, Long userId) {
         LockerReport report = reportRepository.findById(reportId)
                 .orElseThrow(() -> new NotFoundException("LockerReport", reportId));
@@ -3030,24 +3003,20 @@ public class LockerService {
         return toSchedule(saved);
     }
 
-    @Transactional(readOnly = true)
     public List<MaintenanceScheduleResponse> listSchedules() {
         return listSchedules(null, null, null);
     }
 
     /// `technicianId` ⇒ chỉ lịch người đó phụ trách; `target` = LOCKER / DRONE lọc theo đối tượng lịch.
-    @Transactional(readOnly = true)
     public List<MaintenanceScheduleResponse> listSchedules(Long technicianId, String target) {
         return listSchedules(technicianId, target, null);
     }
 
     /// `status` = ALL | ONGOING | UPCOMING | ENDED; sắp xếp lịch gần hạn nhất lên đầu.
-    @Transactional(readOnly = true)
     public List<MaintenanceScheduleResponse> listSchedules(Long technicianId, String target, String status) {
         return listSchedules(technicianId, target, status, null, null);
     }
 
-    @Transactional(readOnly = true)
     public List<MaintenanceScheduleResponse> listSchedules(
             Long technicianId, String target, String status, Long lockerId, Long droneUnitId) {
         Map<Long, String> technicianNames = new HashMap<>();
@@ -3151,13 +3120,11 @@ public class LockerService {
     }
 
     /// Danh sách lịch kiểm tra có phân trang + lọc trạng thái vòng đời + tìm kiếm (Admin web).
-    @Transactional(readOnly = true)
     public PagedMaintenanceSchedulesResponse listSchedulesPaged(
             String target, String status, Long technicianId, String search, int page, int size) {
         return listSchedulesPaged(target, status, technicianId, null, null, search, page, size);
     }
 
-    @Transactional(readOnly = true)
     public PagedMaintenanceSchedulesResponse listSchedulesPaged(
             String target,
             String status,
@@ -4786,7 +4753,6 @@ public class LockerService {
     /// - Admin & KTV hiện đang phụ trách lịch: xem đầy đủ toàn bộ lịch sử kiểm tra của lịch.
     /// - KTV cũ (đã bị đổi phân công sang KTV khác): chỉ xem các lần kiểm tra do chính mình thực hiện,
     ///   không được xem lịch sử kiểm tra do KTV mới làm.
-    @Transactional(readOnly = true)
     public List<MaintenanceInspectionLogResponse> listScheduleInspectionLogsForViewer(
             Long scheduleId, Long viewerUserId, boolean isAdmin) {
         MaintenanceSchedule schedule = scheduleRepository
@@ -4831,13 +4797,11 @@ public class LockerService {
     }
 
     /// Lấy danh sách lịch sử kiểm tra định kỳ
-    @Transactional(readOnly = true)
     public List<MaintenanceInspectionLogResponse> listInspectionLogs(
             Long scheduleId, Long lockerId, Long technicianId) {
         return listInspectionLogs(scheduleId, lockerId, technicianId, null);
     }
 
-    @Transactional(readOnly = true)
     public List<MaintenanceInspectionLogResponse> listInspectionLogs(
             Long scheduleId, Long lockerId, Long technicianId, Long droneUnitId) {
         List<MaintenanceInspectionLog> logs;
@@ -4864,7 +4828,6 @@ public class LockerService {
     }
 
     /// Lịch sử tổng hợp của đúng một Drone: biên bản kiểm tra định kỳ và phiếu sự cố đã đóng.
-    @Transactional(readOnly = true)
     public DroneMaintenanceHistoryResponse droneMaintenanceHistory(Long droneUnitId) {
         DroneUnit drone = findDroneUnit(droneUnitId);
         Map<Long, String> userNames = new HashMap<>();
@@ -5481,7 +5444,6 @@ public class LockerService {
         }
     }
 
-    @Transactional(readOnly = true)
     public List<DroneUnitResponse> listDroneUnits() {
         return droneUnitRepository.findAllByOrderByLockerIdAscCodeAsc().stream()
                 .filter(d -> Boolean.TRUE.equals(d.getActive()))
@@ -5489,7 +5451,6 @@ public class LockerService {
                 .toList();
     }
 
-    @Transactional(readOnly = true)
     public List<DroneUnitResponse> listDroneUnits(String status, Long lockerId) {
         return droneUnitRepository.findAllByOrderByLockerIdAscCodeAsc().stream()
                 .filter(d -> Boolean.TRUE.equals(d.getActive()))
@@ -5499,7 +5460,6 @@ public class LockerService {
                 .toList();
     }
 
-    @Transactional(readOnly = true)
     public DroneUnitResponse getDroneUnit(Long id) {
         return toDroneUnit(findDroneUnit(id));
     }
@@ -5810,7 +5770,6 @@ public class LockerService {
      * cùng điều kiện với KTV được chọn tự động (đang trực, GPS còn hiệu lực, tài khoản hoạt động, KTV drone không
      * bận chuyến, không bị hạn chế nhận việc vì trễ SLA). order-service báo tất cả, ai nhận trước thì đi.
      */
-    @Transactional(readOnly = true)
     public List<RecoveryCandidateResponse> recoveryCandidates(double latitude, double longitude, double radiusMeters) {
         Map<Long, Long> responsibility = new HashMap<>();
         lockerRepository.findAll().forEach(locker -> {
@@ -7728,7 +7687,6 @@ public class LockerService {
     /// GAP 2), flagging doors physically open on boxes that aren't OCCUPIED. The
     /// hardware lookup is best-effort — if iot-service is down, hwState is null and
     /// the logical status still shows.
-    @Transactional(readOnly = true)
     public List<BoxHealthResponse> boxHealth(Long lockerId) {
         List<LockerBox> boxes = boxRepository.findByLockerIdOrderByRowIndexAscColIndexAsc(lockerId);
         Map<Long, IotClient.BoxHardwareStatus> hwByBox = fetchHardwareStatuses(lockerId);
@@ -7762,7 +7720,6 @@ public class LockerService {
     /// plus OCCUPIED boxes whose door has stayed open past the allowed time (F3-G26).
     /// Hardware truth comes from iot-service (best-effort — returns empty if it's
     /// down). Enriched with locker location so the technician can navigate there.
-    @Transactional(readOnly = true)
     public List<BoxAnomalyResponse> boxAnomalies() {
         List<IotClient.BoxHardwareStatus> hw;
         try {
@@ -8131,7 +8088,6 @@ public class LockerService {
         }
     }
 
-    @Transactional(readOnly = true)
     public ActiveBoxOrderDto getActiveOrderByBox(Long boxId) {
         try {
             var res = orderClient.getActiveOrderByBox(boxId);

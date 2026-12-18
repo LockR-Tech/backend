@@ -204,7 +204,6 @@ public class DroneReturnFlightService {
 
     /// F1-G23 — drone đang bay về (hoặc quá hạn chưa về) các trạm mà KTV tủ {@code userId} phụ trách, mới nhất trước.
     /// Chỉ thông tin drone và trạm — không có dữ liệu khách của đơn.
-    @Transactional(readOnly = true)
     public List<StationDroneReturnView> pendingAtStationsOf(Long userId) {
         if (userId == null) {
             return List.of();

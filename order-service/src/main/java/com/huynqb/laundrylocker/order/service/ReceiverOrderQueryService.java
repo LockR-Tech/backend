@@ -20,7 +20,6 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 
 import java.time.LocalDateTime;
@@ -56,7 +55,6 @@ public class ReceiverOrderQueryService {
     private final QrTokenService qrTokenService;
     private final OrderStatusHistoryRepository historyRepository;
 
-    @Transactional(readOnly = true)
     public List<ReceiverOrderResponse> incoming(Long userId, boolean activeOnly, Integer limit) {
         requireUser(userId);
         String phone = callerPhone(userId);
@@ -77,13 +75,11 @@ public class ReceiverOrderQueryService {
     /// ủy quyền) xem với vai RECEIVER; đơn hiện ở `delegated-to-me` (SĐT người lấy hộ là số của
     /// tôi) xem với vai DELEGATE. Mọi trường hợp khác — kể cả đơn không tồn tại — trả 404 như nhau
     /// để không lộ đơn của người khác.
-    @Transactional(readOnly = true)
     public ReceiverOrderDetailResponse detail(Long userId, Long orderId) {
         return detail(userId, orderId, null);
     }
 
     /// Như [#detail(Long, Long)], kèm phí lấy hàng (`charges`, có thể null ⇒ ba trường phí để null) — F2-G19.
-    @Transactional(readOnly = true)
     public ReceiverOrderDetailResponse detail(
             Long userId, Long orderId, Function<LockerOrder, ReceiverOrderDetailResponse.PickupCharge> charges) {
         requireUser(userId);
@@ -275,14 +271,12 @@ public class ReceiverOrderQueryService {
     /// Số điện thoại của tài khoản gọi; null khi tài khoản chưa có số. Không tra được user-service
     /// thì báo lỗi thay vì trả danh sách rỗng gây hiểu nhầm "không có đơn".
     /// Người gọi là người nhận hoặc người lấy hộ của đơn — cùng quy tắc với [#detail].
-    @Transactional(readOnly = true)
     public boolean isReceiverOrDelegate(LockerOrder order, Long userId) {
         return userId != null && viewerOf(order, userId, callerPhone(userId)) != null;
     }
 
     /// Người gọi đang giữ mã lấy hàng của đơn — đúng người thấy PIN/QR ở màn người nhận / người lấy hộ.
     /// Đơn đã ủy quyền thì chỉ người lấy hộ; người nhận gốc không còn. Cùng quy tắc với [#detail].
-    @Transactional(readOnly = true)
     public boolean holdsPickupCode(LockerOrder order, Long userId) {
         if (order == null || userId == null) {
             return false;

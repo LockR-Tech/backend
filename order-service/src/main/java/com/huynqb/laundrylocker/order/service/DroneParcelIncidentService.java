@@ -60,6 +60,8 @@ public class DroneParcelIncidentService {
             "LAUNCHING", "DEPARTED", "EN_ROUTE", "APPROACHING", "ARRIVED");
     /// F1-G30 — chặng đi giao mà drone đang ở trên không (LAUNCHING còn ở trạm, ARRIVED đã tới tủ nhận).
     static final Set<String> STALL_REPORTABLE_STATES = Set.of("DEPARTED", "EN_ROUTE", "APPROACHING");
+    /// Chế độ thử sự cố đứng yên: không chờ autopilot báo đã cất cánh nên tính cả LAUNCHING (chưa tới tủ nhận).
+    static final Set<String> STALL_TEST_REPORTABLE_STATES = Set.of("LAUNCHING", "DEPARTED", "EN_ROUTE", "APPROACHING");
     private static final Set<String> RECOVERY_ACTIONS = Set.of("ACCEPT", "START_SEARCHING");
     private static final Set<String> RECOVERY_OUTCOMES = Set.of("FOUND", "NOT_FOUND", "UNSAFE");
     /// Kiện hư nặng / hỏng hẳn không bay giao lại được: không điều phối về trạm bay, không đề xuất giao lại.
@@ -223,6 +225,12 @@ public class DroneParcelIncidentService {
      */
     @Transactional
     public DroneParcelIncidentResponse reportStall(Long orderId, StallReport stall) {
+        return reportStall(orderId, stall, STALL_REPORTABLE_STATES);
+    }
+
+    /// Như trên, chỉ mở khi nhiệm vụ đang ở một trong {@code reportableStates} (chế độ thử tính cả LAUNCHING).
+    @Transactional
+    public DroneParcelIncidentResponse reportStall(Long orderId, StallReport stall, Set<String> reportableStates) {
         String idempotencyKey = "auto-stall-order-" + orderId;
         if (incidentRepository.findByIdempotencyKey(idempotencyKey).isPresent()
                 || incidentRepository.findByOrderId(orderId).isPresent()) {
@@ -233,7 +241,7 @@ public class DroneParcelIncidentService {
             return null;
         }
         DroneMission mission = missionRepository.findByOrderId(orderId).orElse(null);
-        if (mission == null || !STALL_REPORTABLE_STATES.contains(mission.getStatus())
+        if (mission == null || !reportableStates.contains(mission.getStatus())
                 || incidentRepository.findByOrderId(orderId).isPresent()) {
             return null;
         }
@@ -415,7 +423,6 @@ public class DroneParcelIncidentService {
         return metadata;
     }
 
-    @Transactional(readOnly = true)
     public Map<String, Object> camera(Long orderId, Long actorUserId, String roles) {
         LockerOrder order = orderRepository.findById(orderId)
                 .orElseThrow(() -> new NotFoundException("LockerOrder", orderId));
@@ -433,7 +440,6 @@ public class DroneParcelIncidentService {
      * Người gửi / người nhận xem camera drone của đơn mình (F1-G16) — chỉ trong lúc drone đang bay tới tủ nhận
      * (LAUNCHING … ARRIVED). Ngoài khoảng đó không cấp link, để không ai xem được camera khi drone đang ở trạm.
      */
-    @Transactional(readOnly = true)
     public Map<String, Object> cameraForCustomer(Long orderId, Long actorUserId) {
         LockerOrder order = orderRepository.findById(orderId)
                 .orElseThrow(() -> new NotFoundException("LockerOrder", orderId));
@@ -563,7 +569,9 @@ public class DroneParcelIncidentService {
     private void putArucoHeight(Map<String, Object> result, String droneCode, DroneTelemetryFrame frame) {
         DroneTelemetryFrame.Aruco aruco = frame == null ? null : frame.aruco();
         boolean fresh = aruco != null && telemetryRegistry.isPiOnline(droneCode, ARUCO_FRESH_WINDOW_MS);
-        boolean visible = fresh && Boolean.TRUE.equals(aruco.visible()) && aruco.heightM() != null;
+        // Độ cao ≤ 0 là số đo hỏng (Pi cũ dùng sai ma trận camera) — không hiện, càng không coi là "đủ thấp".
+        boolean visible = fresh && Boolean.TRUE.equals(aruco.visible()) && aruco.heightM() != null
+                && aruco.heightM() > 0;
         // Ngưỡng lấy từ cấu hình admin (nguồn gốc; Pi nhận cùng số này qua lệnh giao hàng). 0 = tắt điều kiện.
         double maxHeight = Math.max(0, rules.droneReleaseMaxHeightCm()) / 100.0;
         // Có nhiệm vụ thì chỉ mã ô đích được tính; chưa có nhiệm vụ (bàn thử, trang chi tiết drone) thì mã đang thấy.
@@ -590,7 +598,6 @@ public class DroneParcelIncidentService {
         return "";
     }
 
-    @Transactional(readOnly = true)
     public List<DroneParcelIncidentResponse> list(Long actorUserId, String roles, boolean recoveryQueue) {
         List<String> parsedRoles = UserRoles.parse(roles);
         List<DroneParcelIncident> incidents;
@@ -631,7 +638,6 @@ public class DroneParcelIncidentService {
 
     /// Danh sách sự cố cho app KTV drone: sự cố mình báo, mình được giao thu hồi, hoặc xảy ra trên
     /// chuyến bay mình đã tiếp nhận (kể cả khi admin báo thay). Chỉ vai trò DRONE_TECHNICIAN.
-    @Transactional(readOnly = true)
     public List<DroneParcelIncidentResponse> listForDroneTechnician(Long actorUserId, String roles) {
         requireDroneTechnician(roles);
         return toResponses(withOffered(incidentRepository.findVisibleToDroneTechnician(actorUserId), actorUserId));
@@ -668,7 +674,6 @@ public class DroneParcelIncidentService {
                 && offerRepository.findByIncidentIdAndTechnicianId(incident.getId(), technicianId).isPresent();
     }
 
-    @Transactional(readOnly = true)
     public DroneParcelIncidentResponse getForDroneTechnician(Long incidentId, Long actorUserId, String roles) {
         requireDroneTechnician(roles);
         DroneParcelIncident incident = find(incidentId);
@@ -685,7 +690,6 @@ public class DroneParcelIncidentService {
         return toResponse(incident);
     }
 
-    @Transactional(readOnly = true)
     public DroneParcelIncidentResponse get(Long incidentId, Long actorUserId, String roles) {
         DroneParcelIncident incident = find(incidentId);
         assertCanView(incident, actorUserId, roles);

@@ -5,6 +5,7 @@ import com.huynqb.laundrylocker.common.settings.SettingsCatalog;
 import org.springframework.stereotype.Component;
 
 import java.util.List;
+import java.util.Map;
 
 import static com.huynqb.laundrylocker.common.settings.SettingDefinition.bool;
 import static com.huynqb.laundrylocker.common.settings.SettingDefinition.decimal;
@@ -86,6 +87,9 @@ public class OrderSettingsCatalog implements SettingsCatalog {
     public static final String DRONE_LID_TEST_LOCKER_ID = "app.drone.lid-test.locker-id";
     public static final String DRONE_LID_TEST_MARKERS = "app.drone.lid-test.markers";
     public static final String DRONE_LID_TEST_HOLD_SECONDS = "app.drone.lid-test.hold-seconds";
+    /// F1-G30 — chế độ thử sự cố đứng yên: chỉ cần GPS + Pi nghe được Pixhawk, không cần autopilot báo đang bay,
+    /// không cần toạ độ tủ. Bật ⇒ tắt bay giả lập; tắt ⇒ bật lại bay giả lập (xem `linkedChanges`).
+    public static final String DRONE_STALL_TEST_ENABLED = "app.drone.stall-test.enabled";
     public static final String DRONE_MIN_PREFLIGHT_BATTERY = "app.order.drone-min-preflight-battery-percent";
     public static final String DRONE_DEFAULT_PARCEL_WEIGHT = "app.order.drone-default-parcel-weight-grams";
     public static final String DRONE_MAX_PAYLOAD_WEIGHT = "app.order.drone-max-payload-weight-grams";
@@ -156,6 +160,16 @@ public class OrderSettingsCatalog implements SettingsCatalog {
     private static final String WEATHER = "Thời tiết & điều kiện bay";
     private static final String DRONE_LINK = "Kết nối tủ & định vị drone";
     private static final String DRONE_BLACKBOX = "Hộp đen & Telemetry Drone";
+
+    /// Thử sự cố đứng yên cần đơn drone thật (đơn DEMO không gửi telemetry vào đường bay) ⇒ bật nó thì tắt bay
+    /// giả lập, tắt nó thì bật lại bay giả lập.
+    @Override
+    public Map<String, String> linkedChanges(String key, String value) {
+        if (DRONE_STALL_TEST_ENABLED.equals(key)) {
+            return Map.of(DRONE_DEMO_ENABLED, String.valueOf(!Boolean.parseBoolean(value)));
+        }
+        return Map.of();
+    }
 
     @Override
     public List<SettingDefinition> definitions() {
@@ -508,9 +522,15 @@ public class OrderSettingsCatalog implements SettingsCatalog {
                         "Danh sách cặp mã ArUco:mã ô, cách nhau dấu phẩy. Mặc định 0:39,1:40 = mã #0 → ô 2, "
                                 + "mã #1 → ô 3 của tủ CAB-TU01.", "0:39,1:40", List.of()),
                 integer(DRONE_LID_TEST_HOLD_SECONDS, DRONE_DEMO, "Thời gian giữ nắp mở khi thử (giây)",
-                        "Sau khi tủ báo nắp đã mở xong, chờ chừng này giây rồi gửi lệnh đóng.", 5, 1, 120, "giây"),
+                        "Sau khi drone báo nhả hàng xong (hoặc không nhả được), giữ nắp mở chừng này giây rồi gửi lệnh đóng.", 5, 1, 120, "giây"),
                 bool(DRONE_DEMO_ENABLED, DRONE_DEMO, "Cho phép chế độ drone thử nghiệm",
                         "Bật bộ giả lập chặng bay cho đơn drone.", true),
+                bool(DRONE_STALL_TEST_ENABLED, DRONE_DEMO, "Chế độ thử sự cố drone đứng yên",
+                        "Bật: đơn drone thật đang bay (từ lúc chuẩn bị cất cánh tới trước khi tới tủ nhận) mà drone "
+                                + "đứng yên quá số phút ở \"Tự mở sự cố khi drone dừng bất thường giữa chuyến sau\" thì "
+                                + "hệ thống tự mở sự cố. Chỉ cần GPS đã khoá và Pi đang nghe được Pixhawk, không cần "
+                                + "autopilot báo đang bay, không xét toạ độ tủ. Bật chế độ này sẽ tự tắt bay giả lập; "
+                                + "tắt chế độ này sẽ tự bật lại bay giả lập.", false),
                 integer(DRONE_DEMO_STAGE_DELAY_MS, DRONE_DEMO, "Thời gian mỗi chặng bay giả lập",
                         "Khoảng thời gian (ms) giữa các bước bay trong chế độ giả lập.", 15_000, 1000, 600_000, "ms"),
                 string(DRONE_DEMO_ALLOWED_USER_IDS, DRONE_DEMO, "Người dùng được dùng drone thử nghiệm",

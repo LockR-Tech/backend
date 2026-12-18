@@ -173,7 +173,8 @@ services:
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/order_db
       SPRING_DATASOURCE_USERNAME: order_user
       SPRING_DATASOURCE_PASSWORD: order_pass
-      SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE: 3
+      # F3-G33: order-service và locker-service gọi chéo nhau; 3 kết nối thì vài yêu cầu cùng lúc đã treo cả hai.
+      SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE: 10
       SPRING_DATASOURCE_HIKARI_MINIMUM_IDLE: 1
       SPRING_RABBITMQ_HOST: rabbitmq
       EUREKA_CLIENT_SERVICEURL_DEFAULTZONE: http://discovery-server:8761/eureka
@@ -220,7 +221,8 @@ services:
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/locker_db
       SPRING_DATASOURCE_USERNAME: locker_user
       SPRING_DATASOURCE_PASSWORD: locker_pass
-      SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE: 3
+      # F3-G33: order-service và locker-service gọi chéo nhau; 3 kết nối thì vài yêu cầu cùng lúc đã treo cả hai.
+      SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE: 10
       SPRING_DATASOURCE_HIKARI_MINIMUM_IDLE: 1
       SPRING_RABBITMQ_HOST: rabbitmq
       EUREKA_CLIENT_SERVICEURL_DEFAULTZONE: http://discovery-server:8761/eureka
@@ -250,7 +252,8 @@ services:
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/payment_db
       SPRING_DATASOURCE_USERNAME: payment_user
       SPRING_DATASOURCE_PASSWORD: payment_pass
-      SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE: 3
+      # F3-G33: gọi chéo order-service trong giao dịch; 3 kết nối dễ cạn khi nhiều người thao tác cùng lúc.
+      SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE: 6
       SPRING_DATASOURCE_HIKARI_MINIMUM_IDLE: 1
       SPRING_RABBITMQ_HOST: rabbitmq
       EUREKA_CLIENT_SERVICEURL_DEFAULTZONE: http://discovery-server:8761/eureka
@@ -351,7 +354,8 @@ services:
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/iot_db
       SPRING_DATASOURCE_USERNAME: iot_user
       SPRING_DATASOURCE_PASSWORD: iot_pass
-      SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE: 3
+      # F3-G33: gọi chéo order-service trong giao dịch; 3 kết nối dễ cạn khi nhiều người thao tác cùng lúc.
+      SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE: 6
       SPRING_DATASOURCE_HIKARI_MINIMUM_IDLE: 1
       SPRING_RABBITMQ_HOST: rabbitmq
       EUREKA_CLIENT_SERVICEURL_DEFAULTZONE: http://discovery-server:8761/eureka

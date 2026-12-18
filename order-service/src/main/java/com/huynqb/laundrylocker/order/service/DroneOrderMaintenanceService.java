@@ -75,7 +75,6 @@ public class DroneOrderMaintenanceService {
     private static final java.security.SecureRandom SEAL_RANDOM = new java.security.SecureRandom();
     private static final java.time.ZoneId FLIGHT_ZONE = java.time.ZoneId.of("Asia/Ho_Chi_Minh");
 
-    @Transactional(readOnly = true)
     public List<DroneMissionResponse> queue(String deliveryStage) {
         return orderRepository.findByTypeAndStatusOrderByCreatedAtAsc("DRONE_DELIVERY", "AWAITING_DISPATCH").stream()
                 .filter(order -> !StringUtils.hasText(deliveryStage) || deliveryStage.equalsIgnoreCase(order.getDeliveryStage()))
@@ -960,7 +959,6 @@ public class DroneOrderMaintenanceService {
     }
 
     /// Mở khoá ô tủ đang giữ kiện (khi đơn giao lại từ sự cố hoặc đơn gửi tại tủ) để KTV drone lấy hàng nạp.
-    @Transactional(readOnly = true)
     public Map<String, Object> openSourceBox(Long orderId, Long userId) {
         LockerOrder order = orderRepository.findById(orderId)
                 .orElseThrow(() -> new NotFoundException("Order", orderId));

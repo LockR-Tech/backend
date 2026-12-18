@@ -64,7 +64,6 @@ public class AdminFeedbackService {
         this.time = time;
     }
 
-    @Transactional(readOnly = true)
     public PageResponse<FeedbackResponse> search(
             int page, int size, Integer minRating, Integer maxRating, Boolean resolved, Long userId,
             LocalDate from, LocalDate to, String orderType) {
@@ -112,7 +111,6 @@ public class AdminFeedbackService {
                 content, result.getNumber(), result.getSize(), result.getTotalElements(), result.getTotalPages());
     }
 
-    @Transactional(readOnly = true)
     public FeedbackDetailResponse detail(Long id) {
         return toDetail(find(id));
     }

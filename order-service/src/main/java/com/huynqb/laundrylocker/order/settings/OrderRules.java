@@ -435,6 +435,11 @@ public class OrderRules {
         return settings.getBoolean(DRONE_DEMO_ENABLED);
     }
 
+    /// F1-G30 — chế độ thử sự cố drone đứng yên (chỉ GPS + kết nối Pixhawk, không xét toạ độ tủ).
+    public boolean droneStallTestEnabled() {
+        return settings.getBoolean(DRONE_STALL_TEST_ENABLED);
+    }
+
     /// Danh sách rỗng = mọi người được dùng DEMO.
     public boolean droneDemoAllowedFor(Long userId) {
         String allowed = settings.getString(DRONE_DEMO_ALLOWED_USER_IDS);
