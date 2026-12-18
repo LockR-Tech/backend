@@ -60,6 +60,8 @@ public class DroneParcelIncidentService {
             "LAUNCHING", "DEPARTED", "EN_ROUTE", "APPROACHING", "ARRIVED");
     /// F1-G30 — chặng đi giao mà drone đang ở trên không (LAUNCHING còn ở trạm, ARRIVED đã tới tủ nhận).
     static final Set<String> STALL_REPORTABLE_STATES = Set.of("DEPARTED", "EN_ROUTE", "APPROACHING");
+    /// Chế độ thử sự cố đứng yên: không chờ autopilot báo đã cất cánh nên tính cả LAUNCHING (chưa tới tủ nhận).
+    static final Set<String> STALL_TEST_REPORTABLE_STATES = Set.of("LAUNCHING", "DEPARTED", "EN_ROUTE", "APPROACHING");
     private static final Set<String> RECOVERY_ACTIONS = Set.of("ACCEPT", "START_SEARCHING");
     private static final Set<String> RECOVERY_OUTCOMES = Set.of("FOUND", "NOT_FOUND", "UNSAFE");
     /// Kiện hư nặng / hỏng hẳn không bay giao lại được: không điều phối về trạm bay, không đề xuất giao lại.
@@ -223,6 +225,12 @@ public class DroneParcelIncidentService {
      */
     @Transactional
     public DroneParcelIncidentResponse reportStall(Long orderId, StallReport stall) {
+        return reportStall(orderId, stall, STALL_REPORTABLE_STATES);
+    }
+
+    /// Như trên, chỉ mở khi nhiệm vụ đang ở một trong {@code reportableStates} (chế độ thử tính cả LAUNCHING).
+    @Transactional
+    public DroneParcelIncidentResponse reportStall(Long orderId, StallReport stall, Set<String> reportableStates) {
         String idempotencyKey = "auto-stall-order-" + orderId;
         if (incidentRepository.findByIdempotencyKey(idempotencyKey).isPresent()
                 || incidentRepository.findByOrderId(orderId).isPresent()) {
@@ -233,7 +241,7 @@ public class DroneParcelIncidentService {
             return null;
         }
         DroneMission mission = missionRepository.findByOrderId(orderId).orElse(null);
-        if (mission == null || !STALL_REPORTABLE_STATES.contains(mission.getStatus())
+        if (mission == null || !reportableStates.contains(mission.getStatus())
                 || incidentRepository.findByOrderId(orderId).isPresent()) {
             return null;
         }

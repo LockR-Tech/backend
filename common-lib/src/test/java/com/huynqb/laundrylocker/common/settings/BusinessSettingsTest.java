@@ -211,6 +211,77 @@ class BusinessSettingsTest {
                 () -> SettingDefinition.stringList("a", "g", "A", "", "", List.of()));
     }
 
+    private static final String TEST_MODE = "app.drone.stall-test.enabled";
+    private static final String SIMULATOR = "app.drone.demo.enabled";
+
+    /// Bật chế độ thử ⇒ tắt giả lập; tắt chế độ thử ⇒ bật lại giả lập.
+    private BusinessSettings linkedSettings() {
+        SettingsCatalog catalog = new SettingsCatalog() {
+            @Override
+            public List<SettingDefinition> definitions() {
+                return List.of(
+                        SettingDefinition.bool(SIMULATOR, "Drone", "Giả lập", "", true),
+                        SettingDefinition.bool(TEST_MODE, "Drone", "Thử", "", false));
+            }
+
+            @Override
+            public Map<String, String> linkedChanges(String key, String value) {
+                return TEST_MODE.equals(key) ? Map.of(SIMULATOR, String.valueOf(!Boolean.parseBoolean(value))) : Map.of();
+            }
+        };
+        return new BusinessSettings("order", List.of(catalog), store, environment, clock);
+    }
+
+    @Test
+    void turningALinkedSettingOnAndOffChangesTheOtherOne() {
+        BusinessSettings linked = linkedSettings();
+
+        linked.update(Map.of(TEST_MODE, true), 7L);
+        assertTrue(linked.getBoolean(TEST_MODE));
+        assertFalse(linked.getBoolean(SIMULATOR));
+        assertTrue(store.audits.stream().anyMatch(a -> a.key().equals(SIMULATOR)
+                && "true".equals(a.oldValue()) && "false".equals(a.newValue()) && Long.valueOf(7L).equals(a.actorUserId())));
+
+        linked.update(Map.of(TEST_MODE, false), 7L);
+        assertFalse(linked.getBoolean(TEST_MODE));
+        assertTrue(linked.getBoolean(SIMULATOR));
+    }
+
+    @Test
+    void savingTheSameValueAgainDoesNotTouchTheLinkedSetting() {
+        BusinessSettings linked = linkedSettings();
+        linked.update(Map.of(TEST_MODE, true), 1L);
+        // Admin bật lại giả lập bằng tay trong lúc chế độ thử vẫn bật.
+        linked.update(Map.of(SIMULATOR, true), 1L);
+
+        linked.update(Map.of(TEST_MODE, true), 1L);
+        assertTrue(linked.getBoolean(SIMULATOR));
+    }
+
+    @Test
+    void valueSentInTheSameSaveWinsOverTheLinkedOne() {
+        BusinessSettings linked = linkedSettings();
+        linked.update(Map.of(TEST_MODE, true), 1L);
+
+        // "Tắt hết giả lập": tắt cả hai cờ trong một lần lưu.
+        Map<String, Object> allOff = new LinkedHashMap<>();
+        allOff.put(TEST_MODE, false);
+        allOff.put(SIMULATOR, false);
+        linked.update(allOff, 1L);
+        assertFalse(linked.getBoolean(TEST_MODE));
+        assertFalse(linked.getBoolean(SIMULATOR));
+    }
+
+    @Test
+    void resettingALinkedSettingToItsDefaultAlsoChangesTheOtherOne() {
+        BusinessSettings linked = linkedSettings();
+        linked.update(Map.of(TEST_MODE, true), 1L);
+
+        linked.reset(TEST_MODE, 1L);
+        assertFalse(linked.getBoolean(TEST_MODE));
+        assertTrue(linked.getBoolean(SIMULATOR));
+    }
+
     private SettingView view(String key) {
         return settings.list().stream().filter(v -> v.key().equals(key)).findFirst().orElseThrow();
     }

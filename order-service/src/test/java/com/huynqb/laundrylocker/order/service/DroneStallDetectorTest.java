@@ -56,6 +56,39 @@ class DroneStallDetectorTest {
         assertEquals(NOW.minusSeconds(605), stall.since());
     }
 
+    @Test
+    void testModeOpensStationaryWhilePiStillSendsGps() {
+        List<DroneStallDetector.Sample> window = new ArrayList<>();
+        for (int second = 640; second >= 10; second -= 2) {
+            window.add(sample(second, 10.8411 + (second % 4 == 0 ? 0.0001 : 0), 106.8101));
+        }
+        var stall = DroneStallDetector.analyzeTest(window, window.get(window.size() - 1), NOW, LIMIT).orElseThrow();
+        assertEquals("STATIONARY", stall.reason());
+        assertEquals(NOW.minusSeconds(640), stall.since());
+    }
+
+    @Test
+    void testModeIgnoresADroneThatStoppedSendingGps() {
+        // Đứng yên đủ lâu nhưng điểm mới nhất đã cũ: Pi không còn gửi GPS / không nghe Pixhawk ⇒ không kết luận,
+        // cũng không mở sự cố mất tín hiệu.
+        List<DroneStallDetector.Sample> window = new ArrayList<>();
+        for (int second = 1300; second >= 90; second -= 30) {
+            window.add(sample(second, 10.8411, 106.8101));
+        }
+        assertTrue(DroneStallDetector.analyzeTest(window, window.get(window.size() - 1), NOW, LIMIT).isEmpty());
+        DroneStallDetector.Sample last = sample(905, 10.8411, 106.8101);
+        assertTrue(DroneStallDetector.analyzeTest(List.of(last), last, NOW, LIMIT).isEmpty());
+    }
+
+    @Test
+    void testModeStillNeedsTheConfiguredMinutes() {
+        List<DroneStallDetector.Sample> window = new ArrayList<>();
+        for (int second = 540; second >= 0; second -= 2) {
+            window.add(sample(second, 10.8411, 106.8101));
+        }
+        assertTrue(DroneStallDetector.analyzeTest(window, window.get(window.size() - 1), NOW, LIMIT).isEmpty());
+    }
+
     private static DroneStallDetector.Sample sample(int secondsAgo, double latitude, double longitude) {
         return new DroneStallDetector.Sample(NOW.minusSeconds(secondsAgo), latitude, longitude);
     }
