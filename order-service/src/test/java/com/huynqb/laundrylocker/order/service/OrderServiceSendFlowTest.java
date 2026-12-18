@@ -214,6 +214,30 @@ class OrderServiceSendFlowTest {
         verify(historyRepository).findByOrderIdOrderByCreatedAtAscIdAsc(37L);
     }
 
+    /// F3-G33: "Đơn của tôi" không còn chạy trong một giao dịch dài; phần tự huỷ đơn chưa thanh toán quá hạn vẫn
+    /// huỷ đúng đơn đó, nhả ô, và để nguyên đơn đã thanh toán.
+    @Test
+    void listByUserStillAutoCancelsStaleUnpaidOrders() {
+        LockerOrder stale = sendAwaitingDrop(38L, "UNPAID");
+        stale.setCreatedAt(LocalDateTime.now().minusDays(1));
+        LockerOrder paid = sendAwaitingDrop(39L, "PAID");
+        paid.setSendBoxId(902L);
+        paid.setCreatedAt(LocalDateTime.now().minusDays(1));
+        when(orderRepository.findByUserIdOrderByCreatedAtDesc(44L)).thenReturn(List.of(stale, paid));
+        when(orderRepository.findById(38L)).thenReturn(Optional.of(stale));
+        when(orderRepository.save(any(LockerOrder.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        List<OrderResponse> orders = orderService.listByUser(44L);
+
+        assertEquals("CANCELED", stale.getStatus());
+        assertNull(stale.getPinCode());
+        verify(lockerClient).releaseBox(901L);
+        verify(lockerClient, never()).releaseBox(902L);
+        assertEquals("PAID", paid.getPaymentStatus());
+        assertEquals("INITIALIZED", paid.getStatus());
+        assertEquals(2, orders.size());
+    }
+
     private static LockerOrder sendAwaitingDrop(Long id, String paymentStatus) {
         LockerOrder order = new LockerOrder();
         order.setId(id);

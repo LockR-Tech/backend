@@ -6,7 +6,6 @@ import com.huynqb.laundrylocker.order.model.LockerOrder;
 import com.huynqb.laundrylocker.order.repository.LockerOrderRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 
 import java.util.Locale;
 
@@ -33,7 +32,6 @@ public class BleOrderAccessService {
     private final OrderService orderService;
     private final ReceiverOrderQueryService receiverOrders;
 
-    @Transactional(readOnly = true)
     public OrderBleAccessResponse check(Long orderId, Long userId) {
         if (userId == null) {
             return OrderBleAccessResponse.denied(orderId, "UNAUTHORIZED", "Cần đăng nhập", 401);

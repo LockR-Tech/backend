@@ -18,7 +18,6 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 
 import java.util.HashSet;
@@ -42,7 +41,6 @@ public class DroneTechnicianFlightService {
     private final LockerOrderRepository orderRepository;
     private final AdminReferenceResolver references;
 
-    @Transactional(readOnly = true)
     public PageResponse<FlightHistoryItem> flights(Long droneUnitId, Long userId, boolean admin, int page, int size) {
         if (!admin) {
             requireAssignedDrone(droneUnitId, userId);

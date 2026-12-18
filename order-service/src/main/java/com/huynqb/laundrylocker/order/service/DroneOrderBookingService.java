@@ -76,13 +76,11 @@ public class DroneOrderBookingService {
     private final DroneFlightControl flightControl;
 
     /// Báo trước cho người gửi: kiện sẽ đi qua tủ gửi nào, bao xa, phí bao nhiêu. Không giữ gì.
-    @Transactional(readOnly = true)
     public DroneDeliveryQuoteResponse quote(DroneDeliveryQuoteRequest request) {
         return quote(request, null);
     }
 
     /// `userId` để biết đơn sắp đặt có là DEMO không (quãng bay ngắn chỉ cho demo trong phòng).
-    @Transactional(readOnly = true)
     public DroneDeliveryQuoteResponse quote(DroneDeliveryQuoteRequest request, Long userId) {
         assertFlightsOpen(null);
         int weight = validateWeight(request.parcelWeightGrams());

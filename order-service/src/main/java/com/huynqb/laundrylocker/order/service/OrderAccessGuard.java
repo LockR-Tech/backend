@@ -31,7 +31,6 @@ public class OrderAccessGuard {
     }
 
     /// Chủ đơn, người nhận, người lấy hộ hoặc ADMIN — cho lịch sử, đánh giá, khiếu nại (không có PIN).
-    @Transactional(readOnly = true)
     public void requireParticipant(Long orderId, Long userId, String roles) {
         if (UserRoles.isAdmin(roles)) {
             return;

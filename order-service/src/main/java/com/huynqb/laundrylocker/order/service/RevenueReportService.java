@@ -20,7 +20,6 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
@@ -61,7 +60,6 @@ public class RevenueReportService {
 
     // ------------------------------------------------------------------ summary
 
-    @Transactional(readOnly = true)
     public RevenueSummaryResponse summary(String from, String to) {
         DateRange current = time.dateRange(from, to);
         DateRange previous = current.previous();
@@ -83,7 +81,6 @@ public class RevenueReportService {
     }
 
     /// Đúng các khoản đã cộng vào thẻ doanh thu: PAYMENTS (đã thu), REFUNDS (đã hoàn), NET (cả hai, khoản hoàn âm).
-    @Transactional(readOnly = true)
     public RevenueEntriesResponse entries(String from, String to, String kind) {
         DateRange range = time.dateRange(from, to);
         String normalized = kind == null ? ENTRIES_PAYMENTS : kind.trim().toUpperCase(Locale.ROOT);
@@ -125,7 +122,6 @@ public class RevenueReportService {
 
     // ------------------------------------------------------------------ daily
 
-    @Transactional(readOnly = true)
     public DailyRevenueResponse daily(String from, String to) {
         DateRange range = time.dateRange(from, to);
         Dataset data = load(range, null);
@@ -149,7 +145,6 @@ public class RevenueReportService {
 
     // ------------------------------------------------------------------ by service type
 
-    @Transactional(readOnly = true)
     public ServiceRevenueResponse byService(String from, String to) {
         DateRange range = time.dateRange(from, to);
         Dataset data = load(range, null);
@@ -189,7 +184,6 @@ public class RevenueReportService {
 
     // ------------------------------------------------------------------ by payment method
 
-    @Transactional(readOnly = true)
     public MethodRevenueResponse byMethod(String from, String to) {
         DateRange range = time.dateRange(from, to);
         Dataset data = load(range, null);
@@ -216,7 +210,6 @@ public class RevenueReportService {
 
     // ------------------------------------------------------------------ by locker / store
 
-    @Transactional(readOnly = true)
     public LockerRevenueResponse byLocker(String from, String to, Long storeId) {
         DateRange range = time.dateRange(from, to);
         Dataset data = load(range, null);
@@ -270,7 +263,6 @@ public class RevenueReportService {
                 lockers.available() && stores.available(), items);
     }
 
-    @Transactional(readOnly = true)
     public StoreRevenueResponse byStore(String from, String to) {
         DateRange range = time.dateRange(from, to);
         Dataset data = load(range, null);
@@ -328,7 +320,6 @@ public class RevenueReportService {
 
     // ------------------------------------------------------------------ by customer
 
-    @Transactional(readOnly = true)
     public PageResponse<CustomerRevenue> byCustomer(String from, String to, int page, int size, String sort, String q) {
         if (page < 0) {
             throw new BusinessException("INVALID_PAGE", "page must be >= 0");
@@ -360,7 +351,6 @@ public class RevenueReportService {
         return new PageResponse<>(all.subList(fromIndex, toIndex), page, size, all.size(), totalPages);
     }
 
-    @Transactional(readOnly = true)
     public CustomerRevenueDetailResponse customerDetail(Long userId, String from, String to) {
         DateRange range = time.dateRange(from, to);
         Dataset data = load(range, userId);

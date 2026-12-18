@@ -201,7 +201,6 @@ public class StoreService {
 
     /// Trang cửa hàng vẫn hiển thị được khi order-service lỗi (trả danh sách rỗng), nhưng ghi log
     /// để lỗi không bị nuốt mất.
-    @Transactional(readOnly = true)
     public List<Map<String, Object>> ratings(Long storeId) {
         try {
             ApiResponse<List<Map<String, Object>>> response = orderClient.storeRatings(storeId);

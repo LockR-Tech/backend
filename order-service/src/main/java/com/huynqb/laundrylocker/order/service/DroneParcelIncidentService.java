@@ -415,7 +415,6 @@ public class DroneParcelIncidentService {
         return metadata;
     }
 
-    @Transactional(readOnly = true)
     public Map<String, Object> camera(Long orderId, Long actorUserId, String roles) {
         LockerOrder order = orderRepository.findById(orderId)
                 .orElseThrow(() -> new NotFoundException("LockerOrder", orderId));
@@ -433,7 +432,6 @@ public class DroneParcelIncidentService {
      * Người gửi / người nhận xem camera drone của đơn mình (F1-G16) — chỉ trong lúc drone đang bay tới tủ nhận
      * (LAUNCHING … ARRIVED). Ngoài khoảng đó không cấp link, để không ai xem được camera khi drone đang ở trạm.
      */
-    @Transactional(readOnly = true)
     public Map<String, Object> cameraForCustomer(Long orderId, Long actorUserId) {
         LockerOrder order = orderRepository.findById(orderId)
                 .orElseThrow(() -> new NotFoundException("LockerOrder", orderId));
@@ -590,7 +588,6 @@ public class DroneParcelIncidentService {
         return "";
     }
 
-    @Transactional(readOnly = true)
     public List<DroneParcelIncidentResponse> list(Long actorUserId, String roles, boolean recoveryQueue) {
         List<String> parsedRoles = UserRoles.parse(roles);
         List<DroneParcelIncident> incidents;
@@ -611,7 +608,6 @@ public class DroneParcelIncidentService {
 
     /// Danh sách sự cố cho app KTV drone: sự cố mình báo, mình được giao thu hồi, hoặc xảy ra trên
     /// chuyến bay mình đã tiếp nhận (kể cả khi admin báo thay). Chỉ vai trò DRONE_TECHNICIAN.
-    @Transactional(readOnly = true)
     public List<DroneParcelIncidentResponse> listForDroneTechnician(Long actorUserId, String roles) {
         requireDroneTechnician(roles);
         return toResponses(withOffered(incidentRepository.findVisibleToDroneTechnician(actorUserId), actorUserId));
@@ -648,7 +644,6 @@ public class DroneParcelIncidentService {
                 && offerRepository.findByIncidentIdAndTechnicianId(incident.getId(), technicianId).isPresent();
     }
 
-    @Transactional(readOnly = true)
     public DroneParcelIncidentResponse getForDroneTechnician(Long incidentId, Long actorUserId, String roles) {
         requireDroneTechnician(roles);
         DroneParcelIncident incident = find(incidentId);
@@ -665,7 +660,6 @@ public class DroneParcelIncidentService {
         return toResponse(incident);
     }
 
-    @Transactional(readOnly = true)
     public DroneParcelIncidentResponse get(Long incidentId, Long actorUserId, String roles) {
         DroneParcelIncident incident = find(incidentId);
         assertCanView(incident, actorUserId, roles);

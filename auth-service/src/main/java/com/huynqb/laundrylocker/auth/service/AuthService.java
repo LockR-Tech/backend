@@ -256,7 +256,6 @@ public class AuthService {
                 .orElse(false);
     }
 
-    @Transactional(readOnly = true)
     public AuthResponse getAccount(Long id) {
         AuthAccount account = findAccount(id);
         UserSummary user = userClient.getUser(account.getUserId()).data();

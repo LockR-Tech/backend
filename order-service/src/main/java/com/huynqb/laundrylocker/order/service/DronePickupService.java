@@ -849,7 +849,6 @@ public class DronePickupService {
     }
 
     /// Mọi KTV drone cho admin chọn gán tay: đang trong ca, rảnh và gần điểm lấy hàng nhất lên đầu.
-    @Transactional(readOnly = true)
     public List<com.huynqb.laundrylocker.order.dto.DroneTechnicianCandidate> candidates(Long orderId) {
         LockerOrder order = orderRepository.findById(orderId).orElseThrow(() -> new NotFoundException("Order", orderId));
         java.util.Map<Long, DroneTechnicianPresence> presences = new java.util.HashMap<>();
