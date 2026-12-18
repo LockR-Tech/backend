@@ -392,6 +392,11 @@ public class OrderRules {
         return settings.getInt(DRONE_RELEASE_MAX_HEIGHT_CM);
     }
 
+    /// Số giây Pi drone chờ hạ đủ thấp trước khi báo không nhả hàng; 0 = chờ mãi.
+    public int droneReleaseHeightTimeoutSeconds() {
+        return settings.getInt(DRONE_RELEASE_HEIGHT_TIMEOUT_SECONDS);
+    }
+
     /// Chế độ thử nắp theo ArUco (không cần đơn) — bật/tắt ở trang Nhật ký Drone & Tủ.
     public boolean droneLidTestEnabled() {
         return settings.getBoolean(DRONE_LID_TEST_ENABLED);

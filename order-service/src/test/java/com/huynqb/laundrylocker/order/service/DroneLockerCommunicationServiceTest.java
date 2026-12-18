@@ -835,7 +835,7 @@ class DroneLockerCommunicationServiceTest {
         DroneDeliverySession session = sessions.values().iterator().next();
         lockerResult(LOCKER, "open", session.getOpenCommandId(), "OPEN");
         session.setLidOpenedAt(LocalDateTime.now().minusSeconds(7 + DroneLockerCommunicationService.DROP_REPORT_GRACE_SECONDS
-                + DroneLockerCommunicationService.RELEASE_HEIGHT_WAIT_SECONDS + 1));
+                + service.releaseHeightOverdueSeconds() + 1));
 
         service.expireDropReports();
         service.expireDropReports();
@@ -981,7 +981,7 @@ class DroneLockerCommunicationServiceTest {
         DroneDeliverySession session = sessions.values().iterator().next();
         lockerResult(LOCKER, "open", session.getOpenCommandId(), "OPEN");
         session.setLidOpenedAt(LocalDateTime.now().minusSeconds(7 + DroneLockerCommunicationService.DROP_REPORT_GRACE_SECONDS
-                + DroneLockerCommunicationService.RELEASE_HEIGHT_WAIT_SECONDS + 1));
+                + service.releaseHeightOverdueSeconds() + 1));
 
         service.expireDropReports();
 
@@ -1003,9 +1003,10 @@ class DroneLockerCommunicationServiceTest {
 
     @Test
     void releaseCommandDependsOnTheSessionMode() {
-        assertEquals(Map.of("parcelRelease", true, "releaseMaxHeightM", 0.5),
+        assertEquals(Map.of("parcelRelease", true, "releaseMaxHeightM", 0.5, "releaseHeightTimeoutS", 180),
                 service.parcelReleaseCommand("REAL_OUTDOOR"));
-        assertEquals(Map.of("parcelRelease", true, "releaseMaxHeightM", 0.5, "dropSimulationSeconds", 7),
+        assertEquals(Map.of("parcelRelease", true, "releaseMaxHeightM", 0.5, "releaseHeightTimeoutS", 180,
+                        "dropSimulationSeconds", 7),
                 service.parcelReleaseCommand("INDOOR_ARUCO_DEMO"));
         assertTrue(service.parcelReleaseCommand(DroneDeliverySession.MODE_LID_TEST).isEmpty(),
                 "thử nắp không có kiện để nhả");
@@ -1018,6 +1019,23 @@ class DroneLockerCommunicationServiceTest {
         assertEquals(0.35, service.parcelReleaseCommand("REAL_OUTDOOR").get("releaseMaxHeightM"));
         settings.update(Map.of(com.huynqb.laundrylocker.order.settings.OrderSettingsCatalog.DRONE_RELEASE_MAX_HEIGHT_CM, 0), null);
         assertEquals(0.0, service.parcelReleaseCommand("REAL_OUTDOOR").get("releaseMaxHeightM"));
+        assertEquals(0L, service.releaseHeightOverdueSeconds(), "tắt điều kiện độ cao thì không chờ thêm");
+    }
+
+    /// Admin đổi "Thời gian chờ drone hạ độ cao để nhả hàng" ⇒ Pi nhận số giây mới; hạn cảnh báo chờ báo nhả hàng
+    /// cộng đúng số đó (0 = Pi chờ mãi ⇒ cảnh báo sau 10 phút).
+    @Test
+    void releaseHeightTimeoutFollowsTheAdminSetting() {
+        assertEquals(180, service.parcelReleaseCommand("REAL_OUTDOOR").get("releaseHeightTimeoutS"), "mặc định 180 giây");
+        assertEquals(180L, service.releaseHeightOverdueSeconds());
+        settings.update(Map.of(
+                com.huynqb.laundrylocker.order.settings.OrderSettingsCatalog.DRONE_RELEASE_HEIGHT_TIMEOUT_SECONDS, 90), null);
+        assertEquals(90, service.parcelReleaseCommand("REAL_OUTDOOR").get("releaseHeightTimeoutS"));
+        assertEquals(90L, service.releaseHeightOverdueSeconds());
+        settings.update(Map.of(
+                com.huynqb.laundrylocker.order.settings.OrderSettingsCatalog.DRONE_RELEASE_HEIGHT_TIMEOUT_SECONDS, 0), null);
+        assertEquals(0, service.parcelReleaseCommand("REAL_OUTDOOR").get("releaseHeightTimeoutS"));
+        assertEquals(600L, service.releaseHeightOverdueSeconds());
     }
 
     /// Pi drone báo chờ hạ độ cao / đã đủ thấp: chỉ ghi nhật ký giao tiếp, không đổi phiên, không đóng nắp.
@@ -1039,6 +1057,7 @@ class DroneLockerCommunicationServiceTest {
         var lidOpened = droneCommands(mqtt).stream()
                 .filter(cmd -> "LID_OPENED".equals(cmd.get("eventType").asText())).findFirst().orElseThrow();
         assertEquals(0.5, lidOpened.get("releaseMaxHeightM").asDouble(), "Pi phải biết ngưỡng admin cấu hình");
+        assertEquals(180, lidOpened.get("releaseHeightTimeoutS").asInt(), "Pi phải biết thời gian chờ admin cấu hình");
 
         deliverSigned(event("RELEASE_HEIGHT_WAITING", Map.of("sessionId", session.getSessionId(),
                 "heightM", 1.42, "releaseMaxHeightM", 0.5, "timeoutSeconds", 180), OffsetDateTime.now()));

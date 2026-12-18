@@ -845,6 +845,7 @@ public class DroneLockerCommunicationService {
         if (target.sessionState() != null) extra.put("sessionState", target.sessionState());
         // Ngưỡng độ cao nhả hàng (cấu hình admin) báo sớm cùng mục tiêu để HUD camera hiện đúng ngưỡng ngay từ lúc tìm mã.
         extra.put("releaseMaxHeightM", releaseMaxHeightM());
+        extra.put("releaseHeightTimeoutS", releaseHeightTimeoutSeconds());
         // Pi drone khởi động lại lúc nắp đang mở chờ thả: nhắc lại lệnh nhả hàng để drone làm tiếp.
         if (DroneDeliverySession.LID_OPENED.equals(target.sessionState())) {
             extra.putAll(parcelReleaseCommand(target.mode()));
@@ -1186,6 +1187,7 @@ public class DroneLockerCommunicationService {
         }
         command.put("parcelRelease", true);
         command.put("releaseMaxHeightM", releaseMaxHeightM());
+        command.put("releaseHeightTimeoutS", releaseHeightTimeoutSeconds());
         if ("INDOOR_ARUCO_DEMO".equalsIgnoreCase(mode)) {
             command.put("dropSimulationSeconds", demoHoldSeconds());
         }
@@ -1201,9 +1203,19 @@ public class DroneLockerCommunicationService {
         return Math.max(0, orderRules.droneReleaseMaxHeightCm()) / 100.0;
     }
 
-    /// Thời gian Pi drone chờ KTV hạ độ cao trước khi tự báo không nhả được (RELEASE_HEIGHT_TIMEOUT_S mặc định trên
-    /// Pi) — cộng vào hạn cảnh báo "drone chưa báo nhả hàng" để không cảnh báo sớm khi drone đang hạ độ cao.
-    static final long RELEASE_HEIGHT_WAIT_SECONDS = 180;
+    /// Thời gian Pi drone chờ hạ độ cao (cấu hình admin, giây; 0 = chờ mãi) — gửi Pi kèm lệnh giao hàng.
+    int releaseHeightTimeoutSeconds() {
+        return Math.max(0, orderRules.droneReleaseHeightTimeoutSeconds());
+    }
+
+    /// Phần chờ hạ độ cao cộng vào hạn cảnh báo "drone chưa báo nhả hàng": theo cấu hình; chờ mãi (0) thì 10 phút.
+    long releaseHeightOverdueSeconds() {
+        if (releaseMaxHeightM() <= 0) {
+            return 0;
+        }
+        int timeout = releaseHeightTimeoutSeconds();
+        return timeout > 0 ? timeout : 600;
+    }
 
     private void processSafetyAbort(DroneLockerCommLog inLog, String droneId) {
         finish(inLog, "ABORTED", null, "Drone " + droneId + " huỷ thao tác an toàn");
@@ -1417,7 +1429,7 @@ public class DroneLockerCommunicationService {
             LocalDateTime now = LocalDateTime.now();
             // Bật điều kiện độ cao thì drone còn chờ KTV hạ xuống dưới ngưỡng trước khi nhả ⇒ chờ thêm chừng đó.
             long overdueAfter = demoHoldSeconds() + DROP_REPORT_GRACE_SECONDS
-                    + (releaseMaxHeightM() > 0 ? RELEASE_HEIGHT_WAIT_SECONDS : 0);
+                    + releaseHeightOverdueSeconds();
             sessionRepository.findByStateInOrderByCreatedAtDesc(Set.of(DroneDeliverySession.LID_OPENED)).stream()
                     .filter(session -> !DroneDeliverySession.MODE_LID_TEST.equals(session.getMode()))
                     .filter(session -> session.getLidOpenedAt() != null && !session.getLidOpenedAt()
