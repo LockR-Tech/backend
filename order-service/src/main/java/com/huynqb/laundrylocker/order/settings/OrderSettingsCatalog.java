@@ -508,7 +508,7 @@ public class OrderSettingsCatalog implements SettingsCatalog {
                         "Danh sách cặp mã ArUco:mã ô, cách nhau dấu phẩy. Mặc định 0:39,1:40 = mã #0 → ô 2, "
                                 + "mã #1 → ô 3 của tủ CAB-TU01.", "0:39,1:40", List.of()),
                 integer(DRONE_LID_TEST_HOLD_SECONDS, DRONE_DEMO, "Thời gian giữ nắp mở khi thử (giây)",
-                        "Sau khi tủ báo nắp đã mở xong, chờ chừng này giây rồi gửi lệnh đóng.", 5, 1, 120, "giây"),
+                        "Sau khi drone báo nhả hàng xong (hoặc không nhả được), giữ nắp mở chừng này giây rồi gửi lệnh đóng.", 5, 1, 120, "giây"),
                 bool(DRONE_DEMO_ENABLED, DRONE_DEMO, "Cho phép chế độ drone thử nghiệm",
                         "Bật bộ giả lập chặng bay cho đơn drone.", true),
                 integer(DRONE_DEMO_STAGE_DELAY_MS, DRONE_DEMO, "Thời gian mỗi chặng bay giả lập",

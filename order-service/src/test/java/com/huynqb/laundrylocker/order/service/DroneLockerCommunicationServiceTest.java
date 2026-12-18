@@ -1008,8 +1008,9 @@ class DroneLockerCommunicationServiceTest {
         assertEquals(Map.of("parcelRelease", true, "releaseMaxHeightM", 0.5, "releaseHeightTimeoutS", 180,
                         "dropSimulationSeconds", 7),
                 service.parcelReleaseCommand("INDOOR_ARUCO_DEMO"));
-        assertTrue(service.parcelReleaseCommand(DroneDeliverySession.MODE_LID_TEST).isEmpty(),
-                "thử nắp không có kiện để nhả");
+        assertEquals(Map.of("parcelRelease", true, "releaseMaxHeightM", 0.5, "releaseHeightTimeoutS", 180),
+                service.parcelReleaseCommand(DroneDeliverySession.MODE_LID_TEST),
+                "thử nắp cũng hạ độ cao + quay servo như đơn thật");
     }
 
     /// Admin đổi "Độ cao tối đa để drone nhả hàng vào ô" (cm) ⇒ lệnh nhả hàng mang ngưỡng mới (m); 0 = tắt.
@@ -1139,10 +1140,10 @@ class DroneLockerCommunicationServiceTest {
         assertFalse(target.has("orderId"), "mục tiêu thử nắp không gắn đơn");
     }
 
-    /// Đúng mã ⇒ mở nắp THẬT; chỉ khi tủ báo mở xong mới giữ rồi đóng; tủ báo đóng xong ⇒ phiên thử xong.
-    /// Không đơn nào bị đổi trạng thái.
+    /// Đúng mã ⇒ mở nắp THẬT; tủ báo mở xong ⇒ gửi lệnh nhả hàng cho drone như đơn thật (servo); drone báo nhả xong
+    /// mới giữ nắp rồi đóng; tủ báo đóng xong ⇒ phiên thử xong. Không đơn nào bị đổi trạng thái.
     @Test
-    void lidTestOpensHoldsAndClosesWithoutTouchingAnyOrder() throws Exception {
+    void lidTestOpensReleasesWithTheServoHoldsAndClosesWithoutTouchingAnyOrder() throws Exception {
         MqttClient mqtt = connectedMqtt();
         enableLidTest();
 
@@ -1159,6 +1160,18 @@ class DroneLockerCommunicationServiceTest {
 
         lockerResult(LOCKER, "open", session.getOpenCommandId(), "OPEN");
         assertEquals(DroneDeliverySession.LID_OPENED, session.getState());
+        var opened = droneCommands(mqtt).stream()
+                .filter(cmd -> "LID_OPENED".equals(cmd.get("eventType").asText())).findFirst().orElseThrow();
+        assertTrue(opened.get("parcelRelease").asBoolean(), "thử nắp phải ra lệnh drone quay servo nhả hàng");
+        assertEquals(0.5, opened.get("releaseMaxHeightM").asDouble());
+        assertFalse(opened.has("dropSimulationSeconds"));
+
+        // Drone báo servo nhả xong ⇒ báo drone LID_CLOSING, giữ nắp mở (chưa đóng ngay).
+        deliverSigned(event("DROP_PHASE_COMPLETED", Map.of("sessionId", session.getSessionId(),
+                "releaseMethod", "SERVO"), OffsetDateTime.now()));
+        assertEquals(DroneDeliverySession.LID_OPENED, session.getState());
+        verify(mqtt, never()).publish(eq("cabinet/" + LOCKER + "/command/close"), any(MqttMessage.class));
+        assertTrue(droneCommands(mqtt).stream().anyMatch(cmd -> "LID_CLOSING".equals(cmd.get("eventType").asText())));
 
         service.closeLidTest(session.getSessionId());     // hết thời gian giữ
         assertEquals(DroneDeliverySession.CLOSE_LID_REQUESTED, session.getState());
@@ -1175,6 +1188,77 @@ class DroneLockerCommunicationServiceTest {
         assertTrue(logs.getAllValues().stream().allMatch(log -> log.getOrderId() == null),
                 "nhật ký thử nắp không được gắn đơn (Đơn #0)");
         assertTrue(logs.getAllValues().stream().anyMatch(log -> "LID_TEST_HOLD".equals(log.getEventType())));
+        assertTrue(logs.getAllValues().stream().anyMatch(log -> "DROP_PHASE_STARTED".equals(log.getEventType())),
+                "nhật ký giao tiếp phải có dòng gửi lệnh nhả hàng của lượt thử");
+        assertTrue(logs.getAllValues().stream().anyMatch(log -> "DROP_PHASE_COMPLETED".equals(log.getEventType())
+                && "SUCCESS".equals(log.getProcessingStatus())));
+    }
+
+    private DroneDeliverySession openedLidTest(MqttClient mqtt) throws Exception {
+        enableLidTest();
+        deliverSigned(lidTestMarker(7));
+        DroneDeliverySession session = sessions.values().iterator().next();
+        lockerResult(LOCKER, "open", session.getOpenCommandId(), "OPEN");
+        assertEquals(DroneDeliverySession.LID_OPENED, session.getState());
+        return session;
+    }
+
+    /// Thử nắp mà drone không nhả được (servo lỗi / chưa hạ đủ thấp) ⇒ vẫn giữ rồi đóng nắp, phiên thử kết thúc;
+    /// drone được báo là không nhả được hàng.
+    @Test
+    void lidTestStillClosesWhenTheDroneCannotRelease() throws Exception {
+        MqttClient mqtt = connectedMqtt();
+        DroneDeliverySession session = openedLidTest(mqtt);
+
+        deliverSigned(event("PARCEL_RELEASE_FAILED", Map.of("sessionId", session.getSessionId(),
+                "errorCode", "RELEASE_HEIGHT_NOT_REACHED", "errorMessage", "chưa hạ đủ thấp"), OffsetDateTime.now()));
+        assertEquals(DroneDeliverySession.LID_OPENED, session.getState());
+        verify(mqtt, never()).publish(eq("cabinet/" + LOCKER + "/command/close"), any(MqttMessage.class));
+
+        service.closeLidTest(session.getSessionId());
+        lockerResult(LOCKER, "close", session.getCloseCommandId(), "CLOSED");
+        assertEquals(DroneDeliverySession.TEST_COMPLETED, session.getState());
+        var done = droneCommands(mqtt).stream()
+                .filter(cmd -> "LID_TEST_DONE".equals(cmd.get("eventType").asText())).findFirst().orElseThrow();
+        assertTrue(done.get("errorMessage").asText().contains("không nhả được"));
+        assertEquals("AWAITING_DISPATCH", order.getStatus());
+    }
+
+    /// Drone gửi lại báo cáo nhả hàng khi backend đã bắt đầu giữ nắp ⇒ bỏ qua, không hẹn giờ lần hai.
+    @Test
+    void repeatedLidTestReleaseReportIsIgnored() throws Exception {
+        MqttClient mqtt = connectedMqtt();
+        DroneDeliverySession session = openedLidTest(mqtt);
+        lenient().when(commLogRepository.existsByMessageIdAndDirection(
+                DroneLockerCommunicationService.lidTestHoldLogId(session.getSessionId()), "INTERNAL")).thenReturn(true);
+
+        deliverSigned(event("DROP_PHASE_COMPLETED", Map.of("sessionId", session.getSessionId(),
+                "releaseMethod", "SERVO"), OffsetDateTime.now()));
+
+        ArgumentCaptor<DroneLockerCommLog> logs = ArgumentCaptor.forClass(DroneLockerCommLog.class);
+        verify(commLogRepository, org.mockito.Mockito.atLeastOnce()).save(logs.capture());
+        assertTrue(logs.getAllValues().stream().anyMatch(log -> "DUPLICATE_DROP_REPORT".equals(log.getErrorCode())));
+        assertTrue(logs.getAllValues().stream().noneMatch(log -> "LID_TEST_HOLD".equals(log.getEventType())));
+        assertTrue(droneCommands(mqtt).stream().anyMatch(cmd -> "LID_CLOSING".equals(cmd.get("eventType").asText())));
+    }
+
+    /// Drone không báo nhả hàng (mất kết nối…) ⇒ quá hạn dự phòng thì backend tự đóng nắp thử, ghi cảnh báo.
+    @Test
+    void lidTestClosesAfterTheFallbackWhenTheDroneNeverReports() throws Exception {
+        MqttClient mqtt = connectedMqtt();
+        DroneDeliverySession session = openedLidTest(mqtt);
+
+        session.setLidOpenedAt(LocalDateTime.now().minusSeconds(service.lidTestOverdueSeconds() - 30));
+        service.closeDueLidTests();
+        assertEquals(DroneDeliverySession.LID_OPENED, session.getState(), "chưa quá hạn: drone còn đang hạ độ cao");
+
+        session.setLidOpenedAt(LocalDateTime.now().minusSeconds(service.lidTestOverdueSeconds() + 1));
+        service.closeDueLidTests();
+        assertEquals(DroneDeliverySession.CLOSE_LID_REQUESTED, session.getState());
+        verify(mqtt, times(1)).publish(eq("cabinet/" + LOCKER + "/command/close"), any(MqttMessage.class));
+        ArgumentCaptor<DroneLockerCommLog> logs = ArgumentCaptor.forClass(DroneLockerCommLog.class);
+        verify(commLogRepository, org.mockito.Mockito.atLeastOnce()).save(logs.capture());
+        assertTrue(logs.getAllValues().stream().anyMatch(log -> "DROP_REPORT_TIMEOUT".equals(log.getEventType())));
     }
 
     /// Chế độ đang tắt, hoặc mã không thuộc danh sách ⇒ không mở nắp.

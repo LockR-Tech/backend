@@ -1861,7 +1861,7 @@
   "Tủ dùng cho chế độ thử nắp": "Locker used for lid test mode",
   "Mã ArUco → ô khi thử nắp": "ArUco marker → box mapping for lid tests",
   "Thời gian giữ nắp mở khi thử (giây)": "Lid hold-open time during tests (seconds)",
-  "Sau khi tủ báo nắp đã mở xong, chờ chừng này giây rồi gửi lệnh đóng.": "After the locker reports the lid fully open, wait this many seconds before sending the close command.",
+  "Sau khi drone báo nhả hàng xong (hoặc không nhả được), giữ nắp mở chừng này giây rồi gửi lệnh đóng.": "After the drone reports the release done (or failed), keep the lid open this many seconds before sending the close command.",
   "Bật bộ giả lập chặng bay cho đơn drone.": "Turns on the flight-stage simulator for drone orders.",
   "Thời gian mỗi chặng bay giả lập": "Duration of each simulated flight stage",
   "Khoảng thời gian (ms) giữa các bước bay trong chế độ giả lập.": "Time (ms) between flight steps in simulation mode.",

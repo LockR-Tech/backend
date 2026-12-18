@@ -668,6 +668,13 @@ public class DroneLockerCommunicationService {
         if (active != null) {
             extra.put("sessionState", active.getState());
         }
+        extra.put("releaseMaxHeightM", releaseMaxHeightM());
+        extra.put("releaseHeightTimeoutS", releaseHeightTimeoutSeconds());
+        // Pi drone khởi động lại lúc nắp thử đang mở chờ nhả (chưa báo nhả): nhắc lại lệnh nhả hàng.
+        if (active != null && DroneDeliverySession.LID_OPENED.equals(active.getState())
+                && !lidTestHoldStarted(active.getSessionId())) {
+            extra.putAll(parcelReleaseCommand(DroneDeliverySession.MODE_LID_TEST));
+        }
         publishCommand("DELIVERY_TARGET", active != null ? active.getSessionId() : null, null, null, droneId,
                 target.lockerId(), target.boxId(), null, null, extra);
     }
@@ -759,28 +766,57 @@ public class DroneLockerCommunicationService {
         return "HOLD-" + sessionId;
     }
 
-    /// Nắp thử đã mở: giữ `hold` giây rồi đóng (hẹn giờ; quét dự phòng closeDueLidTests nếu backend khởi động lại).
-    private void startLidTestHold(DroneDeliverySession session) {
+    /// Đã bắt đầu giữ nắp sau khi drone báo nhả (dòng nhật ký "giữ nắp mở" đã có).
+    boolean lidTestHoldStarted(String sessionId) {
+        return commLogRepository.existsByMessageIdAndDirection(lidTestHoldLogId(sessionId), "INTERNAL");
+    }
+
+    /// Thử nắp: Pi drone gửi lại báo cáo nhả hàng (chưa nhận LID_CLOSING) khi backend đã nhận ⇒ chỉ nhắc lại.
+    private boolean lidTestReleaseHandled(DroneLockerCommLog inLog, DroneDeliverySession session, String code) {
+        if (!DroneDeliverySession.MODE_LID_TEST.equals(session.getMode()) || !lidTestHoldStarted(session.getSessionId())) {
+            return false;
+        }
+        finish(inLog, "IGNORED", code, "Chế độ thử nắp: đã nhận báo nhả hàng của phiên này, tủ sắp đóng nắp");
+        publishCommand("LID_CLOSING", session.getSessionId(), session.getCorrelationId(), null, session.getDroneId(),
+                session.getLockerId(), session.getCompartmentId(), null, "Chế độ thử nắp: tủ sắp đóng nắp");
+        return true;
+    }
+
+    /// Thử nắp: drone đã báo nhả (hoặc không nhả được) ⇒ báo drone thôi gửi lại, giữ nắp mở `hold` giây rồi đóng.
+    private void holdLidTestAfterRelease(DroneDeliverySession session, String why) {
+        int hold = orderRules.droneLidTestHoldSeconds();
+        startLidTestHold(session, "Chế độ thử nắp: " + why + " — giữ nắp " + lidTestLabel(session) + " mở " + hold
+                + " giây rồi đóng");
+        publishCommand("LID_CLOSING", session.getSessionId(), session.getCorrelationId(), null, session.getDroneId(),
+                session.getLockerId(), session.getCompartmentId(), null,
+                "Chế độ thử nắp: " + why + " — tủ đóng nắp sau " + hold + " giây");
+    }
+
+    /// Giữ nắp thử mở `hold` giây rồi đóng (hẹn giờ; quét dự phòng closeDueLidTests nếu backend khởi động lại).
+    private void startLidTestHold(DroneDeliverySession session, String message) {
         int hold = orderRules.droneLidTestHoldSeconds();
         saveLog(lidTestHoldLogId(session.getSessionId()), session.getCorrelationId(), session.getSessionId(), null, null,
                 session.getDroneId(), session.getLockerId(), session.getCompartmentId(), session.getTargetMarkerId(),
                 session.getTargetDictionary(), "BACKEND", "LOCKER", "cabinet/" + session.getLockerId() + "/command/close",
-                "LID_TEST_HOLD", "INTERNAL", null, "PROCESSED", "PENDING", "PENDING", null,
-                "Chế độ thử nắp: nắp " + lidTestLabel(session) + " đã mở — giữ " + hold + " giây rồi đóng", 0, null);
+                "LID_TEST_HOLD", "INTERNAL", null, "PROCESSED", "PENDING", "PENDING", null, message, 0, null);
         String sessionId = session.getSessionId();
         scheduler.schedule(() -> eventExecutor.execute(() -> closeLidTest(sessionId)), hold, TimeUnit.SECONDS);
     }
 
     /// Hết thời gian giữ: chỉ đóng khi phiên thử vẫn đang ở "nắp đã mở" (đọc lại từ database).
     void closeLidTest(String sessionId) {
+        closeLidTest(sessionId, "Chế độ thử nắp: hết " + orderRules.droneLidTestHoldSeconds()
+                + " giây giữ nắp — gửi lệnh đóng nắp trượt ");
+    }
+
+    private void closeLidTest(String sessionId, String reasonPrefix) {
         try {
             sessionRepository.findById(sessionId)
                     .filter(session -> DroneDeliverySession.MODE_LID_TEST.equals(session.getMode()))
                     .filter(session -> DroneDeliverySession.LID_OPENED.equals(session.getState()))
                     .ifPresent(session -> {
                         resolvePendingLogs(lidTestHoldLogId(sessionId), true);
-                        requestCloseLid(session, "Chế độ thử nắp: hết " + orderRules.droneLidTestHoldSeconds()
-                                + " giây — gửi lệnh đóng nắp trượt " + lidTestLabel(session));
+                        requestCloseLid(session, reasonPrefix + lidTestLabel(session));
                         publishCommand("LID_CLOSING", session.getSessionId(), session.getCorrelationId(), null,
                                 session.getDroneId(), session.getLockerId(), session.getCompartmentId(), null,
                                 "Chế độ thử nắp: tủ đang đóng nắp");
@@ -790,16 +826,37 @@ public class DroneLockerCommunicationService {
         }
     }
 
-    /// Quét dự phòng: phiên thử mở nắp quá thời gian giữ (backend khởi động lại làm mất hẹn giờ) thì đóng.
+    /// Hạn dự phòng của một lượt thử nắp (tính từ lúc nắp mở): chờ drone hạ độ cao + nhả + báo, rồi giữ nắp.
+    long lidTestOverdueSeconds() {
+        return orderRules.droneLidTestHoldSeconds() + DROP_REPORT_GRACE_SECONDS + releaseHeightOverdueSeconds() + 5L;
+    }
+
+    /// Quét dự phòng: phiên thử mở nắp quá hạn (drone không báo nhả hàng, hoặc backend khởi động lại làm mất hẹn
+    /// giờ giữ nắp) thì đóng — thử nắp không có kiện của khách nên đóng an toàn, không để ô mở mãi.
     void closeDueLidTests() {
         try {
             LocalDateTime now = LocalDateTime.now();
-            int hold = orderRules.droneLidTestHoldSeconds();
+            long overdueAfter = lidTestOverdueSeconds();
             sessionRepository.findByStateInOrderByCreatedAtDesc(Set.of(DroneDeliverySession.LID_OPENED)).stream()
                     .filter(session -> DroneDeliverySession.MODE_LID_TEST.equals(session.getMode()))
                     .filter(session -> session.getLidOpenedAt() != null
-                            && !session.getLidOpenedAt().plusSeconds(hold + 5L).isAfter(now))
-                    .forEach(session -> closeLidTest(session.getSessionId()));
+                            && !session.getLidOpenedAt().plusSeconds(overdueAfter).isAfter(now))
+                    .forEach(session -> {
+                        if (lidTestHoldStarted(session.getSessionId())) {
+                            closeLidTest(session.getSessionId());
+                            return;
+                        }
+                        String message = "Chế độ thử nắp: drone chưa báo nhả hàng sau " + overdueAfter
+                                + " giây — đóng nắp thử";
+                        resolvePendingLogs(dropCommandLogId(session.getSessionId()), false);
+                        saveLog(UUID.randomUUID().toString(), session.getCorrelationId(), session.getSessionId(),
+                                null, null, session.getDroneId(), session.getLockerId(), session.getCompartmentId(),
+                                session.getTargetMarkerId(), session.getTargetDictionary(), "BACKEND", "DRONE",
+                                DRONE_EVENTS_TOPIC, "DROP_REPORT_TIMEOUT", "INTERNAL", null, "PROCESSED", "TIMEOUT",
+                                "FAILED", "DROP_REPORT_TIMEOUT", message, 0, null);
+                        log.warn("[COMM] Lid test {}: {}", session.getSessionId(), message);
+                        closeLidTest(session.getSessionId(), message + " ");
+                    });
         } catch (Exception e) {
             log.error("[COMM] Error closing due lid tests: {}", e.getMessage(), e);
         }
@@ -1002,6 +1059,9 @@ public class DroneLockerCommunicationService {
         inLog.setJourneyId(session.getMissionId());
         inLog.setLockerId(session.getLockerId());
         inLog.setCompartmentId(session.getCompartmentId());
+        if (lidTestReleaseHandled(inLog, session, "DUPLICATE_DROP_REPORT")) {
+            return;
+        }
         boolean servo = "SERVO".equalsIgnoreCase(releaseMethod);
         String detail = StringUtils.hasText(releaseSummary) ? " (" + releaseSummary + ")" : "";
         finish(inLog, "SUCCESS", null,
@@ -1011,6 +1071,10 @@ public class DroneLockerCommunicationService {
         recordDroneIotLog(session.getDroneUnitId(), droneId, "CARGO_HOOK", "HOOK_RELEASE", "RELEASED",
                 session.getOrderId(),
                 (servo ? "Servo mở chốt, nhả kiện hàng vào ô tủ" : "Móc treo nhả kiện hàng vào ô tủ") + detail);
+        if (DroneDeliverySession.MODE_LID_TEST.equals(session.getMode())) {
+            holdLidTestAfterRelease(session, "drone đã nhả hàng xong");
+            return;
+        }
         requestCloseLid(session, "Gửi lệnh yêu cầu đóng nắp trượt ô tủ (drone đã nhả hàng xong)");
         // Báo drone: backend đã nhận báo cáo nhả hàng, tủ đang đóng nắp — Pi drone thôi gửi lại báo cáo.
         publishCommand("LID_CLOSING", session.getSessionId(), session.getCorrelationId(), session.getOrderId(),
@@ -1069,6 +1133,9 @@ public class DroneLockerCommunicationService {
         inLog.setJourneyId(session.getMissionId());
         inLog.setLockerId(session.getLockerId());
         inLog.setCompartmentId(session.getCompartmentId());
+        if (lidTestReleaseHandled(inLog, session, "DUPLICATE_RELEASE_FAILURE")) {
+            return;
+        }
         // Pi không hạ được tới ngưỡng độ cao trong thời gian chờ: servo chưa quay, không phải servo hỏng.
         boolean heightNotReached = RELEASE_HEIGHT_NOT_REACHED.equals(errorCode);
         finish(inLog, "FAILED", "PARCEL_RELEASE_FAILED", (heightNotReached
@@ -1081,6 +1148,12 @@ public class DroneLockerCommunicationService {
                         : "Servo không nhả được kiện hàng (") + detail + "). Đóng nắp ô tủ, kiện vẫn trên drone");
         session.setErrorCode("PARCEL_RELEASE_FAILED");
         session.setErrorMessage(detail);
+        if (DroneDeliverySession.MODE_LID_TEST.equals(session.getMode())) {
+            sessionRepository.save(session);
+            holdLidTestAfterRelease(session, heightNotReached ? "drone chưa hạ đủ thấp, không nhả hàng"
+                    : "servo drone không nhả được hàng");
+            return;
+        }
         requestCloseLid(session, "Gửi lệnh đóng nắp an toàn — servo drone không nhả được hàng");
         publishCommand("LID_CLOSING", session.getSessionId(), session.getCorrelationId(), session.getOrderId(),
                 droneId, session.getLockerId(), session.getCompartmentId(), null,
@@ -1181,10 +1254,8 @@ public class DroneLockerCommunicationService {
     /// để Pi chưa bật servo vẫn chạy demo như trước. `releaseMaxHeightM`: Pi chỉ nhả khi camera đo độ cao tới mã
     /// ArUco ô đích ≤ ngưỡng này (admin cấu hình, mặc định 0,5 m; 0 = tắt).
     Map<String, Object> parcelReleaseCommand(String mode) {
+        // Thử nắp cũng gửi lệnh nhả: drone hạ độ cao + quay servo y như đơn thật (không có đơn nào đổi trạng thái).
         Map<String, Object> command = new LinkedHashMap<>();
-        if (DroneDeliverySession.MODE_LID_TEST.equals(mode)) {
-            return command;   // thử nắp: không có kiện để nhả
-        }
         command.put("parcelRelease", true);
         command.put("releaseMaxHeightM", releaseMaxHeightM());
         command.put("releaseHeightTimeoutS", releaseHeightTimeoutSeconds());
@@ -1390,7 +1461,13 @@ public class DroneLockerCommunicationService {
         publishCommand("LID_OPENED", session.getSessionId(), session.getCorrelationId(), session.getOrderId(),
                 session.getDroneId(), session.getLockerId(), session.getCompartmentId(), null, openedMessage, extra);
         if (DroneDeliverySession.MODE_LID_TEST.equals(session.getMode())) {
-            startLidTestHold(session);   // thử nắp: giữ mở vài giây rồi đóng, không có nhả hàng
+            // Thử nắp: drone nhả hàng (servo) như đơn thật; drone báo xong ⇒ giữ nắp mở vài giây rồi đóng.
+            saveLog(dropCommandLogId(session.getSessionId()), session.getCorrelationId(), session.getSessionId(), null,
+                    null, session.getDroneId(), session.getLockerId(), session.getCompartmentId(),
+                    session.getTargetMarkerId(), session.getTargetDictionary(), "BACKEND", "DRONE",
+                    DRONE_COMMANDS_TOPIC, "DROP_PHASE_STARTED", "OUTBOUND", null, "SENT", "PENDING", "PENDING", null,
+                    "Chế độ thử nắp: nắp " + lidTestLabel(session) + " đã mở thật — gửi lệnh nhả hàng cho drone "
+                            + "(servo mở chốt như đơn thật)", 0, null);
             return;
         }
         recordDroneIotLog(session.getDroneUnitId(), session.getDroneId(), "CARGO_HOOK", "HOOK_ATTACH", "SUCCESS",
@@ -1474,9 +1551,11 @@ public class DroneLockerCommunicationService {
             session.setState(DroneDeliverySession.TEST_COMPLETED);
             session.setCompletedAt(LocalDateTime.now());
             sessionRepository.save(session);
+            boolean released = !"PARCEL_RELEASE_FAILED".equals(session.getErrorCode());
             publishCommand("LID_TEST_DONE", session.getSessionId(), session.getCorrelationId(), null, session.getDroneId(),
                     session.getLockerId(), session.getCompartmentId(), null,
-                    "Chế độ thử nắp: đã mở – giữ – đóng nắp " + lidTestLabel(session) + " xong");
+                    "Chế độ thử nắp: đã mở nắp – " + (released ? "drone nhả hàng" : "drone không nhả được hàng")
+                            + " – đóng nắp " + lidTestLabel(session) + " xong");
             log.info("[COMM] LID TEST done: session={} locker={} box={}", session.getSessionId(), session.getLockerId(),
                     session.getCompartmentId());
             return;
@@ -1732,6 +1811,13 @@ public class DroneLockerCommunicationService {
         if (inLog == null) {
             return;
         }
+        // Phiên thử nắp lưu order/mission = 0: nhật ký ghi null để không thành "Đơn #0".
+        if (inLog.getOrderId() != null && inLog.getOrderId() <= 0) {
+            inLog.setOrderId(null);
+        }
+        if (inLog.getJourneyId() != null && inLog.getJourneyId() <= 0) {
+            inLog.setJourneyId(null);
+        }
         inLog.setProcessingStatus(processingStatus);
         inLog.setErrorCode(errorCode);
         inLog.setErrorMessage(message);
@@ -1934,6 +2020,7 @@ public class DroneLockerCommunicationService {
 
     private void recordDroneIotLog(Long droneUnitId, String droneCode, String component, String eventType,
                                    String result, Long orderId, String message) {
+        orderId = orderId != null && orderId > 0 ? orderId : null;   // phiên thử nắp: không gắn "Đơn #0"
         if (droneUnitId == null) {
             return;
         }
