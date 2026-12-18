@@ -146,6 +146,9 @@ class DroneStallRecoveryPostgresTest extends DroneFlowPostgresTestBase {
         assertEquals(LOCKER_TECH_1, claimed.recoveryAssignedToUserId());
         assertEquals(LOCKER_C, claimed.recoveryLockerId());
         assertEquals(List.of("CLAIMED", "WITHDRAWN"), offerStatuses(incidentId));
+        // F1-G31 — khách được báo đã có KTV đi tìm kiện (như phiếu tủ báo "đã có KTV nhận"), mở theo dõi đơn.
+        assertEquals(1, notifications().stream().filter(n -> n.userId() == SENDER
+                && "DRONE_INCIDENT_TECHNICIAN_ASSIGNED".equals(n.type()) && n.referenceId() == orderId).count());
         BusinessException late = assertThrows(BusinessException.class,
                 () -> incidentService.claimRecovery(incidentId, LOCKER_TECH_2));
         assertEquals("RECOVERY_ALREADY_CLAIMED", late.getCode());
@@ -206,6 +209,13 @@ class DroneStallRecoveryPostgresTest extends DroneFlowPostgresTestBase {
         DroneParcelIncidentResponse assigned = incidentService.assignRecovery(incidentId, ADMIN, "ADMIN",
                 new AssignDroneRecoveryRequest(TECH_NEAR, LOCKER_A, "Gần nhất trên bản đồ"));
         assertEquals("ASSIGNED", assigned.recoveryStatus());
+        // Admin phân công lần đầu ⇒ khách biết có KTV đi tìm; đổi người sau đó thì không báo lại.
+        assertEquals(1, notifications().stream().filter(n -> n.userId() == SENDER
+                && "DRONE_INCIDENT_TECHNICIAN_ASSIGNED".equals(n.type())).count());
+        incidentService.assignRecovery(incidentId, ADMIN, "ADMIN",
+                new AssignDroneRecoveryRequest(TECH_NEAR, LOCKER_A, "Giao lại cùng người"));
+        assertEquals(1, notifications().stream().filter(n -> n.userId() == SENDER
+                && "DRONE_INCIDENT_TECHNICIAN_ASSIGNED".equals(n.type())).count());
     }
 
     @Test
