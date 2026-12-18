@@ -483,6 +483,7 @@ public class DroneParcelIncidentService {
         result.put("altitudeM", frame == null || frame.position() == null ? null : frame.position().relativeAltM());
         result.put("headingDeg", frame == null ? null : frame.headingDeg());
         result.put("groundSpeedMs", frame == null ? null : frame.groundSpeedMs());
+        putArucoHeight(result, mission.getDroneCode(), frame);
         // Địa chỉ camera: tên miền cố định của tunnel (cấu hình) — hoặc địa chỉ https Pi tự báo khi chạy quick tunnel.
         String reported = frame == null || frame.pi() == null ? null
                 : DroneCameraLinkSigner.isPublicHttps(frame.pi().cameraPublicUrl())
@@ -527,6 +528,7 @@ public class DroneParcelIncidentService {
         result.put("mavlinkStatus", frame != null && frame.link() != null && frame.link().mavlink() != null
                 ? frame.link().mavlink() : "DISCONNECTED");
         result.put("observedAt", frame == null || frame.observedAt() == null ? "" : frame.observedAt());
+        putArucoHeight(result, code, frame);
 
         String reported = frame == null || frame.pi() == null ? null
                 : DroneCameraLinkSigner.isPublicHttps(frame.pi().cameraPublicUrl())
@@ -550,6 +552,32 @@ public class DroneParcelIncidentService {
             result.put("streamExpiresAt", link.expiresAt().toString());
         }
         return result;
+    }
+
+    /// Pi còn gửi telemetry trong khoảng này thì độ cao tới mã ArUco còn là số đo hiện tại.
+    static final long ARUCO_FRESH_WINDOW_MS = 10_000;
+
+    /// Độ cao tới mã ArUco camera Pi đang đo (nhóm `aruco` của telemetry) cho mọi khung camera: hành trình drone, chi
+    /// tiết drone, app KTV. Không gắn với autopilot: bàn thử chỉ có Pi + camera vẫn hiện được. Pi im quá
+    /// {@link #ARUCO_FRESH_WINDOW_MS} hoặc không thấy mã ⇒ `arucoVisible = false`, `arucoHeightM = null`.
+    private void putArucoHeight(Map<String, Object> result, String droneCode, DroneTelemetryFrame frame) {
+        DroneTelemetryFrame.Aruco aruco = frame == null ? null : frame.aruco();
+        boolean fresh = aruco != null && telemetryRegistry.isPiOnline(droneCode, ARUCO_FRESH_WINDOW_MS);
+        boolean visible = fresh && Boolean.TRUE.equals(aruco.visible()) && aruco.heightM() != null;
+        // Ngưỡng lấy từ cấu hình admin (nguồn gốc; Pi nhận cùng số này qua lệnh giao hàng). 0 = tắt điều kiện.
+        double maxHeight = Math.max(0, rules.droneReleaseMaxHeightCm()) / 100.0;
+        // Có nhiệm vụ thì chỉ mã ô đích được tính; chưa có nhiệm vụ (bàn thử, trang chi tiết drone) thì mã đang thấy.
+        boolean countsForRelease = visible && (Boolean.TRUE.equals(aruco.isTarget()) || aruco.targetMarkerId() == null);
+        result.put("arucoAvailable", aruco != null);
+        result.put("arucoVisible", visible);
+        result.put("arucoMarkerId", visible ? aruco.markerId() : null);
+        result.put("arucoTargetMarkerId", aruco == null ? null : aruco.targetMarkerId());
+        result.put("arucoIsTarget", visible && Boolean.TRUE.equals(aruco.isTarget()));
+        result.put("arucoHeightM", visible ? aruco.heightM() : null);
+        result.put("arucoHeightOk", countsForRelease && maxHeight > 0 && aruco.heightM() <= maxHeight);
+        result.put("releaseMaxHeightM", maxHeight);
+        result.put("arucoReleaseHeightM", fresh ? aruco.releaseHeightM() : null);
+        result.put("arucoDeliveryState", fresh ? aruco.deliveryState() : null);
     }
 
     private String effectiveCameraSecret(String droneCode) {

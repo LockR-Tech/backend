@@ -26,7 +26,35 @@ public record DroneTelemetryFrame(
         Flight flight,
         Landed landed,
         PiInfo pi,
-        Blackbox blackbox) {
+        Blackbox blackbox,
+        Aruco aruco) {
+
+    public DroneTelemetryFrame(Integer schemaVersion, String droneId, Long sequence, String observedAt, Link link,
+                               Position position, Gps gps, Battery battery, Velocity velocity, Flight flight,
+                               Landed landed, PiInfo pi, Blackbox blackbox) {
+        this(schemaVersion, droneId, sequence, observedAt, link, position, gps, battery, velocity, flight, landed, pi,
+                blackbox, null);
+    }
+
+    /// Độ cao tới mã ArUco do camera Pi đo (`camera.CameraCapture.vision_telemetry`): `heightM` = khoảng cách camera
+    /// tới mã (camera nhìn thẳng xuống), null khi không thấy mã. `releaseMaxHeightM` = ngưỡng nhả hàng đang áp dụng,
+    /// `heightOk` = đang thấy mã ô đích dưới ngưỡng. Pi tắt camera thì không có nhóm này.
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    public record Aruco(
+            Boolean visible,
+            Integer markerId,
+            Integer targetMarkerId,
+            Boolean isTarget,
+            Double heightM,
+            Double offsetXM,
+            Double offsetYM,
+            Long ageMs,
+            Double markerSizeM,
+            Double releaseMaxHeightM,
+            Boolean heightOk,
+            Double releaseHeightM,
+            String deliveryState) {
+    }
 
     @JsonIgnoreProperties(ignoreUnknown = true)
     public record Blackbox(

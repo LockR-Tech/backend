@@ -393,6 +393,9 @@ public class DroneLockerCommunicationService {
         } else if ("PARCEL_RELEASE_FAILED".equalsIgnoreCase(eventType)) {
             processParcelReleaseFailed(inLog, droneId, sessionId, text(data, "errorCode"), text(data, "errorMessage"),
                     releaseSummary(data));
+        } else if ("RELEASE_HEIGHT_WAITING".equalsIgnoreCase(eventType)
+                || "RELEASE_HEIGHT_REACHED".equalsIgnoreCase(eventType)) {
+            processReleaseHeightEvent(inLog, droneId, sessionId, eventType, data);
         } else if ("SERVO_TEST_COMPLETED".equalsIgnoreCase(eventType)) {
             processServoTestResult(inLog, droneId, true, text(data, "commandId"), sessionId,
                     null, null, releaseSummary(data));
@@ -840,6 +843,8 @@ public class DroneLockerCommunicationService {
         extra.put("mode", target.mode());
         extra.put("stage", target.stage());
         if (target.sessionState() != null) extra.put("sessionState", target.sessionState());
+        // Ngưỡng độ cao nhả hàng (cấu hình admin) báo sớm cùng mục tiêu để HUD camera hiện đúng ngưỡng ngay từ lúc tìm mã.
+        extra.put("releaseMaxHeightM", releaseMaxHeightM());
         // Pi drone khởi động lại lúc nắp đang mở chờ thả: nhắc lại lệnh nhả hàng để drone làm tiếp.
         if (DroneDeliverySession.LID_OPENED.equals(target.sessionState())) {
             extra.putAll(parcelReleaseCommand(target.mode()));
@@ -1063,17 +1068,66 @@ public class DroneLockerCommunicationService {
         inLog.setJourneyId(session.getMissionId());
         inLog.setLockerId(session.getLockerId());
         inLog.setCompartmentId(session.getCompartmentId());
-        finish(inLog, "FAILED", "PARCEL_RELEASE_FAILED", "Drone báo servo không nhả được hàng — " + detail);
+        // Pi không hạ được tới ngưỡng độ cao trong thời gian chờ: servo chưa quay, không phải servo hỏng.
+        boolean heightNotReached = RELEASE_HEIGHT_NOT_REACHED.equals(errorCode);
+        finish(inLog, "FAILED", "PARCEL_RELEASE_FAILED", (heightNotReached
+                ? "Drone báo không nhả hàng vì chưa hạ đủ thấp so với mã ArUco — "
+                : "Drone báo servo không nhả được hàng — ") + detail);
         resolvePendingLogs(dropCommandLogId(session.getSessionId()), false);
         dropReportOverdueWarned.remove(session.getSessionId());
         recordDroneIotLog(session.getDroneUnitId(), droneId, "CARGO_HOOK", "HOOK_RELEASE", "FAILED",
-                session.getOrderId(), "Servo không nhả được kiện hàng (" + detail + "). Đóng nắp ô tủ, kiện vẫn trên drone");
+                session.getOrderId(), (heightNotReached ? "Drone chưa hạ đủ thấp để nhả kiện hàng ("
+                        : "Servo không nhả được kiện hàng (") + detail + "). Đóng nắp ô tủ, kiện vẫn trên drone");
         session.setErrorCode("PARCEL_RELEASE_FAILED");
         session.setErrorMessage(detail);
         requestCloseLid(session, "Gửi lệnh đóng nắp an toàn — servo drone không nhả được hàng");
         publishCommand("LID_CLOSING", session.getSessionId(), session.getCorrelationId(), session.getOrderId(),
                 droneId, session.getLockerId(), session.getCompartmentId(), null,
                 "Đã nhận báo servo lỗi, tủ đang đóng nắp");
+    }
+
+    /// Mã lỗi Pi drone gửi khi chờ hạ độ cao quá hạn (lockr_drone/delivery.py HEIGHT_NOT_REACHED).
+    static final String RELEASE_HEIGHT_NOT_REACHED = "RELEASE_HEIGHT_NOT_REACHED";
+
+    /// Pi drone báo mốc của điều kiện độ cao nhả hàng — chỉ ghi nhật ký giao tiếp (và nhật ký IoT của drone),
+    /// không đổi trạng thái phiên: RELEASE_HEIGHT_WAITING = nắp đã mở, đang chờ hạ xuống dưới ngưỡng;
+    /// RELEASE_HEIGHT_REACHED = camera đo đủ thấp, servo bắt đầu nhả.
+    void processReleaseHeightEvent(DroneLockerCommLog inLog, String droneId, String eventSessionId, String eventType,
+            JsonNode data) {
+        DroneDeliverySession session = sessionRepository
+                .findFirstByDroneIdAndStateOrderByCreatedAtDesc(droneId, DroneDeliverySession.LID_OPENED)
+                .orElse(null);
+        if (session == null) {
+            finish(inLog, "IGNORED", "NO_SESSION_WAITING_DROP", "Drone " + droneId
+                    + " không có phiên nào đang mở nắp chờ thả");
+            return;
+        }
+        if (StringUtils.hasText(eventSessionId) && !eventSessionId.equals(session.getSessionId())) {
+            finish(inLog, "REJECTED", "SESSION_MISMATCH", "Phiên " + eventSessionId + " không phải phiên đang chờ thả");
+            return;
+        }
+        inLog.setSessionId(session.getSessionId());
+        inLog.setOrderId(session.getOrderId());
+        inLog.setJourneyId(session.getMissionId());
+        inLog.setLockerId(session.getLockerId());
+        inLog.setCompartmentId(session.getCompartmentId());
+        String height = number(data, "heightM");
+        String limit = number(data, "releaseMaxHeightM");
+        String limitText = limit != null ? limit + " m" : "ngưỡng";
+        String message;
+        if ("RELEASE_HEIGHT_REACHED".equalsIgnoreCase(eventType)) {
+            String waited = number(data, "waitedSeconds");
+            message = "Drone đã hạ còn " + (height != null ? height + " m" : "dưới ngưỡng") + " so với mã ArUco (≤ "
+                    + limitText + ")" + (waited != null ? " sau " + waited + " giây" : "") + " — bắt đầu nhả hàng";
+            recordDroneIotLog(session.getDroneUnitId(), droneId, "VISION_CAMERA", "RELEASE_HEIGHT_REACHED", "SUCCESS",
+                    session.getOrderId(), message);
+        } else {
+            String timeout = number(data, "timeoutSeconds");
+            message = "Nắp đã mở — drone chờ hạ xuống ≤ " + limitText + " so với mã ArUco mới nhả hàng"
+                    + (height != null ? " (hiện " + height + " m)" : "")
+                    + (timeout != null ? ", chờ tối đa " + timeout + " giây" : "");
+        }
+        finish(inLog, "SUCCESS", null, message);
     }
 
     /// Số liệu thật của lần nhả hàng Pi drone gửi kèm báo cáo, viết gọn cho nhật ký:
@@ -1096,6 +1150,13 @@ public class DroneLockerCommunicationService {
             String backend = data.path("gpioBackend").isTextual() ? data.path("gpioBackend").asText() : null;
             parts.add("GPIO" + pin + (StringUtils.hasText(backend) ? " (" + backend + ")" : ""));
         }
+        String releaseHeight = number(data, "releaseHeightM");
+        String maxHeight = number(data, "releaseMaxHeightM");
+        if (releaseHeight != null) {
+            parts.add("độ cao tới mã ArUco " + releaseHeight + " m" + (maxHeight != null ? " (≤ " + maxHeight + " m)" : ""));
+        }
+        String lastHeight = number(data, "lastHeightM");
+        if (lastHeight != null) parts.add("lần đo cuối " + lastHeight + " m");
         if (data.path("warning").isTextual() && StringUtils.hasText(data.path("warning").asText())) {
             parts.add("cảnh báo: " + data.path("warning").asText());
         }
@@ -1116,13 +1177,15 @@ public class DroneLockerCommunicationService {
     }
 
     /// Lệnh nhả hàng gửi drone kèm LID_OPENED: `parcelRelease` cho Pi có servo; đơn DEMO kèm thêm số giây giả lập
-    /// để Pi chưa bật servo vẫn chạy demo như trước.
+    /// để Pi chưa bật servo vẫn chạy demo như trước. `releaseMaxHeightM`: Pi chỉ nhả khi camera đo độ cao tới mã
+    /// ArUco ô đích ≤ ngưỡng này (admin cấu hình, mặc định 0,5 m; 0 = tắt).
     Map<String, Object> parcelReleaseCommand(String mode) {
         Map<String, Object> command = new LinkedHashMap<>();
         if (DroneDeliverySession.MODE_LID_TEST.equals(mode)) {
             return command;   // thử nắp: không có kiện để nhả
         }
         command.put("parcelRelease", true);
+        command.put("releaseMaxHeightM", releaseMaxHeightM());
         if ("INDOOR_ARUCO_DEMO".equalsIgnoreCase(mode)) {
             command.put("dropSimulationSeconds", demoHoldSeconds());
         }
@@ -1132,6 +1195,15 @@ public class DroneLockerCommunicationService {
     private int demoHoldSeconds() {
         return orderRules.droneDemoHoldOpenSeconds() > 0 ? orderRules.droneDemoHoldOpenSeconds() : 7;
     }
+
+    /// Ngưỡng độ cao nhả hàng (m) gửi Pi drone, từ cấu hình admin (cm).
+    double releaseMaxHeightM() {
+        return Math.max(0, orderRules.droneReleaseMaxHeightCm()) / 100.0;
+    }
+
+    /// Thời gian Pi drone chờ KTV hạ độ cao trước khi tự báo không nhả được (RELEASE_HEIGHT_TIMEOUT_S mặc định trên
+    /// Pi) — cộng vào hạn cảnh báo "drone chưa báo nhả hàng" để không cảnh báo sớm khi drone đang hạ độ cao.
+    static final long RELEASE_HEIGHT_WAIT_SECONDS = 180;
 
     private void processSafetyAbort(DroneLockerCommLog inLog, String droneId) {
         finish(inLog, "ABORTED", null, "Drone " + droneId + " huỷ thao tác an toàn");
@@ -1343,14 +1415,16 @@ public class DroneLockerCommunicationService {
     void expireDropReports() {
         try {
             LocalDateTime now = LocalDateTime.now();
-            int holdSeconds = demoHoldSeconds();
+            // Bật điều kiện độ cao thì drone còn chờ KTV hạ xuống dưới ngưỡng trước khi nhả ⇒ chờ thêm chừng đó.
+            long overdueAfter = demoHoldSeconds() + DROP_REPORT_GRACE_SECONDS
+                    + (releaseMaxHeightM() > 0 ? RELEASE_HEIGHT_WAIT_SECONDS : 0);
             sessionRepository.findByStateInOrderByCreatedAtDesc(Set.of(DroneDeliverySession.LID_OPENED)).stream()
                     .filter(session -> !DroneDeliverySession.MODE_LID_TEST.equals(session.getMode()))
                     .filter(session -> session.getLidOpenedAt() != null && !session.getLidOpenedAt()
-                            .plusSeconds(holdSeconds + DROP_REPORT_GRACE_SECONDS).isAfter(now))
+                            .plusSeconds(overdueAfter).isAfter(now))
                     .filter(session -> dropReportOverdueWarned.add(session.getSessionId()))
                     .forEach(session -> {
-                        String message = "Drone chưa báo nhả hàng xong sau " + (holdSeconds + DROP_REPORT_GRACE_SECONDS)
+                        String message = "Drone chưa báo nhả hàng xong sau " + overdueAfter
                                 + " giây — nắp vẫn mở, tiếp tục chờ drone báo (không tự đóng nắp)";
                         saveLog(UUID.randomUUID().toString(), session.getCorrelationId(), session.getSessionId(),
                                 session.getOrderId(), session.getMissionId(), session.getDroneId(), session.getLockerId(),

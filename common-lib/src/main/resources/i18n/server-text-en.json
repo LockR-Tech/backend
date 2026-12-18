@@ -1794,6 +1794,8 @@
   "Giờ Việt Nam. Đặt 0 và 24 để không giới hạn khung giờ bay.": "Vietnam time. Set 0 and 24 for no flight-hour limit.",
   "Giờ ngừng phóng drone": "Drone launch end hour",
   "Sau giờ này (giờ Việt Nam) đội bay không phóng được.": "After this hour (Vietnam time) the flight crew cannot launch.",
+  "Độ cao tối đa để drone nhả hàng vào ô": "Maximum height for the drone to release into the box",
+  "Tủ báo nắp ô đã mở nhưng drone CHƯA nhả hàng ngay: camera phải đo được độ cao tới mã ArUco của ô đích (mã 8 cm) không quá mức này, liên tiếp vài khung hình, servo mới mở chốt. Hạ không tới trong thời gian chờ thì drone báo không nhả được, tủ đóng nắp an toàn. Đặt 0 để tắt điều kiện (nhả ngay khi nắp mở).": "When the locker reports the box lid open the drone does NOT release right away: the camera must measure the height to the target box's ArUco marker (8 cm marker) at or below this value for several frames in a row before the servo opens the latch. If the drone does not get that low within the wait time it reports the parcel was not released and the locker closes the lid safely. Set 0 to turn the check off (release as soon as the lid opens).",
   "Tầm bay tối đa giữa hai tủ": "Maximum flight range between two lockers",
   "Khoảng cách đường chim bay tủ gửi → tủ nhận vượt mức này thì không đặt được đơn. 0 = không giới hạn.": "Orders cannot be placed when the straight-line distance from the sending to the receiving locker exceeds this. 0 = no limit.",
   "mét": "meters",

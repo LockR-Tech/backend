@@ -834,7 +834,8 @@ class DroneLockerCommunicationServiceTest {
         deliverSigned(demoMarker());
         DroneDeliverySession session = sessions.values().iterator().next();
         lockerResult(LOCKER, "open", session.getOpenCommandId(), "OPEN");
-        session.setLidOpenedAt(LocalDateTime.now().minusSeconds(7 + DroneLockerCommunicationService.DROP_REPORT_GRACE_SECONDS + 1));
+        session.setLidOpenedAt(LocalDateTime.now().minusSeconds(7 + DroneLockerCommunicationService.DROP_REPORT_GRACE_SECONDS
+                + DroneLockerCommunicationService.RELEASE_HEIGHT_WAIT_SECONDS + 1));
 
         service.expireDropReports();
         service.expireDropReports();
@@ -979,7 +980,8 @@ class DroneLockerCommunicationServiceTest {
         deliverSigned(marker(null, null));
         DroneDeliverySession session = sessions.values().iterator().next();
         lockerResult(LOCKER, "open", session.getOpenCommandId(), "OPEN");
-        session.setLidOpenedAt(LocalDateTime.now().minusSeconds(7 + DroneLockerCommunicationService.DROP_REPORT_GRACE_SECONDS + 1));
+        session.setLidOpenedAt(LocalDateTime.now().minusSeconds(7 + DroneLockerCommunicationService.DROP_REPORT_GRACE_SECONDS
+                + DroneLockerCommunicationService.RELEASE_HEIGHT_WAIT_SECONDS + 1));
 
         service.expireDropReports();
 
@@ -1001,11 +1003,92 @@ class DroneLockerCommunicationServiceTest {
 
     @Test
     void releaseCommandDependsOnTheSessionMode() {
-        assertEquals(Map.of("parcelRelease", true), service.parcelReleaseCommand("REAL_OUTDOOR"));
-        assertEquals(Map.of("parcelRelease", true, "dropSimulationSeconds", 7),
+        assertEquals(Map.of("parcelRelease", true, "releaseMaxHeightM", 0.5),
+                service.parcelReleaseCommand("REAL_OUTDOOR"));
+        assertEquals(Map.of("parcelRelease", true, "releaseMaxHeightM", 0.5, "dropSimulationSeconds", 7),
                 service.parcelReleaseCommand("INDOOR_ARUCO_DEMO"));
         assertTrue(service.parcelReleaseCommand(DroneDeliverySession.MODE_LID_TEST).isEmpty(),
                 "thử nắp không có kiện để nhả");
+    }
+
+    /// Admin đổi "Độ cao tối đa để drone nhả hàng vào ô" (cm) ⇒ lệnh nhả hàng mang ngưỡng mới (m); 0 = tắt.
+    @Test
+    void releaseHeightThresholdFollowsTheAdminSetting() {
+        settings.update(Map.of(com.huynqb.laundrylocker.order.settings.OrderSettingsCatalog.DRONE_RELEASE_MAX_HEIGHT_CM, 35), null);
+        assertEquals(0.35, service.parcelReleaseCommand("REAL_OUTDOOR").get("releaseMaxHeightM"));
+        settings.update(Map.of(com.huynqb.laundrylocker.order.settings.OrderSettingsCatalog.DRONE_RELEASE_MAX_HEIGHT_CM, 0), null);
+        assertEquals(0.0, service.parcelReleaseCommand("REAL_OUTDOOR").get("releaseMaxHeightM"));
+    }
+
+    /// Pi drone báo chờ hạ độ cao / đã đủ thấp: chỉ ghi nhật ký giao tiếp, không đổi phiên, không đóng nắp.
+    @Test
+    void releaseHeightEventsAreLoggedWithoutChangingTheSession() throws Exception {
+        MqttClient mqtt = connectedMqtt();
+        List<DroneLockerCommLog> savedLogs = new ArrayList<>();
+        lenient().when(commLogRepository.save(any(DroneLockerCommLog.class))).thenAnswer(call -> {
+            DroneLockerCommLog l = call.getArgument(0);
+            if ("INBOUND".equals(l.getDirection()) && l.getMessageId() != null) {
+                seenMessageIds.add(l.getMessageId());
+            }
+            savedLogs.add(l);
+            return l;
+        });
+        deliverSigned(marker(null, null));
+        DroneDeliverySession session = sessions.values().iterator().next();
+        lockerResult(LOCKER, "open", session.getOpenCommandId(), "OPEN");
+        var lidOpened = droneCommands(mqtt).stream()
+                .filter(cmd -> "LID_OPENED".equals(cmd.get("eventType").asText())).findFirst().orElseThrow();
+        assertEquals(0.5, lidOpened.get("releaseMaxHeightM").asDouble(), "Pi phải biết ngưỡng admin cấu hình");
+
+        deliverSigned(event("RELEASE_HEIGHT_WAITING", Map.of("sessionId", session.getSessionId(),
+                "heightM", 1.42, "releaseMaxHeightM", 0.5, "timeoutSeconds", 180), OffsetDateTime.now()));
+        deliverSigned(event("RELEASE_HEIGHT_REACHED", Map.of("sessionId", session.getSessionId(),
+                "heightM", 0.43, "releaseMaxHeightM", 0.5, "waitedSeconds", 12.5), OffsetDateTime.now()));
+
+        assertEquals(DroneDeliverySession.LID_OPENED, session.getState(), "sự kiện độ cao không được đổi phiên");
+        verify(mqtt, never()).publish(eq("cabinet/" + LOCKER + "/command/close"), any(MqttMessage.class));
+        assertTrue(savedLogs.stream().anyMatch(l -> "RELEASE_HEIGHT_WAITING".equals(l.getEventType())
+                && "SUCCESS".equals(l.getProcessingStatus()) && l.getErrorMessage().contains("1.42 m")
+                && session.getSessionId().equals(l.getSessionId())));
+        assertTrue(savedLogs.stream().anyMatch(l -> "RELEASE_HEIGHT_REACHED".equals(l.getEventType())
+                && "SUCCESS".equals(l.getProcessingStatus()) && l.getErrorMessage().contains("0.43 m")
+                && l.getErrorMessage().contains("bắt đầu nhả hàng")));
+
+        deliverSigned(event("DROP_PHASE_COMPLETED", Map.of("sessionId", session.getSessionId(),
+                "releaseMethod", "SERVO", "releaseHeightM", 0.43, "releaseMaxHeightM", 0.5), OffsetDateTime.now()));
+        assertEquals(DroneDeliverySession.CLOSE_LID_REQUESTED, session.getState());
+        assertTrue(savedLogs.stream().anyMatch(l -> "DROP_PHASE_COMPLETED".equals(l.getEventType())
+                && l.getErrorMessage() != null && l.getErrorMessage().contains("độ cao tới mã ArUco 0.43 m (≤ 0.5 m)")));
+    }
+
+    /// Hạ không tới ngưỡng trong thời gian chờ: Pi báo PARCEL_RELEASE_FAILED (RELEASE_HEIGHT_NOT_REACHED) ⇒ đóng nắp
+    /// an toàn như servo lỗi, nhật ký ghi rõ lý do là độ cao chứ không phải servo hỏng.
+    @Test
+    void heightNotReachedClosesTheLidAndSaysWhy() throws Exception {
+        MqttClient mqtt = connectedMqtt();
+        List<DroneLockerCommLog> savedLogs = new ArrayList<>();
+        lenient().when(commLogRepository.save(any(DroneLockerCommLog.class))).thenAnswer(call -> {
+            DroneLockerCommLog l = call.getArgument(0);
+            if ("INBOUND".equals(l.getDirection()) && l.getMessageId() != null) {
+                seenMessageIds.add(l.getMessageId());
+            }
+            savedLogs.add(l);
+            return l;
+        });
+        deliverSigned(marker(null, null));
+        DroneDeliverySession session = sessions.values().iterator().next();
+        lockerResult(LOCKER, "open", session.getOpenCommandId(), "OPEN");
+
+        deliverSigned(event("PARCEL_RELEASE_FAILED", Map.of("sessionId", session.getSessionId(),
+                "errorCode", "RELEASE_HEIGHT_NOT_REACHED",
+                "errorMessage", "drone chưa hạ xuống dưới 50 cm so với mã ArUco sau 180 giây (lần đo gần nhất 0.92 m)",
+                "releaseAttempts", 0, "lastHeightM", 0.92), OffsetDateTime.now()));
+
+        assertEquals(DroneDeliverySession.CLOSE_LID_REQUESTED, session.getState());
+        verify(mqtt, times(1)).publish(eq("cabinet/" + LOCKER + "/command/close"), any(MqttMessage.class));
+        assertTrue(savedLogs.stream().anyMatch(l -> "PARCEL_RELEASE_FAILED".equals(l.getEventType())
+                && l.getErrorMessage().startsWith("Drone báo không nhả hàng vì chưa hạ đủ thấp")
+                && l.getErrorMessage().contains("lần đo cuối 0.92 m")));
     }
 
     // ------------------------------------------------------------------ chế độ thử nắp theo ArUco (không cần đơn)

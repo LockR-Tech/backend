@@ -894,6 +894,60 @@ class DroneParcelIncidentServiceTest {
         assertTrue(url.endsWith("&sig=" + DroneCameraLinkSigner.signature(expectedDeviceKey, "DRONE-S550-07", exp)), url);
     }
 
+    private static DroneTelemetryFrame frameWithAruco(DroneTelemetryFrame.Aruco aruco) {
+        DroneTelemetryFrame base = frameWithCamera("https://live-drone-test.trycloudflare.com/stream.mjpg");
+        return new DroneTelemetryFrame(base.schemaVersion(), base.droneId(), base.sequence(), base.observedAt(),
+                base.link(), base.position(), base.gps(), base.battery(), base.velocity(), base.flight(), base.landed(),
+                base.pi(), null, aruco);
+    }
+
+    /// Mọi khung camera (hành trình, chi tiết drone, app KTV) hiện độ cao tới mã ArUco; ngưỡng theo cấu hình admin.
+    @Test
+    void cameraViewsShowTheHeightToTheArucoMarkerAgainstTheAdminThreshold() {
+        when(rules.droneReleaseMaxHeightCm()).thenReturn(50);
+        when(telemetryRegistry.isPiOnline("DRONE-S550-07", 60_000L)).thenReturn(true);
+        when(telemetryRegistry.isPiOnline("DRONE-S550-07", DroneParcelIncidentService.ARUCO_FRESH_WINDOW_MS))
+                .thenReturn(true);
+        when(telemetryRegistry.latest("DRONE-S550-07")).thenReturn(Optional.of(frameWithAruco(
+                new DroneTelemetryFrame.Aruco(true, 23, 23, true, 0.43, 0.01, -0.02, 120L, 0.08, 0.5, true, null,
+                        "DESCENDING"))));
+
+        Map<String, Object> cam = service.adminDroneCamera("DRONE-S550-07");
+
+        assertEquals(true, cam.get("arucoVisible"));
+        assertEquals(0.43, cam.get("arucoHeightM"));
+        assertEquals(23, cam.get("arucoMarkerId"));
+        assertEquals(true, cam.get("arucoIsTarget"));
+        assertEquals(0.5, cam.get("releaseMaxHeightM"));
+        assertEquals(true, cam.get("arucoHeightOk"));
+        assertEquals("DESCENDING", cam.get("arucoDeliveryState"));
+
+        // Admin hạ ngưỡng xuống 40 cm ⇒ 43 cm không còn đạt.
+        when(rules.droneReleaseMaxHeightCm()).thenReturn(40);
+        cam = service.adminDroneCamera("DRONE-S550-07");
+        assertEquals(0.4, cam.get("releaseMaxHeightM"));
+        assertEquals(false, cam.get("arucoHeightOk"));
+    }
+
+    @Test
+    void staleOrMissingArucoHeightIsNotShownAsCurrent() {
+        when(telemetryRegistry.isPiOnline("DRONE-S550-07", 60_000L)).thenReturn(false);
+        when(telemetryRegistry.isPiOnline("DRONE-S550-07", DroneParcelIncidentService.ARUCO_FRESH_WINDOW_MS))
+                .thenReturn(false);
+        when(telemetryRegistry.latest("DRONE-S550-07")).thenReturn(Optional.of(frameWithAruco(
+                new DroneTelemetryFrame.Aruco(true, 23, 23, true, 0.43, 0.0, 0.0, 120L, 0.08, 0.5, true, null, null))));
+
+        Map<String, Object> cam = service.adminDroneCamera("DRONE-S550-07");
+        assertEquals(false, cam.get("arucoVisible"), "Pi đã im mà vẫn hiện độ cao cũ");
+        assertNull(cam.get("arucoHeightM"));
+        assertEquals(false, cam.get("arucoHeightOk"));
+
+        when(telemetryRegistry.latest("DRONE-S550-07"))
+                .thenReturn(Optional.of(frameWithCamera("https://live-drone-test.trycloudflare.com/stream.mjpg")));
+        cam = service.adminDroneCamera("DRONE-S550-07");
+        assertEquals(false, cam.get("arucoAvailable"), "Pi bản cũ không gửi nhóm aruco");
+    }
+
     @Test
     void claimAndPresenceUpdatesPersistRecoveryTrailForReview() {
         DroneRecoveryOfferRepository offerRepo = mock(DroneRecoveryOfferRepository.class);

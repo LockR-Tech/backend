@@ -77,6 +77,8 @@ public class OrderSettingsCatalog implements SettingsCatalog {
     public static final String DRONE_DEMO_INDOOR_HANDHELD_ENABLED = "app.drone.demo.indoor-handheld-enabled";
     public static final String DRONE_DEMO_HOLD_OPEN_SECONDS = "app.drone.demo.hold-open-seconds";
     public static final String DRONE_OPEN_LID_MAX_WAIT_SECONDS = "app.drone.delivery.open-lid-max-wait-seconds";
+    /// Nắp ô đã mở nhưng Pi drone chỉ nhả hàng khi camera đo độ cao tới mã ArUco ô đích ≤ ngưỡng này (cm). 0 = tắt.
+    public static final String DRONE_RELEASE_MAX_HEIGHT_CM = "app.drone.delivery.release-max-height-cm";
     /// Chế độ thử nắp theo ArUco (trang Nhật ký Drone & Tủ): camera thấy mã ⇒ mở nắp ô tương ứng, chờ, đóng. Không cần đơn.
     public static final String DRONE_LID_TEST_ENABLED = "app.drone.lid-test.enabled";
     public static final String DRONE_LID_TEST_LOCKER_ID = "app.drone.lid-test.locker-id";
@@ -315,6 +317,11 @@ public class OrderSettingsCatalog implements SettingsCatalog {
                 integerList(DRONE_WEIGHT_OPTIONS, DRONE, "Các mức khối lượng khách chọn khi đặt drone",
                         "Danh sách gram hiển thị trên app, phân tách bằng dấu phẩy. Mức vượt tải tối đa bị ẩn.",
                         "500,1000,2000,3000,4000,5000", 1, 100_000, "gram").asPublic(),
+                integer(DRONE_RELEASE_MAX_HEIGHT_CM, DRONE, "Độ cao tối đa để drone nhả hàng vào ô",
+                        "Tủ báo nắp ô đã mở nhưng drone CHƯA nhả hàng ngay: camera phải đo được độ cao tới mã ArUco "
+                                + "của ô đích (mã 8 cm) không quá mức này, liên tiếp vài khung hình, servo mới mở chốt. "
+                                + "Hạ không tới trong thời gian chờ thì drone báo không nhả được, tủ đóng nắp an toàn. "
+                                + "Đặt 0 để tắt điều kiện (nhả ngay khi nắp mở).", 50, 0, 500, "cm"),
                 integer(DRONE_WEIGHT_TOLERANCE, DRONE, "Sai số cân cho phép khi nạp hàng drone",
                         "Cân thực tế vượt khối lượng khai báo không quá mức này thì không thu thêm.",
                         50, 0, 10_000, "gram").asPublic(),

@@ -387,6 +387,11 @@ public class OrderRules {
         return settings.getInt(DRONE_OPEN_LID_MAX_WAIT_SECONDS);
     }
 
+    /// Độ cao tối đa (cm) tới mã ArUco ô đích để Pi drone được nhả hàng; 0 = tắt điều kiện độ cao.
+    public int droneReleaseMaxHeightCm() {
+        return settings.getInt(DRONE_RELEASE_MAX_HEIGHT_CM);
+    }
+
     /// Chế độ thử nắp theo ArUco (không cần đơn) — bật/tắt ở trang Nhật ký Drone & Tủ.
     public boolean droneLidTestEnabled() {
         return settings.getBoolean(DRONE_LID_TEST_ENABLED);
