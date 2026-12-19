@@ -46,11 +46,17 @@ public interface DroneParcelIncidentRepository extends JpaRepository<DroneParcel
             + " order by i.updatedAt desc, i.createdAt desc, i.id desc")
     List<DroneParcelIncident> findVisibleToDroneTechnician(@Param("userId") Long userId);
 
-    /// Sự cố trên đơn của khách (người gửi hoặc người nhận có tài khoản) — lọc trong DB thay vì đọc mọi sự cố.
+    /// Sự cố trên đơn của khách (người gửi hoặc người nhận theo tài khoản hoặc số điện thoại) —
+    /// khớp đúng quy tắc hiển thị "Đơn của tôi" và "Hàng chờ nhận" (`findIncoming`).
     @Query("select i from DroneParcelIncident i where i.orderId in"
-            + " (select o.id from LockerOrder o where o.userId = :userId or o.receiverUserId = :userId)"
+            + " (select o.id from LockerOrder o where o.userId = :userId"
+            + " or o.receiverUserId = :userId or o.receiverId = :userId"
+            + " or replace(replace(replace(replace(replace(o.receiverPhone, ' ', ''), '-', ''), '.', ''), '(', ''), ')', '')"
+            + " in :phones)"
             + " order by i.updatedAt desc, i.id desc")
-    List<DroneParcelIncident> findVisibleToCustomer(@Param("userId") Long userId);
+    List<DroneParcelIncident> findVisibleToCustomer(
+            @Param("userId") Long userId,
+            @Param("phones") java.util.Collection<String> phones);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select i from DroneParcelIncident i where i.id = :id")

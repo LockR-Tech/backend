@@ -435,6 +435,21 @@ class ReceiverOrderQueryServiceTest {
                 detail.timeline().stream().map(OrderMilestone::code).toList());
     }
 
+    @Test
+    void phoneMatchedDroneReceiverAlsoGetsDroneTrackingAvailable() {
+        callerPhone("0901234567");
+        LockerOrder order = droneOrder("STORING", "READY_FOR_PICKUP");
+        order.setReceiverUserId(null);
+        order.setReceiverId(null);
+        order.setReceiverPhone("+84 901-234.567");
+        when(orderRepository.findById(21L)).thenReturn(Optional.of(order));
+
+        ReceiverOrderDetailResponse detail = service.detail(55L, 21L);
+
+        assertEquals(ReceiverOrderQueryService.VIEWER_RECEIVER, detail.viewerRole());
+        assertTrue(detail.droneTrackingAvailable());
+    }
+
     private static OrderStatusHistory history(String from, String to, LocalDateTime at) {
         OrderStatusHistory h = new OrderStatusHistory();
         h.setOrderId(21L);

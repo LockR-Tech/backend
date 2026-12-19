@@ -64,7 +64,15 @@ public class DroneDeliveryQueryService {
 
     public DroneDeliveryOrderResponse get(Long orderId, Long userId) {
         LockerOrder order = requireDroneOrder(orderId);
-        if (userId == null || (!userId.equals(order.getUserId()) && !userId.equals(order.getReceiverUserId()))) {
+        boolean directParty = userId != null && (userId.equals(order.getUserId())
+                || userId.equals(order.getReceiverUserId())
+                || userId.equals(order.getReceiverId()));
+        boolean phoneReceiver = false;
+        if (!directParty && userId != null && order.getReceiverPhone() != null) {
+            UserSummary viewer = references.users(List.of(userId)).get(userId);
+            phoneReceiver = viewer != null && PhoneNumbers.sameNumber(order.getReceiverPhone(), viewer.phoneNumber());
+        }
+        if (!directParty && !phoneReceiver) {
             throw new BusinessException("ORDER_FORBIDDEN", "Order does not belong to user");
         }
         // Mã lấy hàng chỉ dành cho người gửi: họ đọc cho KTV khi giao kiện. Chặng drone bay về (F1-G21): khách chỉ
