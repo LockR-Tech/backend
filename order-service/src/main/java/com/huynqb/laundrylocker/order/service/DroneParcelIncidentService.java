@@ -611,16 +611,48 @@ public class DroneParcelIncidentService {
                     actorUserId, actorUserId);
         } else {
             // Khách không cần (và không nên) thấy tên, ảnh, khoảng cách các KTV được báo đi thu hồi.
-            return toResponses(incidentRepository.findVisibleToCustomer(actorUserId), true);
+            return toResponses(
+                    incidentRepository.findVisibleToCustomer(actorUserId, customerPhonesQuietly(actorUserId)), true);
         }
         return toResponses(incidents);
+    }
+
+    private static final Set<String> NO_PHONE = Set.of("#");
+
+    private Set<String> customerPhonesQuietly(Long customerUserId) {
+        if (customerUserId == null || userClient == null) {
+            return NO_PHONE;
+        }
+        try {
+            var response = userClient.getUser(customerUserId);
+            var user = response == null ? null : response.data();
+            Set<String> variants = PhoneNumbers.variants(user == null ? null : user.phoneNumber());
+            return variants.isEmpty() ? NO_PHONE : variants;
+        } catch (Exception ex) {
+            log.debug("Could not load phone number of customer {}: {}", customerUserId, ex.getMessage());
+            return NO_PHONE;
+        }
+    }
+
+    private boolean isCustomerOrReceiver(LockerOrder order, Long customerUserId) {
+        if (order == null || customerUserId == null) {
+            return false;
+        }
+        if (customerUserId.equals(order.getUserId())
+                || customerUserId.equals(order.getReceiverUserId())
+                || customerUserId.equals(order.getReceiverId())) {
+            return true;
+        }
+        String storedPhone = PhoneNumbers.stripSeparators(order.getReceiverPhone());
+        return storedPhone != null && customerPhonesQuietly(customerUserId).contains(storedPhone);
     }
 
     /// Sự cố trên đơn của chính khách (người gửi / người nhận) cho app khách — không xét vai trò: tài khoản vừa là
     /// khách vừa là KTV tủ trước đây đi nhánh KTV nên thấy hàng thu hồi của mình thay vì sự cố của đơn mình.
     @Transactional(readOnly = true)
     public List<DroneParcelIncidentResponse> listForCustomer(Long customerUserId) {
-        return toResponses(incidentRepository.findVisibleToCustomer(customerUserId), true);
+        return toResponses(
+                incidentRepository.findVisibleToCustomer(customerUserId, customerPhonesQuietly(customerUserId)), true);
     }
 
     /// Chi tiết một sự cố cho app khách: chỉ người gửi / người nhận của đơn; bản cho khách (không PIN ô, không
@@ -629,8 +661,7 @@ public class DroneParcelIncidentService {
     public DroneParcelIncidentResponse getForCustomer(Long incidentId, Long customerUserId) {
         DroneParcelIncident incident = find(incidentId);
         LockerOrder order = orderRepository.findById(incident.getOrderId()).orElse(null);
-        if (order == null || !(customerUserId.equals(order.getUserId())
-                || customerUserId.equals(order.getReceiverUserId()))) {
+        if (!isCustomerOrReceiver(order, customerUserId)) {
             throw new BusinessException("INCIDENT_FORBIDDEN", "You cannot view this incident", HttpStatus.FORBIDDEN);
         }
         return toResponses(List.of(incident), true).get(0);
@@ -1587,7 +1618,7 @@ public class DroneParcelIncidentService {
         // xem được sự cố nhưng không đồng ý / yêu cầu xem xét thay.
         if (!customerUserId.equals(order.getUserId())) {
             throw new BusinessException("INCIDENT_CUSTOMER_FORBIDDEN",
-                    customerUserId.equals(order.getReceiverUserId())
+                    isCustomerOrReceiver(order, customerUserId)
                             ? "Chỉ người gửi đơn được phản hồi phương án xử lý"
                             : "This incident does not belong to you",
                     HttpStatus.FORBIDDEN);

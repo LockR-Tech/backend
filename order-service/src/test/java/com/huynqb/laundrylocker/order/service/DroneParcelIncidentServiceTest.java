@@ -1267,6 +1267,40 @@ class DroneParcelIncidentServiceTest {
         assertEquals(false, service.get(7L, 1L, "ADMIN").recoveryStationDroneAvailable());
     }
 
+    @Test
+    void receiverMatchedByPhoneCanListAndGetIncidentButCannotRespond() {
+        DroneParcelIncident incident = incident("AWAITING_CUSTOMER_RESPONSE");
+        LockerOrder order = policyOrder();
+        order.setUserId(10L);
+        order.setReceiverUserId(null);
+        order.setReceiverId(null);
+        order.setReceiverPhone("+84 901-234.567");
+
+        when(userClient.getUser(55L)).thenReturn(com.huynqb.laundrylocker.common.dto.ApiResponse.ok(
+                new com.huynqb.laundrylocker.common.dto.UserSummary(
+                        55L, "nhan@lockr.vn", "0901234567", "Người Nhận", "ACTIVE")));
+        when(incidentRepository.findVisibleToCustomer(eq(55L), anyCollection())).thenReturn(List.of(incident));
+        when(incidentRepository.findById(7L)).thenReturn(Optional.of(incident));
+        when(incidentRepository.findByIdForUpdate(7L)).thenReturn(Optional.of(incident));
+        when(orderRepository.findById(21L)).thenReturn(Optional.of(order));
+
+        List<DroneParcelIncidentResponse> list = service.listForCustomer(55L);
+        assertEquals(1, list.size());
+        assertEquals(incident.getIncidentCode(), service.getForCustomer(7L, 55L).incidentCode());
+
+        BusinessException respondError = assertThrows(BusinessException.class,
+                () -> service.customerRespond(7L, 55L, new DroneIncidentCustomerResponseRequest("ACCEPT", null)));
+        assertEquals("INCIDENT_CUSTOMER_FORBIDDEN", respondError.getCode());
+        assertTrue(respondError.getMessage().contains("Chỉ người gửi"));
+
+        when(userClient.getUser(99L)).thenReturn(com.huynqb.laundrylocker.common.dto.ApiResponse.ok(
+                new com.huynqb.laundrylocker.common.dto.UserSummary(
+                        99L, "other@lockr.vn", "0999999999", "Khác", "ACTIVE")));
+        BusinessException viewError = assertThrows(BusinessException.class,
+                () -> service.getForCustomer(7L, 99L));
+        assertEquals("INCIDENT_FORBIDDEN", viewError.getCode());
+    }
+
     private static LockerOrder policyOrder() {
         LockerOrder order = new LockerOrder();
         order.setId(21L);
