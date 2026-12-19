@@ -31,6 +31,7 @@ import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.timeout;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -362,14 +363,23 @@ class LockerMqttServiceTest {
         verify(bleOrders).onCabinetEvent(7L, event);
     }
 
+    // ─── Tủ demo dùng bộ điều khiển ảo (simulation) ───
+
+    static final String SIM_MAC = "02:4C:4B:00:00:1E";
+
+    /// Tủ demo `lockerId` đã được gán bộ điều khiển ảo [#SIM_MAC].
+    void assignSimulationGateway(long lockerId) {
+        GatewayDevice sim = new GatewayDevice();
+        sim.setMacAddress(SIM_MAC);
+        sim.setHardware("simulation");
+        sim.setLockerId(lockerId);
+        when(gateways.findByLockerId(lockerId)).thenReturn(Optional.of(sim));
+        when(context.getBean(GatewayDeviceRepository.class)).thenReturn(gateways);
+    }
+
     @Test
     void simulationGatewayAutoCompletesOpenCommandWhenBrokerOrExternalSilent() throws Exception {
-        GatewayDevice sim = new GatewayDevice();
-        sim.setMacAddress("02:4C:4B:00:00:1E");
-        sim.setHardware("simulation");
-        sim.setLockerId(30L);
-        when(gateways.findByLockerId(30L)).thenReturn(Optional.of(sim));
-        when(context.getBean(GatewayDeviceRepository.class)).thenReturn(gateways);
+        assignSimulationGateway(30L);
         when(client.isConnected()).thenReturn(false);
 
         JsonNode result = service.sendUnlockCommandAsync(30L, 99L).get(2, TimeUnit.SECONDS);
@@ -378,6 +388,61 @@ class LockerMqttServiceTest {
         assertEquals("OPEN", result.path("hwState").asText());
         assertTrue(result.path("simulated").asBoolean());
         assertEquals(99L, result.path("boxId").asLong());
+    }
+
+    /// Trạm thử kiosk ảo chạy `main.py` bằng MAC ảo của tủ demo (F3-G27): bộ điều khiển đã gửi heartbeat thì
+    /// iot-service không trả lời thay, không tự báo cửa mở rồi đóng — chỉ kết quả của bộ điều khiển hoàn tất lệnh.
+    @Test
+    void simulationGatewayLeavesCommandToControllerThatHeartbeats() throws Exception {
+        assignSimulationGateway(30L);
+        service.route("cabinet/30/heartbeat", objectMapper.readTree(PI_HEARTBEAT.replace(MAC, SIM_MAC)));
+
+        CompletableFuture<JsonNode> future = service.sendUnlockCommandAsync(30L, 99L);
+        String commandId = published("cabinet/30/command/open").get("commandId").asText();
+        Thread.sleep(LockerMqttService.DEMO_COMMAND_FALLBACK_MS + 700);
+
+        assertFalse(future.isDone(), "the running controller answers, not iot-service");
+        verify(iotService, never()).updateBoxStatus(any());
+
+        service.handleMessage("cabinet/30/command/open/result",
+                PI_OPEN_RESULT.formatted(commandId).replace(MAC, SIM_MAC));
+        JsonNode result = future.get(1, TimeUnit.SECONDS);
+        assertEquals("SUCCESS", result.path("status").asText());
+        assertFalse(result.has("simulated"));
+        verify(iotService, never()).updateBoxStatus(any());
+    }
+
+    /// Chỉ có heartbeat giả của chính iot-service (`iot-demo-sync`), không bộ điều khiển nào chạy: vẫn trả lời
+    /// giả lập và mô phỏng cửa mở như trước.
+    @Test
+    void simulationGatewayStillAnswersWhenOnlyDemoSyncHeartbeats() throws Exception {
+        assignSimulationGateway(30L);
+        service.route("cabinet/30/heartbeat", objectMapper.readTree("""
+                {"macAddress": "%s", "status": "ONLINE", "hardware": "simulation", "source": "iot-demo-sync"}"""
+                .formatted(SIM_MAC)));
+
+        CompletableFuture<JsonNode> future = service.sendUnlockCommandAsync(30L, 99L);
+        published("cabinet/30/command/open");
+
+        JsonNode result = future.get(3, TimeUnit.SECONDS);
+        assertTrue(result.path("simulated").asBoolean());
+        assertEquals("OPEN", result.path("hwState").asText());
+        verify(iotService, timeout(1000)).updateBoxStatus(new BoxStatusUpdateRequest(99L, "OPEN", 30L));
+    }
+
+    /// Bộ điều khiển gửi heartbeat mỗi 60 s: heartbeat cách đây 100 s vẫn tính là đang chạy, quá 150 s thì không.
+    @Test
+    void liveControllerWindowCoversSixtySecondHeartbeat() {
+        @SuppressWarnings("unchecked")
+        Map<Long, Long> seen = (Map<Long, Long>) ReflectionTestUtils.getField(service, "externalHeartbeatAt");
+        long window = LockerMqttService.EXTERNAL_CONTROLLER_WINDOW_SECONDS;
+        assertEquals(150, window);
+
+        seen.put(30L, System.currentTimeMillis() - 100_000);
+        assertTrue(service.hasRecentExternalHeartbeat(30L, window));
+
+        seen.put(30L, System.currentTimeMillis() - 151_000);
+        assertFalse(service.hasRecentExternalHeartbeat(30L, window));
     }
 
     private static <T> java.util.List<T> iterableToList(java.util.Iterator<T> iterator) {

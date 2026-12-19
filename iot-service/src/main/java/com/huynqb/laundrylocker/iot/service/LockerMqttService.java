@@ -80,6 +80,12 @@ public class LockerMqttService {
     private final ConcurrentHashMap<Long, Long> externalHeartbeatAt = new ConcurrentHashMap<>();
     static final long DEMO_COMMAND_FALLBACK_MS = 1500;
     static final long DEMO_DOOR_CLOSE_SECONDS = 4;
+    /// Bộ điều khiển thật hay ảo (Pi `main.py`, kể cả trạm thử kiosk ảo chạy bằng MAC ảo của tủ demo) gửi
+    /// heartbeat mỗi 60 s và máy chủ coi tủ còn kết nối trong 150 s
+    /// ([GatewayProvisioningService#ONLINE_WINDOW_SECONDS]): có heartbeat của bộ điều khiển đã gán trong
+    /// khoảng này nghĩa là đang có bộ điều khiển chạy thật, iot-service không trả lời lệnh hay gửi heartbeat
+    /// giả thay nó.
+    static final long EXTERNAL_CONTROLLER_WINDOW_SECONDS = GatewayProvisioningService.ONLINE_WINDOW_SECONDS;
     /// Trạng thái cửa, heartbeat, bản tin cấp phát có thể gọi Feign/DB — xử lý ngoài luồng
     /// callback của Paho để không làm chậm kết quả mở ô đang có người đứng chờ ở tủ.
     private final ExecutorService inbound = Executors.newSingleThreadExecutor(runnable -> {
@@ -529,7 +535,9 @@ public class LockerMqttService {
 
     /// Gửi `cabinet/{lockerId}/command/{command}` và chờ `…/{command}/result` cùng `commandId`
     /// (khớp ở {@link #completeCommand}); quá `unlockWaitSeconds` thì future hỏng với TimeoutException.
-    /// Với tủ demo (`simulation`), nếu không có bộ điều khiển ngoài phản hồi kịp, tự trả kết quả giả lập.
+    /// Với tủ demo (`simulation`) không có bộ điều khiển nào gửi heartbeat trong
+    /// [#EXTERNAL_CONTROLLER_WINDOW_SECONDS] thì tự trả kết quả giả lập; có thì để bộ điều khiển đó trả lời
+    /// như tủ thật.
     private CompletableFuture<JsonNode> sendCommandAsync(
             Long lockerId, String command, String commandId, ObjectNode payload) {
         CompletableFuture<JsonNode> future = new CompletableFuture<>();
@@ -539,6 +547,14 @@ public class LockerMqttService {
         ownCommands.values().removeIf(at -> sentAt - at > TimeUnit.MINUTES.toMillis(10));
 
         GatewayDevice simGateway = simulationGateway(lockerId);
+        // Tủ demo đang có bộ điều khiển chạy thật (VD trạm thử kiosk ảo chạy `main.py` bằng MAC ảo của tủ):
+        // không trả lời thay — cửa ảo mở đến khi người thử bấm đóng, không tự báo "đã đóng" sau vài giây.
+        boolean simulate = simGateway != null
+                && !hasRecentExternalHeartbeat(lockerId, EXTERNAL_CONTROLLER_WINDOW_SECONDS);
+        if (simGateway != null && !simulate) {
+            log.debug("Demo locker {} has a live controller: {} command {} left to it, no simulated reply",
+                    lockerId, command.toUpperCase(java.util.Locale.ROOT), commandId);
+        }
         boolean published = false;
         try {
             if (client == null || !client.isConnected()) {
@@ -560,7 +576,7 @@ public class LockerMqttService {
                 }
             });
         } catch (Exception ex) {
-            if (simGateway != null) {
+            if (simulate) {
                 log.debug("MQTT publish skipped for demo locker {}: {}", lockerId, ex.getMessage());
             } else {
                 log.warn("MQTT publish failed for locker {}: {}", lockerId, ex.getMessage());
@@ -570,7 +586,7 @@ public class LockerMqttService {
             }
         }
 
-        if (simGateway != null) {
+        if (simulate) {
             long delayMs = published ? DEMO_COMMAND_FALLBACK_MS : 200L;
             connector.schedule(
                     () -> completeSimulatedCommand(lockerId, command, commandId, payload, simGateway),
